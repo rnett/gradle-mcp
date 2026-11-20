@@ -192,7 +192,7 @@ Dependency verification is **conditional guidance**, not a baseline recommendati
 
 Inside that conditional framing, the existing cautions still apply: if verification is enabled, **never** use `--dependency-verification=off` or lenient mode to unblock a build — missing metadata, bad checksums, or untrusted signatures require review rather than silent disabling.
 
-**Default:** for most builds, rely on dependency locking for deterministic versions and treat verification as an opt-in hardening measure with explicit user consent. Repository content filters narrow candidates but do not provide exclusivity; do not trust a shared writable dependency cache across trust boundaries. Validate the wrapper distribution checksum and wrapper JAR as part of bootstrap. For the detailed security rationale, read [Best Practices for Security](best-practices/best-practices-for-security.md).
+**Default:** for most builds, rely on dependency locking for deterministic versions and treat verification as an opt-in hardening measure with explicit user consent. Repository content filters narrow candidates but do not provide exclusivity; do not trust a shared writable dependency cache across trust boundaries. Validate the wrapper distribution checksum and wrapper JAR as part of bootstrap. For the detailed security rationale, read [Best Practices for Security](best-practices/_index.md).
 
 **Version-sensitive field-guide rule:** Read `gradle/wrapper/gradle-wrapper.properties` before applying a version-sensitive entry.
 

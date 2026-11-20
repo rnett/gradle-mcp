@@ -13,7 +13,7 @@ Every resolution runs two phases — a **graph** phase (which versions, and one 
 - **Centralization aids** (platforms/BOMs, version catalogs) shape *what gets declared*; a catalog's `libs.<alias>` accessors centralize declarations and keep coordinates in one place (see [Advanced Version Catalogs](advanced-version-catalogs.md)).
 - **Conflict levers** (resolution rules, dependency locking, component metadata rules) shape *what wins* when declaration alone is not enough.
 
-The `dependencies` task renders the resolved tree per configuration (see [Viewing and Debugging Dependencies](viewing_debugging_dependencies.md)).
+The `dependencies` task renders the resolved tree per configuration (see Viewing and Debugging Dependencies: `gradle_docs(path="userguide/viewing_debugging_dependencies.md")`).
 
 ## Declaring Dependencies: the Three Types and Their Resolution Implications
 
