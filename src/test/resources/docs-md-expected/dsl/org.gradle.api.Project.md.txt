@@ -1271,6 +1271,7 @@ After the task is added to the project, it is made available as a property of th
 Note: This method is [deprecated](../userguide/feature_lifecycle.html) and will be removed in the next major version of Gradle.
 
 Creates a [`Task`](../dsl/org.gradle.api.Task.html) with the given name and adds it to this project. A map of creation options can be passed to this method to control how the task is created. The following options are available:  
+\<caption\>Permitted map keys\</caption\>
 
 |    Option     |                                    Description                                     |                        Default Value                        |
 |---------------|------------------------------------------------------------------------------------|-------------------------------------------------------------|
