@@ -1,0 +1,48 @@
+# Dependency sources
+
+Reading and searching the source code of a project's dependencies, its plugins, the JDK it builds against, and Gradle itself, so an agent learns an API from its source instead of guessing it. Shell tools can't do this because the sources aren't on disk until something downloads them. The tools are `read_dependency_sources` and `search_dependency_sources`.
+
+## What it does
+
+Every call names a scope: a project, a configuration, or a source set (`:buildscript` for the project's plugins), or Gradle's own source. There is no unscoped "all sources". Within a scope the agent can narrow to the dependencies whose coordinates match a regex, or to `jdk` alone. JVM scopes include the JDK's sources automatically, from the project's Java toolchain, else its Kotlin toolchain, else the daemon's JDK; a JDK without sources is skipped without an error. Plugins stay out of project-wide scopes and appear only under `:buildscript`.
+
+Sources appear as one tree per scope, laid out as `group/name/...` with no version in the path, and the JDK under `jdk/sources/...`. In Kotlin Multiplatform projects, a platform artifact shows only its platform files when its common artifact is also in the scope, so common code appears once.
+
+`read_dependency_sources` reads a file, lists a directory two levels deep with a count of what's below the cut-off, or lists a package by its dotted name: its sub-packages two levels down and the symbols in each, capped at 30 sub-packages with a note when there are more.
+
+`search_dependency_sources` has three modes:
+
+- **Declaration**: classes, functions and properties by name or fully qualified name, case-sensitive, in Lucene syntax with wildcards and `/regex/` on the qualified name. Java and Kotlin sources only.
+- **Full text**: case-insensitive Lucene search, where exact word matches rank above matches inside longer identifiers, and code ranks above import and package lines.
+- **Glob**: file paths, such as `**/plugin.properties`, or a plain substring.
+
+Each search echoes the query as Lucene interpreted it, and a syntax error comes back as guidance on escaping, not a stack trace. Results and listings are paged.
+
+The first call on a scope asks Gradle for the dependencies and downloads, extracts and indexes whatever isn't cached yet. Each artifact is processed once per content and then shared by every project and every server process on the machine; plain reads don't wait for indexing, which happens on the first search or package listing. While the server runs, later calls on the same scope and filter reuse its tree without asking Gradle again, until it has gone half an hour unused, and the output says when the tree was made. `fresh` asks Gradle again, for when dependencies changed; `forceDownload` re-downloads and re-indexes, only for corrupt or missing files. Progress names one dependency at a time. A call waiting on work another process holds gets an error after a timeout rather than hanging.
+
+## Not this
+
+- Not the project's own sources, which the agent can read directly. Including them is under where it's heading.
+- No declaration search in Groovy, or in any language but Java and Kotlin.
+
+## Where it's heading
+
+- Step 1: load tree-sitter without native-access warnings, as is already done for the vector API.
+- Step 2: tree-sitter query-language queries over dependency sources. A 2026-04 attempt to move to the tree-sitter language pack's C library, for more languages, was paused on upstream issues before it landed on main, and the code has moved on since.
+- Step 3: the project's own sources in scope trees, reads and searches.
+- Step 4, maybe: Gradle's own sources always included in buildscript scopes.
+- Source downloading and searching move out into a separate MCP server (or CLI) built on ORT. The README already tells users this is coming.
+- Each dependency in a scope tree carries a file listing its dependencies and consumers.
+- Semantic search of sources with a vector index in Lucene, once there's a way to compute embeddings: MCP sampling can't, and few clients support it.
+- Full-text search ranks declarations a little higher, by a cheap heuristic.
+- An option to return at most one result per file, or only the files.
+
+## Notes
+
+- Cache cleanup is only half built. Old scope trees are pruned after 24 hours, but only when a call misses the in-process cache. Unreferenced artifacts are never removed, except when the cache format version changes, and stale lock files are never pruned.
+- Each new server process asks Gradle again for a scope's dependencies, though the artifacts are reused. Two processes resolving the same scope at once can both run Gradle.
+- In declaration search, `*` in a qualified name crosses dots, as a Lucene wildcard does. The old spec wanted it to match one segment, with `**` for many.
+- Declaration results have no symbol kind, and there's no way to search for only interfaces, say. The parser captures the kind but it isn't stored.
+- Glob results show the first lines of each file, not the first meaningful lines the old spec described.
+- A declaration-indexing failure is swallowed and leaves that artifact without declarations, instead of failing the call.
+- A tree-sitter parser library with no published hash is loaded unverified, with only a warning.

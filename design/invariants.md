@@ -1,0 +1,59 @@
+# Invariants
+
+Rules the code holds that reading one file won't show you. Each says why, so you can tell when it no longer applies.
+
+## Server and tools
+
+- **Koin contexts are always local.** Build the graph with `koinApplication` (`DI.kt`); never call `startKoin`. Every server instance and every test fixture owns its own graph, and a global context would be shared by all of them in one JVM.
+- **Registration and teardown use the same component list.** The list of `McpServerComponent`s is built once, bound in Koin, and the same list is closed at shutdown, SDK server first and then each component, each in isolation. Building it twice lets test-bound components drift between what was registered and what gets closed.
+- **Tool handlers run inline and let cancellation through.** A handler runs in the SDK's coroutine: no detached jobs, no registry of running calls. Catch with `runCatchingExceptCancellation`, never a plain `runCatching`, so a client's cancel reaches the work.
+- **A long call never blocks another on the same connection.** A `gradle` call that runs for minutes must not hold anything `query_build` or `wait_build` needs, since agents check on builds while others run.
+- **Capture the request context before suspending.** The tool adapter takes the SDK's `RequestHandlerExtra` once, before any suspension, because the progress pipeline's scope doesn't inherit the handler's coroutine context and notifications would lose their request.
+- **Progress producers never throttle.** Services report every update; only the per-call notification pipeline samples and drops. The pipeline uses no `synchronized` and no `CoroutineStart.UNDISPATCHED` (its tests check), and sends nothing without a progress token or after the call returns.
+- **Enum schemas get an injected `"type": "string"`.** schema-kenerator emits enums without a type, which the SDK rejects (`McpContext.kt`).
+- **Tool docs are generated.** `docs/tools/*.md` is written from the registered tools by `:updateToolsList`, and `check` fails through `verifyToolsList` when they differ.
+
+## Builds
+
+- **Build state is written from many threads.** Tool handlers, Tooling API progress listeners (concurrent under `--parallel`), the per-stream output writers and `query_build` readers all touch a running build. Shared build state uses concurrent collections and atomics, with `computeIfAbsent` and never `getOrPut`, which isn't atomic.
+- **Each output stream has exactly one writer thread.** The Tooling API delivers each stream on one dedicated thread, so `LineEmittingWriter` is deliberately unsynchronised. Don't share a writer between streams.
+- **No `String.lines()` on hot paths.** Console scanning and stdout parsing walk the text by index, because splitting allocates a list for every chunk of output, and that garbage adds up on the paths that see every line.
+- **Init scripts talk to the server through marked stdout lines.** Lines are `[gradle-mcp] [category] ...` (plus markers like `[MCP-BUILD-SCAN]` and `[MCP-CC-REPORT]`), parsed field by field. Changing a format means changing the script and the parser together.
+- **The task-output listener is registered only in the root build** (`gradle.parent == null`). In a composite build every included build runs the init script, and each would otherwise duplicate the output.
+- **The server never opens a configuration-cache report.** It passes the path through, so it has no dependency on the report's format.
+
+## Dependencies and the source cache
+
+- **The dependency report's init script is authoritative for filters.** Its regex helpers duplicate the server's on purpose, because the init script runs across Gradle's classloader boundary and can't share code. The server's own pass is a consistency check.
+- **A failure to resolve the build classpath never fails the report.**
+- **The sources path resolves Kotlin Multiplatform's internal metadata configurations**, which user-facing reports hide, because finding a platform artifact's common sibling needs them. Platform artifacts wait for their common sibling, which is processed first.
+- **A cache entry is valid only with its completion marker.** An entry without `.base-completed` is cleared and rebuilt by whoever finds it. Write into a temporary directory and move it into place.
+- **Locks are taken in one order:** the in-process mutex for the key (one of 64 shared mutexes, picked by the key's hash), then the entry's shared base lock, then the exclusive per-provider index lock. Taking them in another order can deadlock across processes.
+- **Never re-take a file lock you already hold.** OS file locks aren't re-entrant per coroutine; a second attempt spins until the timeout.
+- **Release the OS lock before waiting.** Code that has to wait drops the file lock, delays, and re-checks, so other processes aren't blocked while it sleeps.
+- **Lock waits end in an error, not a hang.** File locks time out (60 seconds) and say which lock they failed on, so an agent can retry.
+- **Filters never reach cache identity.** A dependency filter is part of the scope tree's key only; artifact entries are keyed by content.
+- **Format changes bump a version.** A change to the cache layout bumps `CAS_VERSION`, and a change to an index bumps that provider's index version; older versions are deleted or re-indexed rather than read.
+- **`jdk/sources` is reserved.** A dependency whose path would land there is rejected when the scope tree is built.
+- **A missing JDK `src.zip` never fails a call.** It's skipped with a warning that doesn't print the path.
+
+## Native code
+
+- **The tree-sitter library is never unloaded.** It's mapped in a global automatic arena for the life of the JVM, because unloading it caused native crashes. Parsers and queries are freed only by the GC's cleaner.
+
+## Tests
+
+- **Close every real Gradle provider** with `use` or `finally`. Closing doesn't stop daemons (the Tooling API can't), but it releases connections.
+- **Nested test builds share one daemon identity.** `TestGradleProvider` fills in the test worker's JDK and a canonical set of JVM arguments when a test gives no `javaHome`, so the suite reuses one daemon pool per machine, and never overwrites an explicit `javaHome`. The short idle timeout is passed as a launcher argument, because the `org.gradle.jvmargs` and `gradle.properties` routes were measured not to reach the daemon.
+- **A shared provider is never closed per test.** Real providers and source services are class-scoped where tests share them, and closing one is terminal.
+- **Real providers, not relaxed mocks, for anything that resolves a project environment.** REPL environment resolution relies on a real Gradle build.
+- **Wait on signals, not time.** Use `backgroundScope`, completion signals and real-time `runTest` timeouts (the server fixture hops to `Dispatchers.Default`); a `delay()` to order events is a race.
+- **The MCP fixture is the SDK's.** Tests pair server and client over the SDK's `ChannelTransport` and never reach into the SDK or the server by reflection.
+- **Unit tests don't touch the network.** Downloads are faked, as `GradleSourceService`'s tests do with a mocked `HttpClient` serving a small zip.
+- **Test forks stay at 8 locally and 3 on CI** until a baseline measurement says otherwise.
+
+## Shipped skills
+
+- **A new skill is registered in `UpdateSkills.DESCRIPTIONS`** and the docs list refreshed with `:updateSkillsList`. `verifySkillsList` checks names, description lengths and the docs list, and isn't part of `check`, so run it after skill edits.
+- **Each material skill change bumps its `metadata.version`**, minor for substantive guidance, so installed copies can be told apart.
+- **`afterEvaluate` appears in skills only as a prohibition**, or with an `afterEvaluate-justification:` marker naming the ordering constraint that needs it.

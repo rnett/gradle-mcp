@@ -67,8 +67,7 @@ interface JdkSourceService {
 /**
  * Resolves local JDK sources from `src.zip` into the dependency-source CAS.
  *
- * Only the active JDK layouts specified by OpenSpec are searched: `<javaHome>/lib/src.zip`
- * and `<javaHome>/src.zip`. When neither file is present, resolution returns `null`
+ * Only two JDK layouts are searched: `<javaHome>/lib/src.zip` and `<javaHome>/src.zip`. When neither file is present, resolution returns `null`
  * so callers can expose ordinary dependency sources without inventing a JDK entry.
  * Completed CAS entries are keyed by the SHA-256 of the archive. `fresh` rebuilds
  * dependent indexes; `forceDownload` rebuilds the completed base entry under lock.

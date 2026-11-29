@@ -53,7 +53,7 @@ fun JsonNode.toKotlinxSerialization(): JsonElement = when (this) {
     is JsonObject -> {
         val props = properties.mapValues { it.value.toKotlinxSerialization() }.toMutableMap()
         // schema-kenerator emits enum schemas without a `type` field, which the MCP SDK schema model
-        // rejects unless `"type": "string"` is injected. See openspec/specs/mcp-schema-simplification/spec.md
+        // rejects unless `"type": "string"` is injected. See design/invariants.md
         if (props.containsKey("enum") && !props.containsKey("type")) {
             props["type"] = JsonPrimitive("string")
         }

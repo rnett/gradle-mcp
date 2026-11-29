@@ -129,7 +129,7 @@ Work ledger items with project-code impact:
 1. Fix breaking changes and migrate removed/changed APIs in the Tooling API layer, build execution/event capture, dependency-report parsing, docs services, and init scripts.
 2. Resolve deprecations flagged by the in-range upgrade-guide blocks in `build.gradle.kts`, `settings.gradle.kts`, and convention usage.
 3. Update tests that assert version-sensitive behavior; add coverage where a ledger item changed behavior this repo relies on.
-4. If a change touches an OpenSpec-governed area (build execution, output concurrency, progress reporting, caching/search, multi-reader search), follow the matching spec under `openspec/specs/`.
+4. Before changing a feature's code, read its folder under `design/` (`builds/` for build execution, output and progress; `dependency-sources/` for the source cache and search; and so on) and `design/invariants.md`, and keep the changed code within their decisions and invariants.
 5. Run targeted tests for changed areas, then `./gradlew test`.
 
 ### 6. Update the Shipped Skills

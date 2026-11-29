@@ -94,7 +94,7 @@ class McpFixtureClient internal constructor(
          *
          * The fixture deliberately hops calls onto [Dispatchers.Default] (real time), so `runTest`
          * timeouts do not bound the SDK request; those generous real-time `runTest` timeouts remain
-         * required (openspec/specs/mcp-test-infrastructure/spec.md).
+         * required (design/invariants.md).
          *
          * Named `FIXTURE_REQUEST_TIMEOUT` (not `DEFAULT_REQUEST_TIMEOUT`) to avoid colliding with
          * the SDK's same-named 60s constant imported from

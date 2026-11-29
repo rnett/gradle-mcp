@@ -44,7 +44,7 @@ internal val TEST_DAEMON_JVM_ARGS: List<String> = listOf("-Xmx$TEST_DAEMON_HEAP"
  * Passed as a raw `-D` command-line argument (not a Tooling API system property):
  * `ProviderConnection.initParams` feeds initial `-D` arguments into `DaemonBuildOptions` AFTER the
  * user-home gradle.properties conversion, so this overrides `~/.gradle/gradle.properties` and reaches
- * `DaemonParameters.idleTimeout` (source-verified in Gradle 9.6.1; see probes/FINDINGS-task3.1.md).
+ * `DaemonParameters.idleTimeout` (source-verified in Gradle 9.6.1; see design/invariants.md).
  */
 internal val TEST_DAEMON_IDLE_TIMEOUT_ARG = "-Dorg.gradle.daemon.idletimeout=$TEST_DAEMON_IDLE_TIMEOUT_MS"
 
