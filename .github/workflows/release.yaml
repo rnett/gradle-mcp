@@ -70,5 +70,6 @@ jobs:
         with:
           tag_name: ${{ steps.get-version.outputs.version }}
           name: ${{ steps.get-version.outputs.version }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           draft: true
