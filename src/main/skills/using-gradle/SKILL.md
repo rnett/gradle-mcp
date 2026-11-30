@@ -4,7 +4,7 @@ description: Runs and diagnoses existing Gradle builds through the Gradle MCP to
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Using Gradle
@@ -52,7 +52,7 @@ Only the differences that change what you run on an older wrapper:
 | `--rerun` | 7.6 | Run `cleanTest test` if `cleanTest` exists, otherwise `--rerun-tasks`. |
 | Version catalogs | 7.4 (stable) | Follow the build's existing `buildSrc`, scripts or `ext` properties. |
 | Configuration cache | 8.1 (stable) | Use it only to investigate, reading `PROBLEMS` and the HTML report. |
-| Gradle 9 launcher JVM | Java 17+ | Look up the exact supported range in `gradle_docs(path="userguide/compatibility.md")`; it is separate from the project's toolchain. |
+| Gradle 9 daemon JVM | Java 17+ | Look up the exact supported range in `gradle_docs(path="userguide/compatibility.md")`; it applies to the daemon, not the client, and is separate from the project's toolchain. |
 
 ## Everyday dependency edits
 

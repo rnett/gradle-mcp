@@ -27,7 +27,7 @@ Record variable names and safe metadata, never values that can hold credentials 
 | Variable | Controls |
 | :--- | :--- |
 | `GRADLE_USER_HOME` | The user home: caches, daemons, wrapper distributions, init scripts, properties, build cache, downloaded JDKs. Changing it changes everything a cache or daemon comparison depends on. |
-| `JAVA_HOME` | The Java that launches the Gradle client, within Gradle's supported range. Not the project's toolchain. |
+| `JAVA_HOME` | The daemon's Java when no daemon JVM settings are in force, in the project or the user home (see [Which JVM a setting controls](#which-jvm-a-setting-controls)), and the Java a command-line `gradlew` client starts on. Not the project's toolchain. |
 | `JAVA_OPTS` | JVM options for the client JVM, not the daemon. |
 | `GRADLE_OPTS` | JVM options for Gradle's process startup. Not a substitute for `org.gradle.jvmargs`, and it doesn't reach forked workers. |
 | `ORG_GRADLE_PROJECT_<name>` | Project property `<name>`; often a CI secret, so don't print it. |
@@ -39,12 +39,12 @@ A diagnostic snapshot should hold variable names, the `JAVA_HOME` path, the wrap
 
 | JVM | Controlled by | Not controlled by |
 | :--- | :--- | :--- |
-| Gradle client | `JAVA_HOME`, `JAVA_OPTS`, `GRADLE_OPTS` | `org.gradle.jvmargs` |
-| Gradle daemon | `org.gradle.jvmargs`, `org.gradle.java.home`, daemon JVM criteria, the `gradle` tool's `invocationArguments.javaHome` | Test workers and applications |
-| Compiler and toolchain | The project's toolchain configuration | Whether the launcher can start |
+| Gradle client | `JAVA_HOME`, `JAVA_OPTS`, `GRADLE_OPTS`, for a command-line `gradlew`; through these tools the client is the Tooling API inside the server | `org.gradle.jvmargs` |
+| Gradle daemon, which must run on Gradle's supported Java range | Its Java: the `gradle` tool's `invocationArguments.javaHome`, else daemon JVM settings (`gradle/gradle-daemon-jvm.properties`, or `org.gradle.java.home` in the project's or user home's `gradle.properties`), else `JAVA_HOME`, else, when `JAVA_HOME` is unset or not a directory, the Tooling API's default, the Java the MCP server runs on. Its heap and flags: `org.gradle.jvmargs` | Test workers and applications |
+| Compiler and toolchain | The project's toolchain configuration | Whether the daemon can start |
 | Test workers, applications | The `Test` or `JavaExec` task's own settings | The daemon's heap |
 
-Compare these one by one, change only the owner of the failing process, and keep launcher compatibility, daemon heap, compile toolchain, test-worker memory and application runtime as separate hypotheses. Toolchain provisioning also fails for reasons outside the build (the provisioning repository, vendor and platform availability, network, credentials), so check those and the resolved JDK before suspecting build logic. Gradle 9 documents daemon JVM criteria explicitly; on Gradle 7.x, the daemon JVM comes from `JAVA_HOME` or `org.gradle.java.home`.
+Compare these one by one, change only the owner of the failing process, and keep the daemon's Java version, daemon heap, compile toolchain, test-worker memory and application runtime as separate hypotheses. Toolchain provisioning also fails for reasons outside the build (the provisioning repository, vendor and platform availability, network, credentials), so check those and the resolved JDK before suspecting build logic. When the daemon's Java is wrong, change the source that is in force: with daemon JVM settings in the project or the user home's `gradle.properties`, changing `JAVA_HOME` changes nothing.
 
 ## Proxies
 
