@@ -1,14 +1,14 @@
 # Artifact Publishing
 
-Configure JVM library publication with `maven-publish` and `signing`. The current Maven Central destination is the Central Publisher Portal at `central.sonatype.com`; make that Portal flow the primary release recipe.
+Publishing JVM libraries with `maven-publish` and `signing`, to Maven Central through the Central Publisher Portal. Publishing a Gradle plugin is in [Plugin Development](plugin-development.md). The Gradle side is documented in `gradle_docs(path="userguide/publishing_maven.md")`, `gradle_docs(path="userguide/publishing_signing.md")` and `gradle_docs(path="userguide/publishing_customization.md")`.
 
-**Default:** Publish a complete, signed Maven publication with sources, Javadoc, and a validation-ready POM. Upload it from CI to the Portal's OSSRH-compatible staging endpoint with Central Portal user tokens, then complete the Portal handoff through an automated API or plugin step.
+- [A complete publication](#a-complete-publication)
+- [Shaping what is published](#shaping-what-is-published)
+- [Signing](#signing)
+- [Maven Central through the Central Portal](#maven-central-through-the-central-portal)
+- [Checking before release](#checking-before-release)
 
-**Anti-patterns:** Do not use the retired OSSRH service, its old hosts or credentials, or a browser-dependent staging lifecycle. Do not publish a thin POM, commit signing keys, put tokens in `build.gradle.kts`, or make signing mandatory for every local development build.
-
-## Apply the plugins and package source documentation
-
-Apply the built-in plugins declaratively. For a Java component, enable both source and Javadoc artifacts so consumers and the Portal receive the complete library distribution.
+## A complete publication
 
 ```kotlin
 plugins {
@@ -21,56 +21,29 @@ java {
     withSourcesJar()
     withJavadocJar()
 }
-```
 
-Do not add `sourcesJar` or `javadocJar` tasks manually when the Java plugin already provides these options. Keep shared plugin and version policy in the existing convention-plugin or version-catalog structure rather than duplicating it in each publication script. See the frozen corpus entry [Use Kotlin DSL](best-practices/use-kotlin-dsl.md) for the project-wide authoring default and [Use the latest minor version of Gradle](best-practices/use-the-latest-minor-version-of-gradle.md) for version currency.
-
-## Preserve module metadata and reproducible archives
-
-Publish from the relevant component, for example `from(components["java"])`, and keep Gradle Module Metadata (`.module`) alongside the POM or Ivy metadata so consumers retain variant and capability information. The `.module` file carries the variant, capability, and dependency information Gradle consumers use for variant-aware resolution, while the POM serves Maven consumers. `maven-publish` emits `.module` alongside the POM by default when publishing from a component, so the operative rule is don't strip or suppress it: Gradle-only consumers gain, Maven consumers are unaffected. Prefer Gradle's reproducible archive defaults; do not add timestamp or ordering workarounds unless the target wrapper's documentation requires them. Configure publication metadata lazily, before the publication is created; eager publication APIs were removed in Gradle 9.0.
-
-`maven-publish` does not publish checksum files (`.sha1`/`.md5`) for signature files (`.asc`/`.sig`). For `SOURCE_DATE_EPOCH`-style reproducible timestamps, `AbstractArchiveTask.reproducibleFileTimestamp` (incubating) sets the reproducible file timestamp.
-
-**Version-sensitive field-guide rule:** Read `gradle/wrapper/gradle-wrapper.properties` before applying these rules.
-
-## Define a complete Maven publication
-
-Create the publication from the Java component. Set coordinates from the project model or the existing convention; do not hard-code a second, conflicting version source. The Central Portal validates POM metadata, so provide all required identity and provenance fields.
-
-```kotlin
 publishing {
     publications {
-        create<MavenPublication>("mavenJava") {
+        register<MavenPublication>("mavenJava") {
             from(components["java"])
-
-            groupId = "com.example"
-            artifactId = "library"
-            version = project.version.toString()
-
             pom {
                 name.set("Library")
-                description.set("A concise description of the library's public purpose.")
+                description.set("What the library is for.")
                 url.set("https://github.com/example/library")
-
                 licenses {
                     license {
                         name.set("The Apache License, Version 2.0")
                         url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
-                        distribution.set("repo")
                     }
                 }
-
                 developers {
                     developer {
                         id.set("maintainer")
                         name.set("Maintainer Name")
-                        email.set("maintainer@example.com")
                     }
                 }
-
                 scm {
-                    connection.set("scm:git:git://github.com/example/library.git")
-                    developerConnection.set("scm:git:ssh://git@github.com/example/library.git")
+                    connection.set("scm:git:https://github.com/example/library.git")
                     url.set("https://github.com/example/library")
                 }
             }
@@ -79,38 +52,34 @@ publishing {
 }
 ```
 
-**POM checklist:** `name`, `description`, `url`, at least one `license`, at least one `developer`, and `scm` must describe the actual artifact. Use HTTPS project and license URLs. Do not leave placeholder values in a release publication or rely on Gradle's generated defaults for Portal validation.
+- `withSourcesJar()` and `withJavadocJar()` add the variants to the component; hand-registered `sourcesJar` tasks duplicate them.
+- Coordinates come from the project's `group`, `name` and `version` (or the existing convention plugin); setting them again in the publication creates a second source that drifts.
+- Maven Central rejects a POM without `name`, `description`, `url`, a license, a developer and `scm`, so fill them with real values, not placeholders.
+- Publishing from a component also writes Gradle Module Metadata (`.module`), which carries variants and capabilities Gradle consumers need and Maven consumers ignore. Don't suppress it.
+- Gradle 9.0 removed the eager publication APIs; configure publications lazily, as above.
+- `maven-publish` doesn't publish checksum files (`.sha1`, `.md5`) for signature files (`.asc`, `.sig`).
 
-## Customize what gets published
+## Shaping what is published
 
-**Shape a component's variants.** Components from the Java plugins (Java, Java Library, Java Platform) implement `AdhocComponentWithVariants`. Two distinct levers, BOTH called on the component, NOT on the publication:
-- `addVariantsFromConfiguration(config) { ... }` adds variants from a consumable configuration to the component; this is how a registered feature variant is included in the publication. Inside the action, map dependencies with `mapToMavenScope("runtime")` or `mapToOptional()`.
-- `withVariantsFromConfiguration(config) { ... }` modifies variants already added to the component, e.g. `skip()` the sources variant; it never adds variants.
+Variants are changed on the component, not on the publication. The Java plugins' components are `AdhocComponentWithVariants`:
+
+- `addVariantsFromConfiguration(configuration) { mapToMavenScope("runtime") }` adds a consumable configuration's variant, which is how a feature variant ([Configurations and Variants](configurations-and-variants.md)) gets published; `mapToOptional()` marks its dependencies optional in the POM.
+- `withVariantsFromConfiguration(configuration) { skip() }` changes or drops a variant already added; it never adds one.
 
 ```kotlin
-val component = components["java"] as AdhocComponentWithVariants
-component.withVariantsFromConfiguration(configurations["sourcesElements"]) {
-    skip()
-}
+(components["java"] as AdhocComponentWithVariants)
+    .withVariantsFromConfiguration(configurations["sourcesElements"]) { skip() }
 ```
 
-**Publish additional artifacts.** Attach extras with `artifact(...)` on the publication ONLY when metadata is irrelevant — such artifacts are published "out of context" and are not referenced in Gradle Module Metadata or the POM.
+`artifact(...)` on a publication attaches a file that neither the POM nor the module metadata references, so consumers can't discover it through resolution; when they need to, add a variant instead. For a component that isn't a Java one, get the factory from `extensions.getByType<PublishingExtension>().softwareComponentFactory` (Gradle 9.2 and later; inject `SoftwareComponentFactory` on older Gradle), create it with `adhoc("name")`, add it with `components.add(...)`, attach variants, and publish `from(components["name"])`.
 
-**Anti-pattern:** reaching for `artifact(...)` when consumers must discover the artifact; prefer adding a variant to a component.
+## Signing
 
-**Publish a custom (ad hoc) component.** For artifact sets that aren't a standard Java component, the documented route is: obtain the factory via `extensions.getByType(PublishingExtension).softwareComponentFactory` (an accessor on the publishing extension since Gradle 9.2; the file's existing version-sensitive field-guide rule governs older wrappers), create with `adhoc("name")`, register it with `components.add(component)`, attach variants via `addVariantsFromConfiguration(...)`, then publish with `from(components["name"])`.
-
-Full options, including conditional publishing and publish-task configuration, are in `gradle_docs(path="userguide/publishing_customization.md")`.
-
-## Sign only when release key material is available
-
-Maven Central releases require signatures, but local authoring and `publishToMavenLocal` should not fail merely because a developer has no release key. Configure an in-memory key from Gradle properties or environment variables and add signing only when both key and password are present.
+Central requires signatures, but a developer without the release key should still be able to run `publishToMavenLocal`. Sign when the key is present:
 
 ```kotlin
 val signingKey = providers.gradleProperty("signingKey")
-    .orElse(providers.environmentVariable("SIGNING_KEY"))
 val signingPassword = providers.gradleProperty("signingPassword")
-    .orElse(providers.environmentVariable("SIGNING_PASSWORD"))
 
 signing {
     if (signingKey.isPresent && signingPassword.isPresent) {
@@ -120,13 +89,11 @@ signing {
 }
 ```
 
-Supply `signingKey` and `signingPassword` through an uncommitted user-level `gradle.properties` file or CI secret variables. Never print, persist, or commit the armored key, password, or Portal token. A release task must run with signing material present; conditional signing is a local-development guard, not permission to upload unsigned artifacts.
+The key and password come from the user's `~/.gradle/gradle.properties` or from CI secrets as `ORG_GRADLE_PROJECT_signingKey` and `ORG_GRADLE_PROJECT_signingPassword`, never from a committed file, and nothing prints them. The condition protects local builds only; the release job has to fail when the key is missing rather than upload unsigned artifacts. `useGpgCmd()` needs a `gpg` executable on every machine that runs it, which CI usually lacks.
 
-**Anti-pattern:** Do not call `useGpgCmd()` unconditionally in a shared build when CI has no configured GPG executable. Do not make `signing.required { true }` global if the build must support unsigned local publication; apply release-only enforcement in the release pipeline or release publication convention.
+## Maven Central through the Central Portal
 
-## Publish to the Central Publisher Portal
-
-Sonatype's current Gradle guidance has no official first-party Gradle plugin for direct Portal publishing. For a build that uses Gradle's built-in `maven-publish`, use the Central Portal's OSSRH-compatible staging endpoint as the upload repository, not the retired OSSRH service:
+The old OSSRH service (`oss.sonatype.org`, `s01.oss.sonatype.org`) is shut down, and its credentials no longer work. Sonatype has no first-party Gradle plugin for the Portal. With plain `maven-publish`, upload to the Portal's OSSRH-compatible staging endpoint, authenticated with a Portal user token:
 
 ```kotlin
 publishing {
@@ -134,59 +101,14 @@ publishing {
         maven {
             name = "centralPortal"
             url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")
-            credentials {
-                username = providers.gradleProperty("centralPortalUsername")
-                    .orElse(providers.environmentVariable("CENTRAL_PORTAL_USERNAME"))
-                    .get()
-                password = providers.gradleProperty("centralPortalPassword")
-                    .orElse(providers.environmentVariable("CENTRAL_PORTAL_PASSWORD"))
-                    .get()
-            }
+            credentials(PasswordCredentials::class)  // reads centralPortalUsername and centralPortalPassword lazily
         }
     }
 }
 ```
 
-The `ossrh-staging-api.central.sonatype.com` host is the Central Portal's OSSRH-compatible staging endpoint, a compatibility shim for Maven-like clients. It is not the retired OSSRH service. Authenticate the repository with the Central Portal token username and token password; old service credentials are not valid.
+`maven-publish` only sends the upload, so the deployment then has to be handed to the Portal through the staging API's manual endpoint, from CI. A community plugin such as `io.github.gradle-nexus.publish-plugin`, which Sonatype lists as tested with this endpoint, can automate that step; it is an option, not a requirement. The endpoint and the handoff are documented at https://central.sonatype.org/publish/publish-portal-ossrh-staging-api, the plugin options at https://central.sonatype.org/publish/publish-portal-gradle.
 
-After `publish`, make the deployment visible in the Portal through the compatibility service's documented manual API endpoint, or use a compatible automation plugin in CI. Sonatype lists `io.github.gradle-nexus.publish-plugin` among plugins tested for compatibility with this service, but does not present it as an official or required recommendation. Treat it as an optional automation mechanism, not as the canonical workflow name. If it is used, configure it with Portal tokens and the compatibility endpoint, and keep the close/upload handoff automated and release-only.
+## Checking before release
 
-The compatibility service documentation explains that Gradle's built-in `maven-publish` requires the documented manual handoff because it only sends Maven repository `PUT` requests. Prefer the Portal API handoff in CI over interactive operator steps. See [Portal OSSRH Staging API](https://central.sonatype.org/publish/publish-portal-ossrh-staging-api) for the endpoint, token authentication, and handoff contract, and [Central Portal Gradle guidance](https://central.sonatype.org/publish/publish-portal-gradle) for the current plugin-status and community-plugin guidance.
-
-## Verification handoff
-
-Before any remote publication, inspect the generated POM, module metadata, source JAR, Javadoc JAR, and signatures from a local publication. Hand off execution and inspection of `publishToMavenLocal` to `using-gradle`; this reference defines the authoring contract and does not run Gradle tasks.
-
-For those authoring distributable binary plugins, see [Plugin Development](plugin-development.md) for the specific requirements of the Gradle Plugin Portal, marker artifacts, and plugin-ID resolution.
-
-Handoff checklist:
-
-1. Ask `using-gradle` to run `publishToMavenLocal` for the intended project.
-2. Ask `using-gradle` to inspect the local Maven repository output and generated POM.
-3. Confirm coordinates, metadata, sources, Javadoc, and signatures before supplying Portal credentials.
-4. Run the Portal publication only from a controlled release environment with the signing key and Central Portal token present.
-5. Verify that the CI handoff reports the Portal deployment status and fails on a rejected or dropped deployment.
-
-See [using-gradle research](../../using-gradle/references/research.md) for the single home of Gradle MCP documentation mechanics and execution handoffs.
-
-## Version notes
-
-- **Gradle 9.x:** Bias to the current 9.x minor. Use declarative plugins, lazy providers, `maven-publish`, `signing`, and the Java component model shown here.
-- **Gradle 8.x:** The publication and signing APIs used here remain supported. Verify the wrapper-specific DSL and plugin versions before changing release logic.
-- **Gradle 7.x:** `maven-publish`, `signing`, `withSourcesJar()`, and `withJavadocJar()` are available in supported Java builds, but older plugin conventions may require version-compatible syntax. Preserve an existing convention plugin or applied-script pattern rather than introducing a newer API without checking the wrapper.
-- **All versions:** The retired OSSRH service is not a Gradle-version compatibility fallback. Use the Central Portal flow and Portal credentials for Gradle 7, 8, and 9.
-
-## More info
-
-- Gradle publication model: `gradle_docs(path="userguide/publishing_maven.md")`
-- Publishing setup: `gradle_docs(path="userguide/publishing_setup.md")`
-- Gradle Module Metadata: `gradle_docs(path="userguide/publishing_gradle_module_metadata.md")`
-- Publishing customization: `gradle_docs(path="userguide/publishing_customization.md")`
-- Signing publications: `gradle_docs(path="userguide/publishing_signing.md")`
-- Gradle MCP documentation lookup: `gradle_docs`
-- Gradle MCP task execution handoff: `gradle`
-- Central Portal sunset announcement: https://central.sonatype.org/news/20250326_ossrh_sunset.
-- Central Portal migration and current service: https://central.sonatype.org/pages/ossrh-eol.
-- Central Portal publishing guide: https://central.sonatype.org/publish/publish-portal-guide.
-- Central Portal Gradle/community options: https://central.sonatype.org/publish/publish-portal-gradle.
-- Portal OSSRH-compatible staging endpoint: https://central.sonatype.org/publish/publish-portal-ossrh-staging-api.
+Before supplying Portal credentials, have `using-gradle` run `publishToMavenLocal` and inspect what it wrote: the coordinates, the POM fields, the `.module` file, the sources and Javadoc JARs, and the signatures. Run the real publication only from the release environment that holds the key and the token, and make the CI step fail when the Portal rejects or drops the deployment.

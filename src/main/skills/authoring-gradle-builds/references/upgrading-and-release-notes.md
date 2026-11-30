@@ -1,51 +1,21 @@
-# Upgrading and Release Notes
+# Upgrading and release notes
 
-Consult these resources when making version-sensitive changes: wrapper upgrades, API migrations, deprecation fixes, or any change whose behavior differs across Gradle versions.
+For a wrapper upgrade, a deprecation fix or a migration off a removed API. Read the current version from `gradle/wrapper/gradle-wrapper.properties` first; what is deprecated, and when it is removed, depends on it.
 
-## When to Consult
-
-- Upgrading the Gradle wrapper version (major or minor)
-- Fixing deprecation warnings emitted by the build
-- Migrating away from removed or changed APIs
-- Verifying whether a behavior change is a known breaking change
-
-## Key Documentation Pages
-
-Use canonical `gradle_docs` calls to read these pages at runtime:
-
-| Page | `gradle_docs` path | Covers |
+| Page | `gradle_docs` call | Covers |
 |---|---|---|
-| Upgrading to Gradle 9 | `gradle_docs(path="userguide/upgrading_version_9.md")` | Breaking changes and migration steps for 9.x minor versions |
-| Upgrading to Gradle 8 | `gradle_docs(path="userguide/upgrading_version_8.md")` | Breaking changes and migration steps for 8.x minor versions |
-| Upgrading major versions | `gradle_docs(path="userguide/upgrading_major_version_9.md")` | Cross-major-version migration (e.g., 8 $\rightarrow$ 9) |
-| Release Notes | `gradle_docs(path="release-notes.md")` | New features, fixed issues, and known problems per version |
+| Upgrading within 9.x | `gradle_docs(path="userguide/upgrading_version_9.md")` | Deprecations and behaviour changes per 9.x minor, newest first |
+| Upgrading within 8.x | `gradle_docs(path="userguide/upgrading_version_8.md")` | The same for 8.x |
+| Upgrading to 9.0 | `gradle_docs(path="userguide/upgrading_major_version_9.md")` | Breaking changes from 8.x to 9.0 |
+| Release notes | `gradle_docs(path="release-notes.md")` | New features and known issues |
 
-## Tag Pointers
+The upgrading pages are long; search them instead of reading them whole: `gradle_docs(query="tag:upgrading <api or behaviour>")`, or `gradle_docs(query="tag:release-notes <term>")`.
 
-- `tag:upgrading` — scopes search to all upgrading/migration pages
-- `tag:release-notes` — scopes search to release notes
+## Gotchas
 
-Example queries:
-
-```
-gradle_docs(query="tag:upgrading map notation")
-gradle_docs(query="tag:release-notes configuration cache")
-gradle_docs(path="userguide/upgrading_version_9.md")
-```
-
-## Migration checklist
-
-1. Test plugin and build logic against the embedded Kotlin and Groovy versions used by the target Gradle release.
-2. For the Gradle 8 to 9 migration, audit toolchain enforcement, test discovery and execution defaults, and no-discovered-test behavior.
-3. Replace removed APIs before the major-version bump; do not assume Groovy DSL behavior is frozen across Gradle 8 to 9.
-4. Check Kotlin Gradle Plugin and Android Gradle Plugin compatibility in the target documentation; compatibility is version-dependent, so do not hardcode a compatibility table.
-
-**Version-sensitive field-guide rule:** Read `gradle/wrapper/gradle-wrapper.properties` before applying these migration rules.
-
-## Workflow
-
-1. Read `gradle/wrapper/gradle-wrapper.properties` to identify the current wrapper version.
-2. Open the upgrading page for the target major version with `gradle_docs(path="userguide/upgrading_version_<N>.md")`.
-3. Search within the page for the specific API, behavior, or deprecation you are addressing.
-4. Check `gradle_docs(path="release-notes.md")` for the target version for additional context on new features or known issues.
-5. If the generated best-practices corpus covers the topic, cross-reference it for rationale, but treat the upgrading page as authoritative for migration steps.
+- The 9.x guide is grouped under "Upgrading from 9.N and earlier" headings: a change listed there arrives in the next minor, 9.(N+1).
+- Upgrade the wrapper with the `wrapper` task (`--gradle-version`), not by editing the properties file by hand, so the wrapper scripts and JAR move with it. Run it twice, since the second run uses the new version to regenerate its own files.
+- Each Gradle release embeds a Kotlin and a Groovy version, and Gradle 9.0 moved build scripts to Kotlin language version 2.2. Build logic and plugins compiled against the old version can break even when nothing in the build files changed.
+- Kotlin Gradle Plugin and Android Gradle Plugin support depends on the Gradle version. Check their own compatibility pages for the target version rather than assuming.
+- Run `help --warning-mode all` (or the affected tasks) on the current version before upgrading, fix what it reports, then upgrade. A deprecation that will be removed in the next major fails the build once you get there.
+- For the 8 to 9 move, check toolchain enforcement and test tasks. On 9.0 the `test` task fails when it has test sources and no filter but discovers no tests, and a custom `Test` task registered without its own `testClassesDirs` and `classpath` no longer borrows the `test` suite's, so it runs no tests at all.

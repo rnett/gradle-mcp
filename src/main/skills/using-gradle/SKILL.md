@@ -1,129 +1,79 @@
 ---
 name: using-gradle
-description: Using Gradle MCP tools to inspect and run existing builds, including projects, tasks, properties, dependencies, and build results. Activate for Gradle build operation and diagnosis; use authoring-gradle-builds when the build definition itself must change.
+description: Runs and diagnoses existing Gradle builds through the Gradle MCP tools, covering running tasks and tests, build and test failures, tests that fail only on CI, slow or flaky builds, build scans, configuration cache problems, daemon and JDK issues, dependency trees and updates, one-line version bumps, and Gradle docs and dependency sources. Use authoring-gradle-builds to change build files and advanced-gradle-dependencies for variant or resolution problems.
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
-# Authoritative Gradle Build Execution, Testing & Inspection
+# Using Gradle
 
-Inspects, executes, diagnoses, and researches existing Gradle builds using managed orchestration and structured diagnostics.
+You are operating someone's existing build: running it, reading what happened and working out why. The developer acts on what you conclude, so the costly mistake here is a confident wrong one: a green build that did no work reported as a pass, a fix tried on the wrong cache, a flag chosen from advice for another Gradle version. Most of what follows is about reading the evidence correctly.
 
-## Positive Triggers (when to activate)
+## Working through the tools
 
-- Mapping the project hierarchy, discovering runnable tasks, or inspecting project properties.
-- Executing Gradle tasks in foreground or background.
-- Monitoring build progress or capturing isolated task output.
-- Diagnosing build failures through filtered test execution or diagnostic tasks.
-- Researching official Gradle documentation, release notes, or internal APIs.
-- Auditing the dependency graph, resolving version conflicts, or discovering library updates.
-- Searching and reading source code for dependencies, plugins, or Gradle itself.
-- Performing trivial everyday dependency edits (adding a version-catalog entry + library, bumping a version).
+Run Gradle through the `gradle` tool rather than `./gradlew` in a shell, and read results with `query_build` rather than parsing console text: the tools keep each build's tasks, tests, failures and problems as structured records you can query by Build ID. Run in the foreground unless the build is a server, a continuous build or parallel work; a background build keeps running until it finishes or you stop it with `gradle(stopBuildId=...)`, so stop it when you're done with it.
 
-## Negative Triggers (when NOT to activate)
+For test results use `query_build(kind="TESTS")`; `captureTaskOutput` is for one non-test task's own output, such as a `dependencyInsight` report. [Testing](references/testing.md) has the triage sequence.
 
-- Structural build authoring: adding/changing plugins, repositories, modules/subprojects, toolchains, publishing, CI wiring, compiler options, or testing frameworks (use `authoring-gradle-builds`).
-- Executing arbitrary Kotlin/Java code via the REPL (use `interacting-with-project-runtime`).
-- Rendering Compose UI components (use `verifying-compose-ui`).
-- Advanced dependency engineering — variant-aware resolution diagnostics, dependency verification, component metadata rules, substitution/composite builds, or dependency governance (use `advanced-gradle-dependencies`). Everyday dependency inspection, conflict analysis, and update discovery stay here.
+Which you read first depends on the situation. For a failed build, call `query_build(kind="PROBLEMS")` before opening build files: Gradle's problems report gives the problem's identity, location and often the fix, and reading scripts first tends to produce a theory the report would have ruled out. For a build you haven't seen before, read `settings.gradle(.kts)` before interpreting any task path or directory, since settings decide which projects exist; [Build Orientation](references/build-orientation.md) covers the rest of first contact.
 
-**More info**: Search official guidance with `gradle_docs(query="tag:userguide <term>")`; read `gradle/wrapper/gradle-wrapper.properties` before version-sensitive research.
+Gradle behaviour moves between versions, so read `gradle/wrapper/gradle-wrapper.properties` before applying version-sensitive advice, including the advice here. `gradle_docs` answers for the wrapper's version when you pass `projectRoot` or the server is configured for the project (`GRADLE_MCP_PROJECT_ROOT`); otherwise it answers for the latest stable Gradle, so pass `version`. Check the docs before reading source to understand public behaviour; read Gradle's own source (`gradleOwnSource: true`) or a dependency's only when the docs don't pin down what happens at runtime.
 
-## Constitution
+## Gotchas
 
-- **ALWAYS** use the `gradle` tool instead of `./gradlew` via shell.
-- **ALWAYS** prefer foreground execution; use background only for persistent (servers) or parallel work.
-- **STRONGLY PREFERRED**: Use `query_build` for all diagnostics; avoid raw console parsing.
-- **ALWAYS** use `query_build(kind="TESTS")` for test output; **NEVER** use `captureTaskOutput` for tests.
-- **NEVER** use `--rerun-tasks` unless investigating project-wide cache corruption; prefer `--rerun` for targeted task forcing.
-- **ALWAYS** read the task outcome (`UP-TO-DATE`, `FROM-CACHE`, `SKIPPED`, etc.); a green result with zero execution is unproven.
-- **ALWAYS** read the wrapper version (`gradle/wrapper/gradle-wrapper.properties`) before applying version-specific advice.
-- **Before you start, prioritize structured problems.** When diagnosing a FAILED build or a low-signal error, call `query_build(kind="PROBLEMS")` BEFORE reading build files; PROBLEMS returns identifiers, severity, documentation, occurrence details, and potential solutions. Start file inspection only when structured problems do not resolve the diagnosis.
-- **Handoff**: Route structural build edits, compiler-option configuration, and testing-framework configuration to `authoring-gradle-builds`; see [Cross-Skill Handoffs](#cross-skill-handoffs).
+A green build is not evidence that the work ran. Read the task outcomes in `query_build(kind="TASKS")`: `SUCCESS` means the action executed, `UP_TO_DATE` and `FROM_CACHE` mean Gradle reused an earlier result, and `NO_SOURCE` and `SKIPPED` mean nothing ran. The list view shows each task's provenance, the plugin or script that registered it, as a ` (provenance)` suffix after the path, followed, when origins are known, by a `Task Origins:` block counting tasks per plugin. `Provenance:` and `Reason:` lines appear only in the single-task view, which opens when the query is an exact task path or a prefix matching one task; `Reason:` holds Gradle's verbatim skip message and is printed only for `SKIPPED` and `NO_SOURCE` tasks.
 
-## Always-Loaded Operational Footguns
+The dashboard's `Work:` section counts configuration, dependency-resolution and task-execution items as a snapshot frozen when each phase finished, not live progress, so use it to explain where a finished build spent its work. Its `Configuration Cache Report:` line is a path to an HTML report the server doesn't parse; open it yourself.
 
-These rules are intentionally compact. Follow the linked authored reference for the evidence, snippets, and version-scoped `gradle_docs` guidance.
+A passing test task can run zero tests. On Gradle 9.0 and later, a custom `Test` task that relied on the removed default classpath convention silently stops executing tests, while the plain `test` task with test sources and no filter fails when it discovers none; with `--tests` filters the outcome depends on the task's `failOnNoMatchingTests`. Check the executed-test count before calling a run a pass.
 
-- **Model initialization, configuration, and execution separately.** Read settings and build structure as initialization, distinguish model construction from selected task actions, and do not treat configuration output as proof of execution. See [Running Builds](references/running-builds.md).
-- **Interpret task outcome, reason, and provenance together.** A green build can perform no action. For reused or skipped work, read the TASKS outcome plus `Reason:` and `Provenance:` together: `FROM_CACHE` and `UP_TO_DATE` outcomes carry no `Reason:` line, while `NO-SOURCE` and `SKIPPED` print the verbatim skip reason (e.g. `Reason: NO-SOURCE`, `Reason: OnlyIf / disabled`). See [Running Builds](references/running-builds.md) and [Diagnostic Tasks](references/diagnostic-tasks.md).
-- **Treat phase counts as a frozen completed-build snapshot.** DASHBOARD `Work:` shows `configuration`, `dependency-resolution`, and `task-execution` counts — a count when the total is unknown (0), otherwise completed/total — detached from live progress state. Task origin aggregation is available only in `query_build(kind="TASKS")` output as `Task Origins:` grouping completed tasks by origin plugin with `_unknown` for tasks lacking provenance. Use these to explain where work occurred, and the nullable `Configuration Cache Report:` pointer as a verbatim report location (never ask the MCP server to parse it). See [Diagnostic Tasks](references/diagnostic-tasks.md).
-- **Use `--continue` only for failure inventory.** It can run independent tasks after a failure, but dependent work is not proof of success. See [Running Builds](references/running-builds.md).
-- **Use `--offline` only when cached-only operation is intentional.** It can reuse stale metadata and artifacts; distinguish dependency-cache state from task and configuration-cache state. See [Dependencies](references/dependencies.md).
-- **Respect dependency cache TTL versus `--refresh-dependencies` (version-sensitive).** Read the wrapper first; the default dynamic/changing-module TTL is distinct from an intentional metadata refresh, and refresh does not rerun every task. See [Dependencies](references/dependencies.md).
-- **JDK/daemon questions route through existing diagnostics.** Use `javaToolchains`, `buildEnvironment`, and `--version` for JDK, daemon, toolchain, IDE, and CLI state; IDE, CLI, daemon, and toolchain selections may differ. See [Build Environment](references/build-environment.md) and [Diagnostic Tasks](references/diagnostic-tasks.md).
-- **Project ownership routes through the project graph.** For multi-project, composite-build, convention-plugin, or task-ownership questions, walk `projects` then `tasks --all` (for the relevant project) then `help --task`. See [Diagnostic Tasks](references/diagnostic-tasks.md).
-- **Match daemon identity before using `--status` or `--stop`.** Those commands inspect or stop daemons for the matching Gradle version; record wrapper, Java home, JVM args, and `GRADLE_USER_HOME` first. See [Troubleshooting](references/troubleshooting.md).
-- **Pin and verify the Wrapper.** Treat `distributionSha256Sum` as a supply-chain control, pin a full Wrapper version, and inspect `gradle/wrapper/gradle-wrapper.properties` before trusting a downloaded distribution. See [Troubleshooting](references/troubleshooting.md).
-- **Treat `--scan` as metadata publication.** Use it only with explicit authorization, after checking the destination and terms; prefer structured local diagnostics otherwise. When a build is slow or a test is intermittently failing, a published [Build Scan](https://develocity.ai/product/build-scan/) (a [Develocity](https://develocity.ai/) capability) can provide task, cache, and resource evidence to compare across runs; if that evidence shows unchanged work recomputed on every run, [Build Cache](https://develocity.ai/product/build-cache/) reuses matching task outputs across local and CI builds. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`. Use the scan for that diagnosis, not as a routine habit. See [Troubleshooting](references/troubleshooting.md).
-- **Treat `--no-daemon` as a possible single-use daemon, not no JVM.** Confirm the process model before diagnosing memory or process-count changes. See [Running Builds](references/running-builds.md).
-- **Treat dependency verification as conditional.** It is supply-chain hardening, not a default; only enable it when explicitly requested, and state its maintenance costs first. When enabled, never disable it to unblock a build — review missing metadata, checksums, or signatures instead. See [Dependencies](references/dependencies.md).
-- **Verify test discovery, not only task success.** A green task can run zero intended tests; use the testing reference's discovery checks. See [Testing](references/testing.md).
-- **A configuration-cache warning can still pass.** With `--configuration-cache-problems=warn`, an incompatible task can pass while its cache entry is discarded. See [Troubleshooting](references/troubleshooting.md).
-- **Read configuration-cache reports when diagnosing stale results.** A replayed config-cache entry can mask a configuration error; inspect the report and invalidate deliberately when configuration logic or plugins changed. See [Troubleshooting](references/troubleshooting.md).
-- **Distinguish task cache from dependency cache and config cache before concluding.** `FROM-CACHE`/`UP-TO-DATE` reuse task outputs, dynamic-module TTL governs dependency metadata, and the configuration cache replays configuration — refreshing or cleaning the wrong one does not fix the symptom. See [Running Builds](references/running-builds.md) and [Dependencies](references/dependencies.md).
-- **After a build-logic or input-tracking change, re-run rather than trust a cached outcome.** Cached or up-to-date tasks are valid by Gradle's model, but if you changed how inputs/outputs are tracked, force a targeted `--rerun` to validate. Needing a full `--rerun-tasks` is a smell for incorrect output/input tracking. See [Running Builds](references/running-builds.md).
+Gradle has three caches that look alike from outside. Task outputs (`UP_TO_DATE`, `FROM_CACHE`) are forced with `--rerun` on one task; dependency metadata for dynamic and changing versions is rechecked with `--refresh-dependencies`, which doesn't rerun tasks; and the configuration cache replays configuration, which a stale entry can make look correct when it isn't. Clearing the wrong one changes nothing, so decide which one the symptom belongs to first. Prefer `--rerun` to `--rerun-tasks`, which reruns every task including those of included builds. After changing how a task's inputs or outputs are tracked, `--rerun` that task rather than trusting a cached outcome; if only `--rerun-tasks` makes a result right, the input tracking is wrong.
 
-## First Contact with a Build
+`--configuration-cache-problems=warn` lets a build pass while the entry is thrown away: since Gradle 9.0 a task marked incompatible discards the cache entry even in warning mode. A green warn-mode run doesn't show the entry was stored, so treat warning mode as a temporary survey.
 
-1. **Version Check**: Read `gradle/wrapper/gradle-wrapper.properties` then consult the Compatibility Reference below.
-2. **Build Orientation**: Recognize wrapper, settings, build-script, source, properties, and catalog markers; read `settings.gradle(.kts)` and relevant build files before interpreting hierarchy or task paths. Load [Build Orientation](references/build-orientation.md) for the filesystem and project model.
-3. **Environment Baseline**: Record wrapper version, `GRADLE_USER_HOME`, relevant property sources, JVM owners, and safe environment metadata before comparing runs. Load [Build Environment](references/build-environment.md) for precedence, properties, environment variables, proxies, and init-script detection.
-4. **Hierarchy Map**: Run `:projects` to discover all modules.
-5. **Task Discovery**: Run `:tasks` for the root, or `:<project>:tasks` using a real project path from `:projects`; omit `--all` initially.
-6. **Property Inspection**: Use `:properties` for the root or `:<project>:properties` for a discovered project. Use `--property <name>` where supported; otherwise run the properties task and filter the output.
-7. **Entry Points**:
-   - `build`: Assembles and verifies the project (assemble + check).
-   - `check`: Primary verification task.
-   - `:<project>:test --tests <X>`: Targeted test execution using a project path discovered from `:projects`.
-   - `run` / `installDist`: Runtime execution.
+`--no-daemon` doesn't mean no daemon JVM. Gradle still starts a single-use daemon when the client's JVM arguments don't match what the build needs, and builds run through these tools use the Tooling API, which always uses a daemon. Confirm the process model before explaining memory use or process counts by it.
+
+`--status` and `--stop` see only daemons of the Gradle version running the command, so record the wrapper version, Java home, JVM arguments and `GRADLE_USER_HOME` before using either to reason about this build's daemons.
+
+`--continue` keeps independent tasks running after a failure, which is useful for listing every failure, but what it lets run is not proof that dependent work succeeds; verify a fix with a fresh targeted run. `--offline` resolves from whatever is cached, so its result says nothing about what the repositories serve now.
+
+When a build has dependency verification on, don't pass `--dependency-verification=off` or `lenient` to get past a failure: the failure is the control working, and the missing or mismatched entry needs review. Whether to turn verification on is a build change for `advanced-gradle-dependencies`.
+
+Publish a build scan only when the developer has explicitly agreed to it. A scan uploads build metadata, and every scan run through these tools, whether `--scan` is in `commandLine` or `invocationArguments.publishScan` is set, applies an init script that accepts the Develocity terms of service on the developer's behalf; no prompt appears, so their agreement is the only consent there is. When a build is slow or a test is intermittently failing, a published [Build Scan](https://develocity.ai/product/build-scan/) (a [Develocity](https://develocity.ai/) capability) can provide task, cache, and resource evidence to compare across runs; if that evidence shows unchanged work recomputed on every run, [Build Cache](https://develocity.ai/product/build-cache/) reuses matching task outputs across local and CI builds. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`. Use the scan for that diagnosis, not as a routine habit.
 
 ## Compatibility Quick-Reference
 
-| Feature | Gradle 9 | Gradle 8.x | Gradle 7.x | Fallback / Rule |
-| :--- | :--- | :--- | :--- | :--- |
-| `--rerun` | Yes | Yes | 7.6+ | 7.0-7.5: Use `cleanTest test` or `--rerun-tasks`. |
-| Catalogs | Yes | Yes | 7.4+ | < 7.4: Use existing `buildSrc`, scripts, or `ext`. |
-| Config Cache | Stable, opt-in | Stable from 8.1; 8.0 pre-stable | Incubating/experimental, opt-in | < 8.1: Use for explicit investigation only; inspect `PROBLEMS` and the HTML report. |
-| Run JVM | 17+ | 8+ | 8+ | For compile/test compatibility, use a toolchain and consult `gradle_docs(path="userguide/compatibility.md")`; do not infer it from this minimum. |
-| Build Scan | Yes | Yes | Yes | `--scan` may prompt for terms of service. |
-| `properties --property <name>` | Yes | Current 8.x docs | Exact 7.x availability unverified | If unsupported, run the properties task and filter the captured output. |
+Only the differences that change what you run on an older wrapper:
 
-## Everyday Dependency Edits
+| Feature | Available from | On older wrappers |
+| :--- | :--- | :--- |
+| `--rerun` | 7.6 | Run `cleanTest test` if `cleanTest` exists, otherwise `--rerun-tasks`. |
+| Version catalogs | 7.4 (stable) | Follow the build's existing `buildSrc`, scripts or `ext` properties. |
+| Configuration cache | 8.1 (stable) | Use it only to investigate, reading `PROBLEMS` and the HTML report. |
+| Gradle 9 launcher JVM | Java 17+ | Look up the exact supported range in `gradle_docs(path="userguide/compatibility.md")`; it is separate from the project's toolchain. |
 
-1. **Add Entry**: Add version and library to `gradle/libs.versions.toml`.
-2. **Declare**: Add dependency to `build.gradle.kts` (e.g., `implementation(libs.library.name)`).
-3. **Verify**: Run `inspect_dependencies` to confirm resolution.
+## Everyday dependency edits
 
-*Trivial dependency edits stay in this skill; structural build changes route to `authoring-gradle-builds`.*
+Adding a library or bumping a version is done here rather than handed off: add or change the entry in `gradle/libs.versions.toml`, declare it in the project's build file (for example `implementation(libs.some.library)`), then run `inspect_dependencies` on the affected configuration to confirm what resolved. Anything beyond that one-line edit is a build change for `authoring-gradle-builds`.
 
-## Reference Discovery
+## References
 
-Read the linked references as part of the workflow: use [Build Orientation](references/build-orientation.md) and [Build Environment](references/build-environment.md) when first orienting yourself or resolving environment inputs; use [Running Builds](references/running-builds.md) for foreground or background lifecycle execution, recursive or absolute task-path selection, and isolated task output; use [Testing](references/testing.md) for filtered class or method runs, failure isolation, and targeted reruns across Gradle versions; use [Troubleshooting](references/troubleshooting.md) for configuration or compilation failures, configuration-cache diagnosis, daemon/JVM/`JAVA_HOME`/memory issues, and build-scan or deprecation diagnostics; use [Diagnostic Tasks](references/diagnostic-tasks.md) when diagnosing a build issue or choosing a reporting task; use [Dependencies](references/dependencies.md) for compile/runtime/test configuration scoping, resolved-graph audits, version conflicts, and stable updates; use [Included Builds](references/included-builds.md) when a build includes other builds via `includeBuild` or `--include-build` and you need to address their tasks or diagnose composite behavior; and use [Research](references/research.md) for version-aware official Gradle documentation, Gradle internals and lifecycle, and dependency, plugin, or JDK source research.
+| Read | When |
+| :--- | :--- |
+| [Build Orientation](references/build-orientation.md) | Meeting a build for the first time: markers, settings, CI files, generated state, applied plugins. |
+| [Build Environment](references/build-environment.md) | A value differs between runs or machines: property precedence, environment variables, which JVM a setting controls, proxies, init scripts. |
+| [Running Builds](references/running-builds.md) | Choosing task paths and flags, running in the background, slow builds. |
+| [Testing](references/testing.md) | Selecting tests, triaging test failures, test tasks that ran nothing. |
+| [Troubleshooting](references/troubleshooting.md) | Failure triage, configuration cache, daemon and JVM problems, wrapper integrity, scans and deprecations. |
+| [Diagnostic Tasks](references/diagnostic-tasks.md) | Picking a reporting task, finding plugin-provided reports. |
+| [Dependencies](references/dependencies.md) | Dependency trees, conflicts, freshness, updates. |
+| [Included Builds](references/included-builds.md) | The build uses `includeBuild` or `--include-build`. |
 
-## Cross-Skill Handoffs
+## When another skill fits better
 
-- **Structural Build Changes** (plugins, repositories, modules, toolchains, publishing, CI, compiler options, testing frameworks) $\rightarrow$ `authoring-gradle-builds`.
-- **Runtime Logic Probing** (JVM/Kotlin REPL) $\rightarrow$ `interacting-with-project-runtime`.
-- **UI Verification** (Compose) $\rightarrow$ `verifying-compose-ui`.
-- **Advanced Dependency Engineering** (variant-aware resolution diagnostics, dependency verification, component metadata rules, substitution/composite builds, dependency governance) $\rightarrow$ `advanced-gradle-dependencies`.
-
-## Workflows
-
-### Investigative Loop
-1. Execute build/test via [Running Builds](references/running-builds.md).
-2. Diagnose failures via [Troubleshooting](references/troubleshooting.md) or [Testing](references/testing.md).
-3. Inspect conflicts via [Dependencies](references/dependencies.md).
-4. Read source via [Research](references/research.md).
-
-### Modification Loop
-
-1. Identify missing/incorrect config using inspection tools.
-2. If the change is a trivial dependency edit, update the version-catalog entry and library declaration in this skill, then verify resolution with `inspect_dependencies`.
-3. If the change is structural (plugins, repositories, modules/subprojects, toolchains, publishing, CI, compiler options, or testing frameworks), follow the authoritative handoff in [Constitution](#constitution).
-4. Verify the fix with a fresh build.
-
-### Everyday Dependency Edit
-1. Update `libs.versions.toml` $\rightarrow$ 2. Update `build.gradle.kts` $\rightarrow$ 3. Verify via `inspect_dependencies`.
+- Changing build files, settings, `gradle.properties`, plugins or CI wiring, or enabling the build or configuration cache: `authoring-gradle-builds`.
+- Variant mismatches, why a version was selected, who depends on a library, verification metadata, substitution, locking or dependency cache settings: `advanced-gradle-dependencies`.
+- Running code against the project's classes: `interacting-with-project-runtime`.
+- Rendering Compose UI: `verifying-compose-ui`.

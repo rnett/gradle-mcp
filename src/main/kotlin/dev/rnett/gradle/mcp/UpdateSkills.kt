@@ -27,16 +27,16 @@ object UpdateSkills {
     private const val START = "[//]: # (<<SKILLS_LIST_START>>)\n"
     private const val END = "[//]: # (<<SKILLS_LIST_END>>)\n"
     private const val BLOB_BASE = "https://github.com/rnett/gradle-mcp/blob/main/src/main/skills"
-    private const val DESCRIPTION_LIMIT = 400
+    private const val DESCRIPTION_LIMIT = 500
     private const val COMBINED_LIMIT = 1536
 
     /** Agent-facing and human-facing descriptions in canonical portfolio order. */
     val DESCRIPTIONS = linkedMapOf(
-        "using-gradle" to "Using Gradle MCP tools to inspect and run existing builds, including projects, tasks, properties, dependencies, and build results. Activate for Gradle build operation and diagnosis; use authoring-gradle-builds when the build definition itself must change.",
-        "authoring-gradle-builds" to "Authoring and modifying Gradle build logic, including settings, plugins, dependencies, tasks, conventions, and upgrades. Activate when build files or plugins must change; use using-gradle for inspection or execution without build-definition edits.",
-        "advanced-gradle-dependencies" to "Analyzing advanced Gradle dependency behavior, including resolution, variants, capabilities, conflicts, constraints, and publication metadata. Activate for dependency-resolution design or diagnosis; use authoring-gradle-builds for routine dependency declarations.",
-        "interacting-with-project-runtime" to "Interacting with a project's JVM runtime through the Kotlin REPL to execute focused probes against project classes and dependencies. Activate when behavior must be observed by running code; use using-gradle for build inspection or task execution.",
-        "verifying-compose-ui" to "Verifying Compose UI by rendering components or previews and inspecting the resulting images and state transitions. Activate for visual behavior that requires runtime rendering; use ordinary tests for nonvisual logic.",
+        "using-gradle" to "Runs and diagnoses existing Gradle builds through the Gradle MCP tools, covering running tasks and tests, build and test failures, tests that fail only on CI, slow or flaky builds, build scans, configuration cache problems, daemon and JDK issues, dependency trees and updates, one-line version bumps, and Gradle docs and dependency sources. Use authoring-gradle-builds to change build files and advanced-gradle-dependencies for variant or resolution problems.",
+        "authoring-gradle-builds" to "Writes and changes Gradle build logic, covering build scripts, settings, new modules, convention plugins, version catalogs, toolchains, custom tasks, test setup, publishing, CI, enabling build or configuration caches, wrapper upgrades and deprecation fixes, and the doctor, a build health check or best-practices audit. Use using-gradle to run or diagnose a build without changing it and advanced-gradle-dependencies for resolution rules.",
+        "advanced-gradle-dependencies" to "Diagnoses and fixes hard Gradle dependency problems, covering no matching variant, attribute and capability conflicts, dependency verification and verification-metadata.xml, substitution and composite builds, component metadata rules, locking, repository content filtering, why a version was selected and who depends on a library. Use using-gradle for everyday dependency trees and updates, authoring-gradle-builds for ordinary declarations.",
+        "interacting-with-project-runtime" to "Runs Kotlin snippets against a project's own classes and dependencies in a REPL session, to see what code actually does at runtime, such as calling a function on real input, inspecting state, trying a library API or prototyping logic. Use verifying-compose-ui to render Compose UI, and read the source instead when only an API's shape matters.",
+        "verifying-compose-ui" to "Renders Compose UI from a project's JVM or desktop source sets to images through the Kotlin REPL, to see how a composable looks, compare states or themes, or check a visual change. Use interacting-with-project-runtime for non-visual code and the project's own screenshot tests for regression baselines.",
     )
 
     private val fieldPattern = Regex("^([A-Za-z_][A-Za-z0-9_-]*):(?:\\s*(.*))?$")

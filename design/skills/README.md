@@ -12,7 +12,7 @@ Five skills ship with the server, split by what the agent is doing:
 - **`interacting-with-project-runtime`**: running code against the project's classes with the [REPL](../project-runtime/README.md).
 - **`verifying-compose-ui`**: rendering Compose UI through the REPL and checking it visually.
 
-Each skill's description, which agents see before loading it, says in a sentence or two when to use it and names the neighbouring skill to use instead; the full list of triggers is in the body. Skills send agents to Gradle documentation as `gradle_docs` calls, never as URLs, and every topic with relevant Gradle docs carries such a pointer.
+Each skill's description, which agents see before loading it, says what the skill does in the words a request for it would contain and names the neighbouring skills to use instead. Skills send agents to Gradle documentation as `gradle_docs` calls, never as URLs, and every topic with relevant Gradle docs carries such a pointer.
 
 The doctor reviews a build's health against the corpus and Gradle's current guidance. It reads the build statically first, runs probes only where reading can't decide, and proposes fixes; it applies none without the developer's approval, and it doesn't review build logic as code.
 
@@ -25,6 +25,7 @@ For the maintainer, each Gradle release is ingested with a repository-local skil
 - No automated check of documentation-link coverage or liveness. Links are reviewed by hand.
 - Not served as MCP resources or prompts. Skills reach agents as files.
 - Skills don't duplicate tool reference. Exact parameters live in the tool descriptions.
+- Not a Gradle textbook. What a capable model already knows about Gradle stays out; a skill carries what an agent gets wrong and points at the docs for the rest.
 
 ## Where it's heading
 
@@ -32,6 +33,3 @@ For the maintainer, each Gradle release is ingested with a repository-local skil
 - Distributing skills through the MCP server itself, which the docs site lists as future work.
 
 ## Notes
-
-- The authoring skill's body still calls the corpus optional background reading, while its doctor reference treats the corpus as its primary source.
-- The skill list check (`verifySkillsList`) isn't part of `check`, so a skill whose name or description breaks the rules passes CI.

@@ -1,107 +1,54 @@
 # Build Environment
 
-Use this reference to inspect and reproduce the evaluated environment of an existing Gradle build. Operate configuration; do not author build logic. Route edits to properties, init scripts, toolchains, proxies, or other build configuration to `authoring-gradle-builds`.
+Use this to work out why a build behaves differently between runs, machines or users. Reading and passing values for one run is operating; writing a property, init script, toolchain or proxy setting into the build or the user home is a change for `authoring-gradle-builds`.
 
-## Resolve configuration by kind and precedence
+## Where a value comes from
 
-Do not apply "nearest file wins" folklore. First classify the value, then identify its source and precedence.
+There is no "nearest file wins" rule. Classify the value first, then look up its precedence:
 
-| Channel | Documented priority, highest first | Sources and locations |
-|---|---|---|
-| Configuration channels | Command-line options > system properties > Gradle properties > environment variables | Gradle's `Priority for configurations` table; do not merge these channels into one property ladder. |
-| Project properties | `-P` > `-Dorg.gradle.project.name` > `gradle.properties` > `ORG_GRADLE_PROJECT_name` | Gradle's `Project properties` section; file-backed values resolve `GRADLE_USER_HOME/gradle.properties` > project-root `gradle.properties` > `<GRADLE_HOME>/gradle.properties`. |
-| Gradle properties | Command-line options override file-backed values; file locations resolve user > project > installation | `<GRADLE_USER_HOME>/gradle.properties`, `./gradle.properties`, and `<GRADLE_HOME>/gradle.properties`. |
-| System properties | Command-line `-D` or `systemProp.*` file entries | Keep JVM/Gradle system properties distinct from project properties; the priority table identifies project-root file entries for this channel. |
-| Environment variables | Environment-sourced configuration, including `JAVA_HOME` | `ORG_GRADLE_PROJECT_name` is the environment mechanism for a project property, not a universal override. |
+| Kind | Precedence, highest first |
+| :--- | :--- |
+| Gradle configuration in general | command-line options, then system properties, then Gradle properties, then environment variables |
+| Project properties | `-P`, then `-Dorg.gradle.project.<name>`, then `gradle.properties`, then `ORG_GRADLE_PROJECT_<name>` |
+| `gradle.properties` files | `GRADLE_USER_HOME/gradle.properties`, then the project root's, then `<GRADLE_HOME>/gradle.properties` |
 
-**Do this:** record the wrapper version, `GRADLE_USER_HOME`, relevant property names, and explicit command-line controls before comparing runs. Run `properties` on the relevant project to inspect effective project values. Filter captured output rather than dumping it into a shared log.
+The user home's `gradle.properties` beats the project's, so a value set there can make one machine's build differ from everyone else's. Wrapper properties only control how the wrapper fetches and starts Gradle; they are not another property source.
 
-**Anti-pattern:** infer one effective value from one file, or treat a user-home setting as evidence of project reproducibility.
+Project properties (`-Penv=ci`) are inputs that build logic reads; system properties (`-Dhttp.proxyHost=...`, `systemProp.*` in `gradle.properties`) are for Gradle, the JVM, or code that reads them explicitly. Check effective values with `:<project>:properties`, or `--property <name>` for one. When comparing runs, record the wrapper version, `GRADLE_USER_HOME`, the property names involved and any explicit `-P` or `-D` flags, without their values when those may be secret.
 
-**Gradle 9.4 wrapper check:** Read `gradle/wrapper/gradle-wrapper.properties` before applying precedence guidance. Wrapper properties control wrapper bootstrap and are not another Gradle property source; once the wrapper launches Gradle, use the documented command-line, system-property, Gradle-property, and environment-variable precedence for the build.
+When a project needs a property to build, it belongs in the checkout's `gradle.properties` or the CI invocation, where everyone gets it; moving it into your user home makes the build pass for you alone. Credentials go in neither tracked files nor diagnostic output.
 
-**More info:**
-- `gradle_docs(path="userguide/build_environment.md")` for configuration priorities and available mechanisms
-- Effective project properties: `gradle` and `captureTaskOutput`
-
-## Property channels and locations
-
-Use project properties for values consumed by build logic and system properties for Gradle or JVM controls.
-
-| Channel | Example | Use when | Do not use for |
-|---|---|---|---|
-| Project property | `-Penv=ci`, `ORG_GRADLE_PROJECT_env=ci`, `gradle.properties` | The build model explicitly consumes an input. | JVM flags or Gradle launcher controls. |
-| System property | `-Dorg.gradle.daemon=true`, `-Dhttp.proxyHost=proxy.example` | Gradle, the JVM, or code explicitly reads a system property. | A project input that should be visible as a project property. |
-
-Inspect effective values with `:properties` or `:<project>:properties`; use `--property <name>` where the wrapper supports it, otherwise capture and filter the full report. `-P` and `-D` are invocation-visible inputs, so record their names without recording secret values.
-
-File-system watching works when the project cache directory is relocated via `--project-cache-dir` or `org.gradle.projectcachedir`; a custom project cache directory does not disable watching.
-
-Choose locations deliberately:
-
-- Put reproducible, non-secret project inputs in the checkout's `gradle.properties`.
-- Put personal machine defaults in `GRADLE_USER_HOME/gradle.properties`.
-- Use `-P`, `-D`, or environment-derived properties for ephemeral invocation and CI inputs.
-- Never hide project-critical behavior in a user file. Never commit credentials or secret values.
-
-**Anti-pattern:** move a failing project's required property into a personal user file until the local build passes. That makes the failure non-reproducible.
-
-**More info:**
-- `gradle_docs(path="userguide/build_environment.md")` for `gradle.properties`, project properties, system properties, and environment variables
-- Property inspection: `gradle` and `captureTaskOutput`
+File-system watching keeps working when the project cache directory is moved with `--project-cache-dir` or `org.gradle.projectcachedir`.
 
 ## Environment variables
 
-Capture names and safe metadata, not values that may contain credentials or tokens.
+Record variable names and safe metadata, never values that can hold credentials or tokens.
 
-| Variable | Actually controls | JVM boundary / caution |
-|---|---|---|
-| `GRADLE_USER_HOME` | The Gradle User Home containing caches, daemon state, wrapper distributions, init scripts, properties, build-cache state, and downloaded JDKs. | It changes the state universe for cache and daemon comparisons. |
-| `GRADLE_OPTS` | JVM options for the Gradle client and, where applicable, Gradle process startup. | Do not equate it with project properties or assume it tunes forked workers. Compare it with daemon settings. |
-| `JAVA_OPTS` | JVM options for the Gradle client JVM. | It does not configure the Gradle daemon JVM. |
-| `JAVA_HOME` | The Java installation used to launch the Gradle client, subject to Gradle compatibility. | It is not the project's compile/test toolchain. |
-| `ORG_GRADLE_PROJECT_name` | Project property `name`. | Treat the value as sensitive; use it for CI-supplied inputs without printing it. |
-| `NO_COLOR` | Disables color in supported command output. | It is an output control, not a logging-level or diagnostic control. |
+| Variable | Controls |
+| :--- | :--- |
+| `GRADLE_USER_HOME` | The user home: caches, daemons, wrapper distributions, init scripts, properties, build cache, downloaded JDKs. Changing it changes everything a cache or daemon comparison depends on. |
+| `JAVA_HOME` | The Java that launches the Gradle client, within Gradle's supported range. Not the project's toolchain. |
+| `JAVA_OPTS` | JVM options for the client JVM, not the daemon. |
+| `GRADLE_OPTS` | JVM options for Gradle's process startup. Not a substitute for `org.gradle.jvmargs`, and it doesn't reach forked workers. |
+| `ORG_GRADLE_PROJECT_<name>` | Project property `<name>`; often a CI secret, so don't print it. |
+| `NO_COLOR` | Turns off coloured output. Not a logging control. |
 
-**Do this:** take a redacted environment snapshot containing variable names, `JAVA_HOME` path metadata, wrapper version, `GRADLE_USER_HOME`, and selected non-secret flags. Redact proxy credentials, tokens, passwords, cookies, signing material, and full secret-bearing command lines.
+A diagnostic snapshot should hold variable names, the `JAVA_HOME` path, the wrapper version, `GRADLE_USER_HOME` and non-secret flags, with proxy credentials, tokens, passwords, cookies and signing material redacted. Builds run through the `gradle` tool inherit the server's environment by default; when a JDK or other variable the shell has is missing, `invocationArguments: { envSource: "SHELL" }` reads a fresh shell's environment instead.
 
-**Anti-pattern:** print all environment variables, all properties, or a full build scan URL into a shared diagnostic artifact. A scan or log can exfiltrate more than the failing task requires.
+## Which JVM a setting controls
 
-**Version notes:** `NO_COLOR` and the current client/daemon distinctions are documented in current Gradle guidance. For Gradle 7.x, retain the established `GRADLE_USER_HOME`, `JAVA_HOME`, `GRADLE_OPTS`, and `JAVA_OPTS` semantics, then verify newer output controls against the wrapper version.
+| JVM | Controlled by | Not controlled by |
+| :--- | :--- | :--- |
+| Gradle client | `JAVA_HOME`, `JAVA_OPTS`, `GRADLE_OPTS` | `org.gradle.jvmargs` |
+| Gradle daemon | `org.gradle.jvmargs`, `org.gradle.java.home`, daemon JVM criteria, the `gradle` tool's `invocationArguments.javaHome` | Test workers and applications |
+| Compiler and toolchain | The project's toolchain configuration | Whether the launcher can start |
+| Test workers, applications | The `Test` or `JavaExec` task's own settings | The daemon's heap |
 
-**More info:**
-- `gradle_docs(path="userguide/build_environment.md")` for environment variables and system properties
-- Safe build queries: `query_build`
+Compare these one by one, change only the owner of the failing process, and keep launcher compatibility, daemon heap, compile toolchain, test-worker memory and application runtime as separate hypotheses. Toolchain provisioning also fails for reasons outside the build (the provisioning repository, vendor and platform availability, network, credentials), so check those and the resolved JDK before suspecting build logic. Gradle 9 documents daemon JVM criteria explicitly; on Gradle 7.x, the daemon JVM comes from `JAVA_HOME` or `org.gradle.java.home`.
 
-## JVM ownership boundary
+## Proxies
 
-Classify the failing JVM before changing memory, Java versions, or flags.
-
-| Owner | Primary controls | Does not control |
-|---|---|---|
-| Gradle client JVM | `JAVA_HOME`, `JAVA_OPTS`, relevant `GRADLE_OPTS` | The project's compiler, test worker, or application JVM. |
-| Gradle build/daemon JVM | `org.gradle.jvmargs`, daemon compatibility, `org.gradle.java.home` where applicable | Forked test workers and application processes. |
-| Compile/test toolchain | Project toolchain configuration and selected JDK | Whether the Gradle launcher itself can start. Authoring changes belong to `authoring-gradle-builds`. |
-| Test worker or application JVM | Test task worker settings, `JavaExec`/application settings, plugin-specific configuration | The Gradle daemon heap. Authoring changes belong to `authoring-gradle-builds`. |
-
-`org.gradle.jvmargs` tunes the Gradle build and daemon JVM. It does **not** tune forked test workers or application JVMs. `JAVA_OPTS` tunes the client JVM. `GRADLE_OPTS` is a Gradle process-startup channel and is not a substitute for `org.gradle.jvmargs`. `org.gradle.java.home` selects a Gradle JVM for the build when supported; project toolchains select JDKs for compilation and related tasks. Keep these diagnoses separate.
-
-Toolchain provisioning is a repository, vendor, and platform problem as well as a Gradle configuration problem. Verify the provisioning source, vendor availability, platform/architecture support, network or credentials, and the resolved JDK before changing build logic.
-
-**Do this:** compare `JAVA_HOME`, `org.gradle.java.home`, `org.gradle.jvmargs`, `GRADLE_OPTS`, daemon identity, and the project toolchain independently. Change only the owner of the failing process.
-
-**Anti-pattern:** change a compile toolchain to repair a launcher error, or increase `org.gradle.jvmargs` to fix an out-of-memory test worker.
-
-**Version notes:** Gradle 9 documents daemon JVM criteria and auto-provisioning more explicitly. For Gradle 7.x, use the launcher `JAVA_HOME`, `org.gradle.java.home`, and project toolchain model; do not apply 9.x-only criteria without checking the wrapper docs.
-
-**More info:**
-- `gradle_docs(path="userguide/build_environment.md")` for Gradle properties
-- `gradle_docs(path="userguide/gradle_daemon.md")` for the Gradle client and daemon JVM boundary
-- `gradle_docs(path="userguide/config_gradle.md")` for build JVM settings
-
-## Proxy and network configuration
-
-Use standard JVM proxy properties in the appropriate Gradle property channel for the network path under test:
+The standard JVM proxy properties, as `systemProp.` entries, configure Gradle's network access:
 
 ```text
 systemProp.http.proxyHost=proxy.example
@@ -111,27 +58,15 @@ systemProp.https.proxyPort=8080
 systemProp.http.nonProxyHosts=localhost|127.*|[::1]
 ```
 
-Test wrapper/bootstrap, plugin resolution, and dependency resolution as separate paths. A proxy that works for one path is not proof that all network access uses the same configuration.
+Wrapper download, plugin resolution and dependency resolution are separate network paths; a proxy working for one doesn't show it works for the others, so test the affected path with a narrow operation. Proxy passwords and tokens come from the environment or a secret store, never from a tracked `gradle.properties`, a command example, a scan or diagnostic output.
 
-**Do this:** use a secret manager or ephemeral environment injection for proxy credentials, then verify the affected path with a narrow operation.
+## Init scripts and other hidden inputs
 
-**Anti-pattern:** put `systemProp.*.proxyPassword`, tokens, or encoded credentials in tracked `gradle.properties`, command examples, build scans, or ordinary diagnostic output.
+When a build behaves differently from what the checkout says, look in `GRADLE_USER_HOME/init.d` and at any `--init-script` the invocation passes. Init scripts and user-home configuration can add repositories, tasks, listeners and properties that appear in no project file. Record which exist and their paths; changing them is a change for `authoring-gradle-builds`.
 
-**Version notes:** Standard `systemProp.http[s].proxy*` mechanisms are stable across Gradle 7, 8, and 9; wrapper/bootstrap and plugin-resolution behavior remains version- and configuration-specific. For Gradle 7.x, use the same property names and verify the exact path.
+## Gradle docs
 
-**More info:**
-- `gradle_docs(path="userguide/networking.md")` for proxy configuration
-
-## Hidden global inputs and secure diagnosis
-
-Inspect `GRADLE_USER_HOME/init.d` and any `--init-script` supplied to the invocation when behavior differs from the checkout. Init scripts and global configuration can add repositories, tasks, listeners, properties, or JVM-affecting behavior without appearing in project files.
-
-**Do this:** record the presence and paths of init scripts, user-home properties, wrapper version, and safe environment metadata. Use `query_build` for structured evidence. Use `--scan` only when publication is authorized; treat scan terms, destination, environment data, proxy details, and credentials as policy-sensitive.
-
-**Anti-pattern:** edit an init script or global configuration while operating an existing build. Hand off all authoring changes to `authoring-gradle-builds`.
-
-**Version notes:** Init-script mechanics are stable across Gradle 7, 8, and 9, but APIs and configuration details are version-sensitive. For Gradle 7.x, inspect only and verify the wrapper-specific documentation.
-
-**More info:**
-- `gradle_docs(path="userguide/build_environment.md")` for initialization scripts and configuration mechanisms
-- Structured build diagnostics: `query_build`
+- Configuration priorities, properties, environment variables, init scripts: `gradle_docs(path="userguide/build_environment.md")`
+- Client and daemon JVMs: `gradle_docs(path="userguide/gradle_daemon.md")`
+- Build JVM settings: `gradle_docs(path="userguide/config_gradle.md")`
+- Proxies: `gradle_docs(path="userguide/networking.md")`

@@ -6,7 +6,7 @@ Right after setting up the server, the developer tells their agent to install th
 
 ## The picking the right skill story
 
-The developer asks the agent why the build is slow. The agent's skill list shows `using-gradle` for operating and diagnosing builds and `authoring-gradle-builds` for changing them, each saying when to use the other. It loads `using-gradle`, runs the build with a scan, and only when the fix means restructuring convention plugins does it load `authoring-gradle-builds` for that part.
+The developer asks the agent why the build is slow. The agent's skill list shows `using-gradle` for operating and diagnosing builds and `authoring-gradle-builds` for changing them, each saying when to use the other. It loads `using-gradle`, runs the build with a scan once the developer agrees to publish one, and only when the fix means restructuring convention plugins does it load `authoring-gradle-builds` for that part.
 
 ## The build doctor story
 

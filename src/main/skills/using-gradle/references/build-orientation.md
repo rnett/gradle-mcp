@@ -1,84 +1,53 @@
 # Build Orientation
 
-Use this reference when you first encounter an existing Gradle checkout. Identify the filesystem markers, read settings before interpreting project paths, then inspect the applied plugins and configurations that explain the build.
+Use this when you meet a Gradle checkout for the first time. If a build has already failed, start from `query_build(kind="PROBLEMS")` instead and come here only for what the problems report doesn't explain.
 
-## First-contact markers
+## First reads
+
+Read `gradle/wrapper/gradle-wrapper.properties` for the Gradle version, then `settings.gradle(.kts)`, then the root and relevant project build files. Then confirm the evaluated model through the `gradle` tool: `projects` for the hierarchy, `:<project>:tasks` for what can run, `:<project>:properties` for property values. Files say what the build declares; these tasks say what Gradle made of it.
 
 | Marker | What it tells you |
-|---|---|
-| `gradlew`, `gradlew.bat` | The repository's wrapper entry points and documented CLI fallback when no MCP Gradle tooling is available. |
-| `gradle/wrapper/` | Wrapper implementation and `gradle-wrapper.properties`, including the declared Gradle distribution and optional checksum. |
-| `settings.gradle` / `settings.gradle.kts` | The build entry point: root identity, included projects, plugin resolution, dependency repositories, catalogs, and included builds. |
-| Root `build.gradle` / `build.gradle.kts` | Configuration for the root project; do not assume it defines every project or task. |
-| Per-project `build.gradle` / `build.gradle.kts` | Configuration for one included project, including applied plugins, dependencies, extensions, and tasks. |
-| `src/` | Conventional source and test roots for a project; confirm the applied plugin and source-set layout before assuming names. |
-| `gradle.properties` | Project or user properties and Gradle runtime settings; inspect both checkout and Gradle User Home locations. |
-| `gradle/libs.versions.toml` | The conventional version catalog, if present; generated `libs` accessors are available only when the wrapper and build enable catalogs. |
+| :--- | :--- |
+| `gradle/wrapper/gradle-wrapper.properties` | The Gradle distribution and, if present, its checksum. |
+| `settings.gradle(.kts)` | Root name, included projects and builds, plugin and dependency repositories, catalogs. |
+| Root `build.gradle(.kts)` | The root project's configuration only; it needn't define every project or task, and it may not exist. |
+| A project's `build.gradle(.kts)` | That project's plugins, dependencies, extensions and tasks. |
+| `gradle.properties` | Project properties and Gradle settings; the user home has its own, which takes precedence ([Build Environment](build-environment.md)). |
+| `gradle/libs.versions.toml` | The conventional version catalog. |
 
-**Do this:** read `gradle/wrapper/gradle-wrapper.properties`, then `settings.gradle(.kts)`, then the root and relevant project build files. Use `:projects`, `:tasks`, and `:properties` to confirm the evaluated model.
+Match the build's existing DSL (`.gradle` or `.gradle.kts`) in anything you write, and don't translate syntax while diagnosing.
 
-## Checked-in CI as operational evidence
+## Settings decide the project structure
 
-Before guessing a repository's canonical task paths, test suites, JDK/toolchain versions, Gradle flags, or release entry points, inspect the checked-in CI workflow files (for example `.github/workflows/*.yml`) and treat them as evidence of the intended operations. Confirm every Gradle-specific claim against the evaluated build model (`projects`, `tasks`, `help --task`, `properties`, and the wrapper version) rather than trusting a workflow snippet verbatim: CI files can be stale, templated, or non-canonical.
+Read settings before interpreting a `:project:task` path or the directory tree: `include(...)` decides which directories are projects. A single-project build may have no settings file. In a multi-project checkout, a missing or empty settings file is a finding in itself, because the paths you expect then don't exist. A root with settings but no root build script is a normal multi-project layout; derive behaviour from settings and the project scripts rather than inventing a root script.
 
-## Generated state and Gradle User Home
+When a root `pom.xml` sits beside Gradle files, treat Maven and Gradle as two candidate builds and let the README and CI files say which one is used; neither necessarily mirrors the other.
 
-Treat generated directories as evidence-bearing state, not source files:
+## CI files as evidence
 
-| Location | Meaning | Operator rule |
-|---|---|---|
-| Project `.gradle/` | Project-local Gradle state, including caches and configuration-related metadata. | Inspect the affected entry before deleting; delete only as a targeted diagnosis. Never commit it. |
-| Project `build/` | Disposable task outputs and reports. | Inspect reports and outputs before deleting; regenerate only when the diagnosis requires it. Never commit it. |
-| `GRADLE_USER_HOME` | The cache, daemon, wrapper-distribution, global-configuration, and downloaded-JDK universe for the invoking user home. | Record it in every cache or daemon comparison; do not confuse it with `GRADLE_HOME` or delete the entire directory for one symptom. |
+Before guessing a repository's usual task paths, test suites, JDK versions, flags or release entry points, read its checked-in CI workflows (`.github/workflows/*.yml` and the like): they show how the build is meant to be run. Confirm each Gradle-specific claim against the evaluated model (`projects`, `tasks`, `help --task`, the wrapper version), since CI files can be stale or templated.
 
-**Do this:** identify whether a symptom is project-local or user-home-wide before removing state. Use [Build Environment](build-environment.md) for property and environment ownership, and [Troubleshooting](troubleshooting.md) for targeted cache and daemon cleanup.
+## Generated state
 
-**Anti-pattern:** delete `.gradle/`, `build/`, or all of `GRADLE_USER_HOME` first and call the resulting build a diagnosis. Deletion can remove the evidence and change dependency, wrapper, and daemon behavior at once.
+Project `.gradle/` and `build/` hold Gradle's project-local state and task outputs and reports; `GRADLE_USER_HOME` holds caches, daemons, wrapper distributions, global configuration and downloaded JDKs for every build of that user. None of them is source, and none is committed. Before deleting any of them, decide whether the symptom is project-local or user-home-wide and read the reports they hold: deleting first removes the evidence and changes dependency, wrapper and daemon behaviour at once. [Troubleshooting](troubleshooting.md) covers targeted cache and daemon cleanup.
 
-**Version notes:** Layout is stable across Gradle 7, 8, and 9. Cache marking is documented from Gradle 8.1 and configurable cleanup from 8.0; for Gradle 7.x, expect default fixed cleanup behavior and avoid applying newer cleanup configuration assumptions.
+## Applied plugins
 
-**More info:**
-- `gradle_docs(path="userguide/directory_layout.md")` for project-cache cleanup and the Gradle User Home directory
+Plugins contribute tasks, configurations, extensions and conventions, so identify what is applied before reasoning about where a task or configuration came from; a task's name doesn't say which plugin owns it.
 
-## Project model and evaluation order
+1. Run `buildEnvironment` for the project or build logic in question, and read its `plugins { }` block, to record plugin IDs, versions and classpath dependencies. Run a build and the TASKS view of `query_build` shows each task's registering plugin as its provenance.
+2. Run `tasks` and `properties` and map the task groups, configurations, extensions and convention properties to the plugins that added them.
+3. Place each plugin as core (shipped with Gradle), community (resolved from the Plugin Portal or another repository) or local (an included build, `buildSrc`, or code in the repository).
+4. If origin or behaviour is still unclear, read the plugin's source with `search_dependency_sources` and `read_dependency_sources` scoped to `sourceSetPath: ":buildscript"` (or `":<project>:buildscript"`), and check settings' `pluginManagement` repositories and included builds.
 
-A Gradle build contains one or more projects. `settings.gradle(.kts)` defines the build structure, including `rootProject.name` and `include(...)` project paths. Read it **before** interpreting `:project:task` selectors or directory hierarchy.
+Where a plugin resolves from depends on settings and the wrapper version, so check both before asserting its origin.
 
-- A single-project build may omit a settings file; Gradle derives a default structure.
-- A multi-project build requires settings to include its projects. A missing or empty settings file is diagnostic evidence that paths may resolve as a different, single-project build.
-- Settings are evaluated first. Put build-wide concerns there: `pluginManagement`, `dependencyResolutionManagement`, repository policy, version catalogs, and included builds.
-- Build scripts are evaluated for individual projects. They apply plugins and configure that project's extensions, configurations, dependencies, and tasks.
-- A root with `settings.gradle(.kts)` but no root `build.gradle(.kts)` is a valid Gradle build, common with multi-sub-project builds. Derive behavior from settings, included projects, included builds, and per-project build scripts; do not invent a root script.
-- If a root `pom.xml` coexists with Gradle markers (wrapper, settings), treat Maven and Gradle as separate candidate build-system boundaries. Use README and CI evidence to pick the intended entry point; do not assume one mirrors or replaces the other.
+Keep build-logic dependencies (the plugin classpath, seen in `buildEnvironment`) apart from project dependencies (configurations such as `implementation` or `runtimeOnly`): a library on one is not on the other.
 
-Groovy and Kotlin DSL files are both stable across Gradle 7, 8, and 9. Match the existing extension (`.gradle` or `.gradle.kts`) and do not translate syntax while diagnosing an operational issue.
+## Gradle docs
 
-## Dependencies and plugins: classify before changing
-
-Separate build-script/build-logic dependencies from project dependencies:
-
-| Scope | Inspect as | Do not confuse with |
-|---|---|---|
-| Build script or `build-logic` dependency | Plugin/build-logic classpath and `buildEnvironment` | The application or library's compile/runtime classpath |
-| Project dependency | A project configuration such as `api`, `implementation`, or `runtimeOnly` | The classpath used to compile or configure the build itself |
-
-Inspect applied plugins before changing task or dependency configuration. Plugins add tasks, configurations, extensions, and conventions; use `plugins`, `tasks`, `properties`, and `buildEnvironment` to identify what is actually present. Route deeper plugin-origin and source analysis to [Research](research.md).
-
-## Invocation boundary
-
-Drive builds through the `gradle` MCP tool. Its `commandLine` array expresses the underlying Gradle CLI command model, including task paths and options. Use direct `./gradlew` or `gradlew.bat` only as a documented fallback when no MCP Gradle tooling is available. IDE import and synchronization is a separate concern: an IDE may model or invoke Gradle, but it is not the operator's authoritative build boundary. Do not infer task availability or build success from IDE state.
-
-**Version notes:** Settings/build-file roles and Groovy/Kotlin DSL remain stable across Gradle 7/8/9. Version catalogs require Gradle 7.4+; for older wrappers follow the compatibility fallback in [SKILL.md](../SKILL.md). Plugin-created configurations and source-set names remain plugin-, variant-, and target-dependent; discover them instead of assuming Java names.
-
-**More info:**
 - Core concepts: `gradle_docs(path="userguide/gradle_basics.md")`
 - Settings: `gradle_docs(path="userguide/settings_file_basics.md")`
 - Build files: `gradle_docs(path="userguide/build_file_basics.md")`
 - Plugins: `gradle_docs(path="userguide/plugin_basics.md")`
-- Project mapping and task inspection: `gradle` and `captureTaskOutput`
-
-**Cross-references:**
-- Run and inspect tasks -> [Running Builds](running-builds.md)
-- Inspect repositories and configurations -> [Dependencies](dependencies.md)
-- Research applied plugins -> [Research](research.md)
-- Diagnose daemon and property state -> [Troubleshooting](troubleshooting.md)
+- Directory layout and Gradle User Home: `gradle_docs(path="userguide/directory_layout.md")`

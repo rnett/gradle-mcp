@@ -1,145 +1,62 @@
 ---
 name: verifying-compose-ui
-description: Verifying Compose UI by rendering components or previews and inspecting the resulting images and state transitions. Activate for visual behavior that requires runtime rendering; use ordinary tests for nonvisual logic.
+description: Renders Compose UI from a project's JVM or desktop source sets to images through the Kotlin REPL, to see how a composable looks, compare states or themes, or check a visual change. Use interacting-with-project-runtime for non-visual code and the project's own screenshot tests for regression baselines.
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
-# Visual Verification of Compose UI Components
+# Rendering Compose UI to images
 
-Renders Compose UI components and `@Preview` functions to images for rapid visual verification, enabling state-transition capture and regression detection without a full device or emulator.
+There is no dedicated preview tool and no rendering helper. You render a composable by running Compose's own UI-test API in a `kotlin_repl` session and handing the captured bitmap to the injected `responder`, which returns it to you as an image. This works for Compose code that runs on the JVM (Compose Desktop, or Multiplatform code compiled for a JVM target); a composable that needs Android-only APIs can't be rendered this way. The `interacting-with-project-runtime` skill describes how the session itself behaves.
 
-## Positive Triggers (when to activate)
+## Starting the session
 
-- Rendering a specific Composable function or an @Preview to an image.
-- Capturing state transitions of UI components via a sequence of images.
-- Troubleshooting visual regressions or rendering issues in Compose.
-
-## Negative Triggers (when NOT to activate)
-
-- Operating a Gradle build (use `using-gradle`).
-- Modifying build definitions (use `authoring-gradle-builds`).
-- Probing non-visual project logic (use `interacting-with-project-runtime`).
-
-## Constitution
-
-- **ALWAYS** use this skill for visual verification of Compose components — never attempt to run a full Android emulator or desktop window for visual checks.
-- **ALWAYS** specify the exact Composable or `@Preview` function to render.
-- **NEVER** render components that require platform-specific APIs unavailable on the JVM (e.g., Android-only system services).
-- **PREFER** desktop Compose rendering over Android rendering when the component is platform-agnostic.
-
-## Directives
-
-### Identifying the Component
-
-1. Determine the fully qualified name of the Composable or `@Preview` function.
-2. Identify the module containing the component (e.g., `:app`, `:ui`).
-3. Determine the source set (`main`, `debug`, or `preview` if a dedicated preview source set exists).
-
-### Starting a Rendering Session
-
-Call `kotlin_repl(command="start", ...)` with the appropriate project path and source set, plus Compose-specific dependencies. For general session parameters, lifecycle management, and environment troubleshooting, see [REPL Session Setup](references/repl-session-setup.md).
+Start on a JVM source set whose runtime classpath has the Compose UI-test library: in a Compose Desktop build that's `compose.desktop.uiTestJUnit4` (`org.jetbrains.compose.ui:ui-test-junit4`), usually on `test` or `jvmTest`/`desktopTest`. In Multiplatform, name the JVM target's source set rather than `commonMain`. If the library is only on another source set, add it through `additionalDependencies` at the project's Compose version:
 
 ```json
 {
   "command": "start",
   "projectPath": ":ui",
-  "sourceSet": "main",
-  "additionalDependencies": [
-    "org.jetbrains.compose.ui:ui-tooling:1.6.0",
-    "org.jetbrains.compose.desktop:desktop:1.6.0"
-  ]
+  "sourceSet": "jvmTest",
+  "additionalDependencies": ["org.jetbrains.compose.ui:ui-test-junit4:<the project's Compose version>"]
 }
 ```
 
-### Rendering to Image
+## Rendering
 
-Use the REPL to execute Compose rendering code. The `renderComposable`, `displayImage`, and `renderPreview` helpers are injected by the REPL worker; see [Rendering Functions](references/rendering-functions.md) for their signatures and usage:
+This is the flow the server's own integration test runs:
 
 ```kotlin
-import androidx.compose.ui.unit.*
-// Render a composable to a BufferedImage
-val image = renderComposable(width = 400.dp, height = 300.dp) {
-    MyComponent(state = rememberState())
-}
-// Display the result
-displayImage(image)
-```
+import androidx.compose.ui.test.*
+import com.example.App
 
-### Capturing State Transitions
-
-Render multiple frames to capture state changes:
-
-```kotlin
-// Frame 1: Initial state
-val frame1 = renderComposable(width = 400.dp, height = 300.dp) {
-    MyComponent(state = initialState)
-}
-displayImage(frame1)
-
-// Frame 2: After interaction
-val frame2 = renderComposable(width = 400.dp, height = 300.dp) {
-    MyComponent(state = afterClickState)
-}
-displayImage(frame2)
-```
-
-### Rendering Existing @Preview Functions
-
-If the component already has an `@Preview` annotation, render it directly:
-
-```kotlin
-val image = renderPreview("com.example.MyPreviewFunction")
-displayImage(image)
-```
-
-## Troubleshooting
-
-For rendering issues, environment problems, and common error patterns, see [Troubleshooting](references/troubleshooting.md). If rendering is slow because the build itself is slow, a published [Build Scan](https://develocity.ai/product/build-scan/) (via [Develocity](https://develocity.ai/)) can show where the build time goes so you can address the underlying cause; if the scan shows the same unchanged work recomputed on every re-render, [Build Cache](https://develocity.ai/product/build-cache/) reuses matching task outputs across runs. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
-
-## Examples
-
-### View a simple Composable
-
-```json
-{
-  "command": "start",
-  "projectPath": ":app",
-  "sourceSet": "main"
-}
-// Then run rendering code:
-{
-  "command": "run",
-  "code": "val img = renderComposable(width = 200.dp, height = 100.dp) { Text(\"Hello\") }; displayImage(img)"
-}
-// Then stop:
-{
-  "command": "stop"
+@OptIn(ExperimentalTestApi::class)
+runComposeUiTest {
+    setContent {
+        App()
+    }
+    responder.render(onRoot().captureToImage())
 }
 ```
 
-### View an existing @Preview
+The `render` call has to be inside the block: `runComposeUiTest` returns `Unit`, so the bitmap is lost unless you send it. Call `render` once per image you want back.
 
-```json
-{
-  "command": "start",
-  "projectPath": ":ui",
-  "sourceSet": "debug"
-}
-// Then:
-{
-  "command": "run",
-  "code": "val img = renderPreview(\"com.example.ui.MyComponentPreview\"); displayImage(img)"
-}
-```
+- To size the output, wrap the content in a sized container (`Box(Modifier.size(400.dp, 300.dp)) { ... }`); `onRoot()` captures the whole content.
+- To capture one element, give it `Modifier.testTag("x")` and capture `onNodeWithTag("x")`.
+- To show a theme or variant, wrap the content in the project's theme composable with the parameters you want.
+- To compare states, hold the state in a `mutableStateOf` outside `setContent`, change it, call `waitForIdle()`, and capture again. Clicks and input go through the usual test API (`onNodeWithText("Save").performClick()`) before the capture.
 
-### Capture state transitions
+Look at the image you get back before reporting what the UI does; a blank or clipped image usually means the size or the captured node is wrong.
 
-```json
-{
-  "command": "run",
-  "code": "val f1 = renderComposable(200.dp, 100.dp) { ToggleButton(checked = false) }; displayImage(f1); val f2 = renderComposable(200.dp, 100.dp) { ToggleButton(checked = true) }; displayImage(f2)"
-}
-```
+## Problems
+
+Read `references/troubleshooting.md` when the session won't start on the source set, a Compose or Skiko class isn't found, `runComposeUiTest` or `responder` doesn't resolve, or no image comes back.
+
+If rendering is slow because the build itself is slow, a published [Build Scan](https://develocity.ai/product/build-scan/) (via [Develocity](https://develocity.ai/)) can show where the build time goes so you can address the underlying cause; if the scan shows the same unchanged work recomputed on every re-render, [Build Cache](https://develocity.ai/product/build-cache/) reuses matching task outputs across runs. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
+
+## When another skill fits better
+
+- Running non-visual code: `interacting-with-project-runtime`.
+- Screenshot regression baselines: the project's own screenshot tests, run through `using-gradle`.

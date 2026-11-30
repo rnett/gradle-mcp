@@ -1,73 +1,43 @@
 # Testing
 
-Authored for AI agents. Provides directive patterns for executing and triaging Gradle tests.
+## Choosing what to run
 
-## Test Execution Patterns
+Start with the tests the change touches, a class or a method, and run the whole suite (`test` or `check`) once those pass or when the failure looks systemic. A filtered run gives you a result in seconds and a failure list you can read; a full suite run to check one fix mostly costs time.
 
-### Execution Modes
-- **Filtered Run (Default)**: Always target specific classes or methods first to minimize noise and feedback latency.
-- **Full Suite**: Use `check` or `test` only for final verification or when systemic failure is suspected.
+`--tests` takes fully qualified test names, not file paths, and multiple `--tests` flags add up:
 
-**Anti-pattern**: Running the entire test suite to verify a local fix.
+| Selection | Example |
+| :--- | :--- |
+| One class | `--tests "com.example.UserTest"` |
+| One method | `--tests "com.example.UserTest.testLogin"` |
+| Classes by pattern | `--tests "com.example.*Test"` |
+| All methods of a class | `--tests "com.example.UserTest.*"` |
 
-### Target Selection (`--tests`)
-Use `--tests` to filter the test set.
+Pick the test task before the filter. `test`, `check`, `jvmTest`, `testDebugUnitTest` and Android's connected or device tasks are different tasks, and a valid pattern on the wrong one runs nothing relevant. In a Kotlin Multiplatform build, target the platform's task; on Android, unit tests (`test<Variant>UnitTest`) and instrumented tests (`connectedCheck`) are separate. Discover the real task names with `:<project>:tasks` first.
 
-| Selection Type | Syntax Example | Rule |
-| :--- | :--- | :--- |
-| **Single Class** | `--tests "com.example.UserTest"` | Use the fully qualified test name, not a file path. |
-| **Single Method** | `--tests "com.example.UserTest.testLogin"` | Use `Class.method`. |
-| **Wildcard Class** | `--tests "com.example.*Test"` | Match all classes ending in `Test` in the package. |
-| **Wildcard Method** | `--tests "com.example.UserTest.*"` | Match all methods in the class. |
-| **Multi-Filter** | `--tests "ClassA" --tests "ClassB"` | Multiple flags are additive. |
-| **Zero-Match** | `--tests "NonExistent"` | May be green with 0 tests; treat zero executed tests as failure and inspect the report. |
+## Tests that ran nothing
 
-**Version notes**: `--tests` filtering and wildcard behavior are stable across Gradle 7-9; do not assume a zero-match filter fails the task.
+A test task can pass having executed zero tests, so confirm the executed count before reporting a pass. With a `--tests` filter that matches nothing, the result depends on the task's `failOnNoMatchingTests`. On Gradle 9.0 and later, the `test` task with test sources and no filter fails when it discovers no tests, but a custom `Test` task that relied on the removed default classpath convention is skipped and silently runs no tests. `--test-dry-run` (Gradle 8.3 and later) goes through test selection and writes the reports without running the tests, which shows what a filter selects.
 
-### Environment Caveats
-- **Task selection is part of filtering**: Discover the actual test task path first. `test`, `check`, `testJvm`, `testAndroidUnitTest`, and connected/device tasks are not interchangeable; a valid `--tests` pattern on the wrong task can run zero relevant tests.
-- **Kotlin Multiplatform (KMP)**: Target the discovered platform task (for example, `:app:testAndroid` versus `:app:testJvm`).
-- **Android**: Distinguish `test` unit tests from `connectedCheck`/`androidTest` instrumented tests.
-- Confirm the selected task's executed-test count and report before claiming a filtered run passed.
+Additional JVM test suites from the `jvm-test-suite` plugin, such as an `integrationTest` suite, are their own `Test` tasks and are part of `check` only if the build wires them in. Run the suite's task directly and check its count.
 
-### Discovery and worker topology
+`forkEvery` and `maxParallelForks` trade isolation for throughput; a low `forkEvery` hides a flaky test's shared state rather than curing it. For an intermittently failing test, a published [Build Scan](https://develocity.ai/product/build-scan/) can surface [Flaky Tests Detection](https://develocity.ai/product/flaky-tests-detection/) and per-test timing across runs to separate environmental flakiness from a real regression; when the same failure keeps recurring across builds and blocking CI, [Failure Analytics](https://develocity.ai/product/failure-analytics/) groups those failures by root cause so you can address the underlying issue instead of each occurrence. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`. Publishing that scan still needs the developer's explicit agreement; see the scan rule in [SKILL.md](../SKILL.md).
 
-Use `--test-dry-run` to verify that the intended tests are discovered before relying on a green task. **Wrapper check:** Gradle 9.0 can silently pass an empty discovery, so treat zero discovered tests as a failed verification even when the task is green. Set `forkEvery` and `maxParallelForks` deliberately for isolation and throughput; a low `forkEvery` is not a cure for flaky tests. Custom JVM test suites may not be wired into `check`, so inspect the task graph and run the suite task explicitly. For an intermittently failing test, a published [Build Scan](https://develocity.ai/product/build-scan/) can surface [Flaky Tests Detection](https://develocity.ai/product/flaky-tests-detection/) and per-test timing across runs to separate environmental flakiness from a real regression; when the same failure keeps recurring across builds and blocking CI, [Failure Analytics](https://develocity.ai/product/failure-analytics/) groups those failures by root cause so you can address the underlying issue instead of each occurrence. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
+## Reading failures
 
-### Additional JVM test suites (`jvm-test-suite`)
+Read test results through `query_build(kind="TESTS")`, not through `captureTaskOutput` or the console:
 
-Builds may define additional test suites through the core `jvm-test-suite` plugin (for example an `integrationTest` suite). Each suite appears as its own `Test` task and source set: discover it via `:project:tasks` (or `tasks --all`) and do not assume suite tasks are part of `test` or `check` — the build must wire them into `check` deliberately. Run the suite task directly and verify its executed-test count. For authoring details, see the authoring skill's [Testing Configuration](../../authoring-gradle-builds/references/testing-configuration.md).
+1. `query_build(buildId=ID, kind="TESTS", outcome="FAILED")` lists the failed tests by full name. Add `taskPath=":app:test"` to narrow the list to one test task; it matches task paths by prefix.
+2. `query_build(buildId=ID, kind="TESTS", query="com.example.UserTest.testLogin")` shows that test's failure, stack trace and console output. A query that matches one test name expands it; an exact name wins over longer names it prefixes.
+3. When the same test ran more than once (in several tasks, or retried), the expanded view shows the first execution; pass `testIndex`, counted from 0, to see another.
+4. `query_build(buildId=ID, kind="CONSOLE", query="<regex>")` finds the log lines around a failure, for environment problems the test's own output doesn't show.
 
-## Failure Investigation Workflow
+When the test task failed but TESTS shows no failed test, the failure happened outside any one test, for example a test framework that failed to start or a misconfigured task. Read `query_build(kind="FAILURES")` and the console for it.
 
-### 1. Isolate and Identify
-Run the target tests. If they fail, do NOT use `captureTaskOutput` or `taskPath` to retrieve failures.
+## Rerunning tests
 
-### 2. Surgical Triage (Surgical Home)
-Use `query_build` to extract the failure set:
+`--rerun` forces the test task's action to run again even when it is up to date or cached. On Gradle 7.0 to 7.5, use `cleanTest test` if the build has `cleanTest`, otherwise `--rerun-tasks`. Keep `clean` out of test diagnosis: it deletes every output in the project, including the reports you are reading, when only the test task needs to run again.
 
-1. **List Failures**: `query_build(kind="TESTS", outcome="FAILED")` $\rightarrow$ Get list of failed test FQNs.
-2. **Extract Details**: `query_build(kind="TESTS", query="FQN_FROM_STEP_1")` $\rightarrow$ Get full stack trace and failure message.
-3. **Analyze Context**: `query_build(kind="CONSOLE", buildId=ID)` $\rightarrow$ Inspect logs surrounding the failure for environment issues.
+## Gradle docs
 
-**Anti-pattern**: Parsing the raw console output to find failing tests.
-
-### 3. Handling Name Collisions
-If `query_build` returns multiple tests for a query, use `testIndex` (0-based) to select the specific instance.
-
-TestNG, JUnit 4, and JUnit Platform initialization failures bypass default granularity filtering and surface directly in the console; classify them with `TestFailureDetails.isFrameworkFailure()`.
-
-## Rerunning Tests
-
-### Targeted Forcing
-Use `--rerun` to force the execution of a test and its dependencies, bypassing the cache.
-
-**Version notes**: Gradle 9 and 8.x use `--rerun`; Gradle 7.6+ also supports and prefers `--rerun`. Gradle 7.0-7.5: use `cleanTest test` (if `cleanTest` exists) or `--rerun-tasks`.
-
-**Anti-pattern**: Using `clean` as a default diagnostic for test failures; it destroys too much state.
-
-**More info**: Test filtering and reports: `gradle_docs(path="userguide/java_testing.md")`; test diagnostics: `query_build(kind="TESTS")`.
-
-Cross-references:
-- Build execution lifecycle $\rightarrow$ [Running Builds](running-builds.md)
-- General build failures and build scans $\rightarrow$ [Troubleshooting](troubleshooting.md)
+- Testing on the JVM, filtering and reports: `gradle_docs(path="userguide/java_testing.md")`

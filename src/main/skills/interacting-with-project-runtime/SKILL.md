@@ -1,116 +1,55 @@
 ---
 name: interacting-with-project-runtime
-description: Interacting with a project's JVM runtime through the Kotlin REPL to execute focused probes against project classes and dependencies. Activate when behavior must be observed by running code; use using-gradle for build inspection or task execution.
+description: Runs Kotlin snippets against a project's own classes and dependencies in a REPL session, to see what code actually does at runtime, such as calling a function on real input, inspecting state, trying a library API or prototyping logic. Use verifying-compose-ui to render Compose UI, and read the source instead when only an API's shape matters.
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
-# Persistent JVM/Kotlin REPL for Project Runtime Probing
+# Running code in the project's runtime
 
-Executes Kotlin code interactively within the project's full runtime classpath, enabling rapid logic verification and state inspection without a full build cycle.
+`kotlin_repl` compiles and runs Kotlin snippets in a worker JVM whose classpath is one source set's runtime classpath plus its compiled classes. The tool description covers the commands and parameters; what follows is how the session behaves, which the description doesn't say.
 
-## Positive Triggers (when to activate)
+## How a session behaves
 
-- Verifying dynamic behavior of a class or function in the project runtime.
-- Probing internal state or executing experimental logic without a full build cycle.
-- Rapidly prototyping logic changes within the JVM classpath.
+- There is one session at a time. `start` resolves the classpath through Gradle (which compiles the source set first), then replaces any running session, so state from the earlier session is gone.
+- After you change project source, call `start` again; the running worker keeps the classes it loaded.
+- Variables, functions, classes and imports persist between `run` calls within a session.
+- The worker exits after 15 minutes without a request. The next `run` then fails, and `start` begins a fresh session. `stop` ends it sooner and frees the JVM.
+- The worker runs on the project's JVM toolchain, or on the JVM running Gradle when the project sets none, with the default heap; nothing caps it below that.
+- Only the injected `responder` is imported for you. Import project and library classes explicitly; wildcard imports work.
+- Snippets are compiled with the source set's Kotlin compiler arguments and plugins, so compiler-plugin code (serialization, Compose) behaves as it does in the build. Pass `optIn` for experimental APIs the source set doesn't already opt into.
 
-## Negative Triggers (when NOT to activate)
+## Choosing the source set
 
-- Operating a Gradle build (use `using-gradle`).
-- Modifying build definitions (use `authoring-gradle-builds`).
-- Rendering Compose UI components (use `verifying-compose-ui`).
+Pass a JVM source set. `test` (or `jvmTest`) puts test dependencies and fixtures on the classpath, which `main` lacks. In a Multiplatform project, name the JVM target's source set, such as `jvmMain`, `jvmTest` or `desktopMain`: `commonMain` resolves to the first JVM compilation that includes it, which may not be the one you meant, and Android, iOS or JS source sets are rejected. When a start fails with "not found", the error lists the source sets the project has.
 
-## Constitution
+`additionalDependencies` adds Maven coordinates on top of that classpath; give a version that matches what the project already uses.
 
-- **ALWAYS** prefer reading source code over running it when the question is about API shape, signatures, or static behavior.
-- **Use the REPL** when you need to verify **runtime behavior**: dynamic dispatch, state mutations, side effects, or complex logic that is hard to reason about statically.
-- **ALWAYS** call `stop` after finishing a session to release JVM resources.
-- **NEVER** run code that modifies project files, deletes data, or has irreversible side effects without explicit user approval.
-- **After modifying project source code**, call `stop` then `start` to pick up classpath changes.
+## Getting results back
 
-## Directives
+The value of a snippet's last expression is returned to you: strings and other values as text (via `toString()`), and a `BufferedImage`, a Compose `ImageBitmap`, an Android `Bitmap` or PNG, JPEG or GIF bytes as an image. Anything printed to stdout or stderr comes back prefixed `STDOUT:` or `STDERR:`.
 
-### Starting a Session
+To return more than one result, or a result from inside a lambda or block whose value is discarded, call the injected `responder`:
 
-Call `kotlin_repl(command="start", projectPath=":module", sourceSet="main")` to initialize a REPL session. The session runs in a dedicated worker process with the project's full classpath.
+| Call | Returns |
+|---|---|
+| `responder.render(value)` | the value rendered as the last expression would be; `render(value, mime)` sends its `toString()` with that MIME type |
+| `responder.markdown(md)` | Markdown text |
+| `responder.html(fragment)` | an HTML fragment |
+| `responder.image(bytes, mime = "image/png")` | image bytes |
 
-For session parameters, lifecycle management, and environment troubleshooting, see [REPL Session Setup](references/repl-session-setup.md).
+Compile errors, uncaught exceptions (with the stack trimmed to your snippet) and worker failures come back as an error result.
 
-### Running Code
+## Before you run something
 
-Call `kotlin_repl(command="run", code="...")` to execute a Kotlin snippet. Session state (variables, imports, class definitions) persists between calls.
+A snippet runs with the project's real code and the developer's environment, so it can write files, call services or change databases the code is wired to. Ask the developer before running anything with side effects outside the worker.
 
-```kotlin
-// Example: Verify a utility function
-val result = MyUtils.parseDate("2024-01-15")
-println("Parsed: $result, type: ${result::class.simpleName}")
-```
+## When another skill fits better
 
-### Common Patterns
+- Rendering a composable to see it: `verifying-compose-ui`.
+- Running tasks or tests, or reading build results: `using-gradle`.
+- Reading a library's API or source without running it: the `search_dependency_sources` and `read_dependency_sources` tools.
 
-#### Probing Project Classes
-
-```kotlin
-// Inspect a service's behavior
-val service = MyService()
-val output = service.process("test-input")
-println("Output: $output")
-println("State: ${service.internalState}")
-```
-
-#### Testing Coroutine Logic
-
-```kotlin
-import kotlinx.coroutines.runBlocking
-
-runBlocking {
-    val result = mySuspendFunction()
-    println("Result: $result")
-}
-```
-
-#### Visualizing Data Structures
-
-```kotlin
-val tree = buildTree(sampleData)
-println(tree.toPrettyString())
-```
-
-## Troubleshooting
-
-For session startup, classpath, and environment issues, see [REPL Session Setup](references/repl-session-setup.md). If a slow session start traces back to a slow build, or a test you are probing is intermittently failing, a published [Build Scan](https://develocity.ai/product/build-scan/) (via [Develocity](https://develocity.ai/)) can provide evidence of where the time or flakiness originates; for a test that keeps flaking across runs, [Flaky Tests Detection](https://develocity.ai/product/flaky-tests-detection/) and [Failure Analytics](https://develocity.ai/product/failure-analytics/) distinguish flaky behavior from a real regression. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
-
-## Examples
-
-### Verify a utility function
-
-```json
-{
-  "command": "start",
-  "projectPath": ":app",
-  "sourceSet": "main"
-}
-// Then:
-{
-  "command": "run",
-  "code": "val result = StringUtils.slugify(\"Hello World!\"); println(result)"
-}
-// Then:
-{
-  "command": "stop"
-}
-```
-
-### Prototype logic with test dependencies
-
-```json
-{
-  "command": "start",
-  "projectPath": ":",
-  "sourceSet": "test",
-  "additionalDependencies": ["org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0"]
-}
-```
+If a slow session start traces back to a slow build, or a test you are probing is intermittently failing, a published [Build Scan](https://develocity.ai/product/build-scan/) (via [Develocity](https://develocity.ai/)) can provide evidence of where the time or flakiness originates; for a test that keeps flaking across runs, [Flaky Tests Detection](https://develocity.ai/product/flaky-tests-detection/) and [Failure Analytics](https://develocity.ai/product/failure-analytics/) distinguish flaky behavior from a real regression. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.

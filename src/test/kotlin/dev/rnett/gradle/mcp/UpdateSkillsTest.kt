@@ -18,22 +18,22 @@ class UpdateSkillsTest {
     }
 
     @Test
-    fun `description accepts 400 characters and rejects 401`() {
-        assertEquals(emptyList(), UpdateSkills.validateDescription("boundary-skill", "a".repeat(400)))
-        val violations = UpdateSkills.validateDescription("boundary-skill", "a".repeat(401))
+    fun `description accepts 500 characters and rejects 501`() {
+        assertEquals(emptyList(), UpdateSkills.validateDescription("boundary-skill", "a".repeat(500)))
+        val violations = UpdateSkills.validateDescription("boundary-skill", "a".repeat(501))
         assertEquals(1, violations.size)
         assertContains(violations.single(), "boundary-skill")
-        assertContains(violations.single(), "401")
-        assertContains(violations.single(), "400")
+        assertContains(violations.single(), "501")
+        assertContains(violations.single(), "500")
     }
 
     @Test
     fun `combined metadata accepts 1536 characters and rejects 1537`() {
         assertEquals(
             emptyList(),
-            UpdateSkills.validateDescription("boundary-skill", "a".repeat(400), "b".repeat(1136)),
+            UpdateSkills.validateDescription("boundary-skill", "a".repeat(500), "b".repeat(1036)),
         )
-        val violations = UpdateSkills.validateDescription("boundary-skill", "a".repeat(400), "b".repeat(1137))
+        val violations = UpdateSkills.validateDescription("boundary-skill", "a".repeat(500), "b".repeat(1037))
         assertEquals(1, violations.size)
         assertContains(violations.single(), "boundary-skill")
         assertContains(violations.single(), "1537")
@@ -42,7 +42,7 @@ class UpdateSkillsTest {
 
     @Test
     fun `absent when to use contributes zero characters`() {
-        assertEquals(emptyList(), UpdateSkills.validateDescription("no-when-to-use", "a".repeat(400), null))
+        assertEquals(emptyList(), UpdateSkills.validateDescription("no-when-to-use", "a".repeat(500), null))
     }
 
     @Test
@@ -59,7 +59,7 @@ class UpdateSkillsTest {
         assertEquals(1, missingDescription.size)
         assertContains(missingDescription.single(), "missing-description")
         assertContains(missingDescription.single(), "measured 0")
-        assertContains(missingDescription.single(), "limit is 400")
+        assertContains(missingDescription.single(), "limit is 500")
     }
 
     @Test

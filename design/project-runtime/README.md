@@ -22,6 +22,3 @@ Compose UI renders on the JVM through the same session, for desktop and multipla
 - Step 10: a REPL that doesn't depend on one Kotlin version.
 
 ## Notes
-
-- The `verifying-compose-ui` skill documents helpers (`renderComposable`, `displayImage`, `renderPreview`) that the REPL doesn't provide, and names a `project_repl` tool that doesn't exist. What exists is `kotlin_repl` and `responder.render(...)`.
-- The two skills each carry an identical copy of the session-setup reference. The build step that was meant to keep them in sync was removed.

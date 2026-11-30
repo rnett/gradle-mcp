@@ -1,96 +1,63 @@
 ---
 name: advanced-gradle-dependencies
-description: Analyzing advanced Gradle dependency behavior, including resolution, variants, capabilities, conflicts, constraints, and publication metadata. Activate for dependency-resolution design or diagnosis; use authoring-gradle-builds for routine dependency declarations.
+description: Diagnoses and fixes hard Gradle dependency problems, covering no matching variant, attribute and capability conflicts, dependency verification and verification-metadata.xml, substitution and composite builds, component metadata rules, locking, repository content filtering, why a version was selected and who depends on a library. Use using-gradle for everyday dependency trees and updates, authoring-gradle-builds for ordinary declarations.
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.2.1"
+  version: "1.3.0"
 ---
 
 # Advanced Gradle Dependency Engineering
 
-Diagnoses and fixes advanced Gradle dependency resolution problems as diagnose-to-fix loops across the operate/author split. This skill owns the cross-cutting lane between everyday dependency inspection (`using-gradle`) and basic dependency authoring (`authoring-gradle-builds`).
+You are here because a dependency resolved to the wrong thing, failed to resolve, or someone needs to know why it resolved the way it did. Resolution has many levers that can each change the winner (platforms, constraints, strict versions, capabilities, metadata rules, substitution, locks, repository order), so the usual mistake is to add a rule that makes the symptom go away while the real cause stays in the build, where it surfaces again on the next upgrade. The developer pays for that twice: once for the rule, once for untangling it later.
 
-## Positive Triggers (when to activate)
+## Working a resolution problem
 
-- Variant selection failures or attribute mismatches, diagnosed via `outgoingVariants` and `dependencyInsight --all-variants`
-- Dependency verification metadata, PGP keys, and CI verification workflows
-- Component metadata rules, selection rules, dependency substitution, and composite build diagnosis
-- Capability conflicts, feature variants, lock modes, advanced version catalogs beyond everyday catalog entries, repository governance, and caching/freshness tuning
+Read `gradle/wrapper/gradle-wrapper.properties` first: the variant model, lock behaviour and governance modes have changed across Gradle versions, and the `gradle_docs` pages to check against depend on it.
 
-## Negative Triggers (when NOT to activate)
+Reproduce the problem with the report that matches it before changing anything: `dependencyInsight` (with `--all-variants` for variant and capability failures) for a wrong winner or a failed match, `outgoingVariants` on a producer you control to see what it actually exposes, and `inspect_dependencies` for the shape of the resolved graph. Run reporting tasks through the `gradle` tool with `captureTaskOutput` set to the task path, for example `commandLine=[":app:dependencyInsight", "--dependency", "guava", "--configuration", "runtimeClasspath"]` with `captureTaskOutput=":app:dependencyInsight"`. When the question is what a third-party component publishes (its variants, attributes, capabilities), read its metadata or sources with `search_dependency_sources` scoped to the configuration that resolves it.
 
-- Everyday dependency inspection, conflicts, or updates -> `using-gradle`
-- Dependency declarations, basic version catalogs, or basic locking -> `authoring-gradle-builds`
-- Running builds or generic failure diagnosis -> `using-gradle`
-- Non-dependency structural authoring -> `authoring-gradle-builds`
+From the report, name the mechanic: variant matching, a capability conflict, wrong published metadata, version selection, substitution or a composite, locking, or repository provenance. Load the reference for it, confirm the exact rule DSL against `gradle_docs(query="tag:dsl <block>")`, and make the smallest change on the side that is wrong (producer or consumer, settings or project). Then re-run the same report. A rule that doesn't change the outcome means the mechanic was misidentified; take it out rather than stacking a second rule on top.
 
-**More info**: Search the User Guide with `gradle_docs(query="tag:userguide <term>")`. Read `gradle/wrapper/gradle-wrapper.properties` before any version-sensitive advice; this skill's wrapper-first scoping is mandatory because resolution behavior is version-sensitive.
+When resolution behaves differently between local and CI, a published [Build Scan](https://develocity.ai/product/build-scan/) / [Develocity Analytics](https://develocity.ai/product/develocity-analytics/) can expose resolution and repository differences across builds for comparison. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
 
-## Constitution
+## Why this version, and who depends on it
 
-- **ALWAYS** use the Gradle MCP `gradle` tool (or the dedicated dependency inspection tools) instead of `./gradlew` via shell for all resolution work.
-- **ALWAYS** read the wrapper version (`gradle/wrapper/gradle-wrapper.properties`) before applying version-sensitive advice; resolution reports, variant model behavior, and governance modes change across Gradle versions.
-- **ALWAYS** diagnose before fixing: run the matching authoritative report first (`dependencyInsight`, `outgoingVariants`, graph inspection), then apply the minimal authoring fix, then re-run the diagnostic to confirm resolution.
-- **ALWAYS** use `query_build(kind="TESTS")` for tests and `query_build` for diagnostics; avoid raw console parsing.
-- **NEVER** prescribe a resolution fix without a diagnostic step; variant mismatches, capability conflicts, and substitution behavior must be evidenced before authoring a rule.
-- **NEVER** fabricate tool names; cite authoritative documentation only through `gradle_docs` hints (`path=...` or `query="tag:...")`.
-- **Handoff**: everyday dependency inspection belongs to `using-gradle`; basic dependency declaration, version-catalog basics, and basic locking belong to `authoring-gradle-builds`; see [Cross-Skill Handoffs](#cross-skill-handoffs).
-
-## Decision Routing
-
-| Advanced dependency task | Reference |
-|---|---|
-| Diagnose variant selection failures, attribute mismatches, or no-matching-variant errors | [Variant Resolution Diagnostics](references/variant-resolution-diagnostics.md) |
-| Enable or repair dependency verification (`verification-metadata.xml`, PGP keys, checksums, CI) | [Dependency Verification](references/dependency-verification.md) |
-| Author or troubleshoot component metadata rules and dependency selection rules | [Component Metadata Rules](references/component-metadata-rules.md) |
-| Diagnose dependency substitution or composite-build resolution (composite authoring lives in `authoring-gradle-builds`) | [Substitution and Composites](references/substitution-and-composites.md) |
-| Resolve feature-variant selection, configuration-role, or capability-conflict problems | [Feature Variants and Capabilities](references/feature-variants-and-capabilities.md) |
-| Apply lock modes or deep locking behavior beyond the basics | [Dependency Locking Deep Dive](references/dependency-locking-deep-dive.md) |
-| Author advanced version catalog topics (bundles, plugins, multiple catalogs, composition) | [Advanced Version Catalogs](references/advanced-version-catalogs.md) |
-| Govern repository declaration modes, content filtering, or `exclusiveContent` | [Repository Governance](references/repository-governance.md) |
-| Reason about dependency cache freshness, resolution consistency, or resolution avoidance/performance | [Resolution Mechanics](references/resolution-mechanics.md) |
-| Research Gradle internals, resolution mechanics, or dependency source | [Research](references/research.md) |
-
-## Provenance and Consumer Routing
-
-| Agent question | Route |
+| Question | How to answer it |
 | --- | --- |
-| Why this version? | Use `dependencyInsight`, then interpret the selected `version` (`selected.version`) with `reason`, `isDirect`, and `fromConfiguration` from `inspect_dependencies`. Treat `latestVersion` only as an optional advisory "newer available" signal; never use it to explain why the selected version won. |
-| Who depends on X? | Make one `inspect_dependencies { filter=X, includeConsumers:true }` call, then read the target's `consumers` list. `onlyDirect=false` is implied, so the full resolved graph is inverted without passing `onlyDirect=false` yourself. |
-| What is the blast radius? | Filter the target dependency and traverse successive direct `consumers` edges client-side. There is no server-side transitive-closure API. |
+| Why this version? | `dependencyInsight` for the module and configuration; its selection reasons ("By conflict resolution", "By constraint", "Forced", "Selected by rule") name the lever. `inspect_dependencies` prints a shorter form of the same reason in parentheses after each coordinate, and ` (was <version> in <configuration>)` when a configuration resolves a different version than the one it extends. An `[UPDATE AVAILABLE: x]` marker says a newer release exists, not why the current one won. |
+| Who depends on X? | One `inspect_dependencies` call with `dependency` set to a full-string regex over `group:name:version[:variant]`, such as `com\.google\.guava:guava(:.*)?` (the optional tail also matches an unresolved `group:name`), and `includeConsumers=true`. Under each matching node a `Consumers:` block lists its direct parents as `- <coordinate> (variant: …) (from: <configuration>)`. A direct declaration has no `Consumers:` block; the configuration it sits under is its consumer. `includeConsumers=true` already processes the full graph, so `onlyDirect` needs no setting. |
+| What does a change to X affect? | The same filtered call: the tree keeps only the branches that lead to a match, so each configuration shows every path from a declaration down to X. A `(*)` marks a node already listed whose subtree isn't repeated. |
 
-## Reference Discovery
+## What catches people out
 
-Read the linked reference as part of the workflow: use [Variant Resolution Diagnostics](references/variant-resolution-diagnostics.md) when a variant selection fails or attributes do not match; use [Dependency Verification](references/dependency-verification.md) when explicitly asked to enable, repair, or CI-integrate `verification-metadata.xml`; use [Component Metadata Rules](references/component-metadata-rules.md) when a resolution outcome is wrong and a component metadata or selection rule is the correct lever; use [Substitution and Composites](references/substitution-and-composites.md) when a replacement, module dependency substitution, or composite build diagnosis is needed; use [Feature Variants and Capabilities](references/feature-variants-and-capabilities.md) for feature-variant selection, configuration-role, and capability-conflict resolution; use [Dependency Locking Deep Dive](references/dependency-locking-deep-dive.md) for lock modes and deep locking behavior; use [Advanced Version Catalogs](references/advanced-version-catalogs.md) for catalog topics beyond everyday entries; use [Repository Governance](references/repository-governance.md) for `dependencyResolutionManagement` modes, content filtering, and `exclusiveContent`; and use [Resolution Mechanics](references/resolution-mechanics.md) when reasoning about caching/freshness, resolution consistency, or resolution avoidance and performance.
+Declaration order is search order. The first repository that has a module's metadata supplies all of that module's artifacts, and later repositories aren't consulted for it. Fix provenance with content filters or `exclusiveContent` (see [Repository Governance](references/repository-governance.md)) rather than by reordering, which only moves the problem.
 
-## Cross-Skill Handoffs
+Repositories declared inside a POM are ignored; Gradle uses only the repositories the build declares. A library that names its own repository in its POM resolves only after that repository is declared in the build, ideally behind a content filter for the library's group.
 
-- **Everyday Dependency Inspection** (graph audits, `dependencyInsight` winner analysis, force/exclude/platform/constraint menu, cache TTL vs `--refresh-dependencies`, update discovery, trivial dependency edits) $\rightarrow$ `using-gradle`.
-- **Basic Dependency Authoring** (dependency declarations, version-catalog basics, repositories and content filters, constraints/BOMs, basic locking, custom-attribute/feature-variant basics) $\rightarrow$ `authoring-gradle-builds`.
-- **Composite Build Authoring** (`includeBuild` declarations, plugin-management inclusion, buildSrc vs composite trade-offs, cross-build task wiring) $\rightarrow$ `authoring-gradle-builds`. This skill keeps composite-build diagnosis and dependency-substitution authoring.
-- Receives advanced dependency engineering routed out of `using-gradle` and `authoring-gradle-builds`.
+Locked versions are added as `strictly()` constraints. A direct declaration lower than the locked version resolves to the locked one, and a declaration higher than it fails resolution. The fix is a reviewed `--write-locks` run, not removing the lock or widening the declaration; `--refresh-dependencies` doesn't touch lock state.
 
-## Workflows
+A composite build substitutes an included build's project for any external dependency matching its `group:name`, whatever version was requested, so don't look for a version match when substitution does or doesn't fire. The main build's own projects aren't substitutable this way unless the build includes itself with `includeBuild(".")`.
 
-### Diagnose a Variant Selection Failure
+Variant matching looks only at attributes; variant names appear in error messages but play no part in selection, so read the attributes each candidate carries. "No matching variant" and "ambiguous variant" fail at different stages (compatibility versus disambiguation), and a rule for one stage does nothing for the other. Attributes are typed (`Attribute.of(name, type)`), so when a requested and an offered attribute look identical, compare their types too.
 
-1. Load [Variant Resolution Diagnostics](references/variant-resolution-diagnostics.md).
-2. Read the wrapper version and record the failing configuration and requested attributes.
-3. Diagnose with `dependencyInsight --all-variants` and the `outgoingVariants` report before authoring any rule.
-4. Apply the minimal fix: an attribute compatibility or disambiguation rule on the correct side of the resolution.
-5. Re-run the diagnostic to confirm the variant now matches.
-6. When resolution behaves differently between local and CI, a published [Build Scan](https://develocity.ai/product/build-scan/) / [Develocity Analytics](https://develocity.ai/product/develocity-analytics/) can expose resolution and repository differences across builds for comparison. Develocity publishes an [llms.txt](https://develocity.ai/llms.txt) catalog and serves its product pages as Markdown when fetched with `Accept: text/markdown`.
+Dependency verification is set up only when the developer asks for supply-chain hardening, because every later dependency change then needs a metadata update. Once it is on, a verification failure is something to review (new key, changed checksum, missing entry), never a reason to pass `--dependency-verification=off` or switch to lenient mode.
 
-### Enable or Repair Dependency Verification
+## References
 
-1. Load [Dependency Verification](references/dependency-verification.md).
-2. Confirm the request is an explicit supply-chain hardening request; report the UX costs first per the conditional-only doctrine.
-3. Author or repair `verification-metadata.xml` (PGP keys, checksums, CI workflow) per the reference.
-4. Re-run resolution to confirm verification is satisfied without disabling it.
+| When | Read |
+|---|---|
+| A variant doesn't match, is ambiguous, or attributes disagree; reading `dependencies` and `dependencyInsight` output | [Variant Resolution Diagnostics](references/variant-resolution-diagnostics.md) |
+| Enabling, repairing or running dependency verification in CI (`verification-metadata.xml`, PGP keys, checksums) | [Dependency Verification](references/dependency-verification.md) |
+| Published metadata is wrong, or version selection needs a policy: component metadata rules, selection rules, rich versions, constraints, alignment, excludes | [Component Metadata Rules](references/component-metadata-rules.md) |
+| A dependency should resolve to something else, or a composite build isn't substituting | [Substitution and Composites](references/substitution-and-composites.md) |
+| Feature variants, capability conflicts, configuration roles | [Feature Variants and Capabilities](references/feature-variants-and-capabilities.md) |
+| Lock modes, what a lockfile covers, why a locked build fails | [Dependency Locking Deep Dive](references/dependency-locking-deep-dive.md) |
+| Catalogs beyond everyday entries: bundles, plugins, multiple catalogs, catalog versus platform | [Advanced Version Catalogs](references/advanced-version-catalogs.md) |
+| `dependencyResolutionManagement` modes, content filtering, `exclusiveContent`, repository types and credentials | [Repository Governance](references/repository-governance.md) |
+| Cache TTLs and freshness, consistency across configurations, graph versus artifact phase, transforms, metadata sources | [Resolution Mechanics](references/resolution-mechanics.md) |
 
-### Correct a Wrong Resolution Outcome
+## When another skill fits better
 
-1. Confirm the wrapper version and the resolved graph via `inspect_dependencies` / `dependencyInsight`.
-2. Identify whether the cause is a component metadata rule, a selection rule, substitution, or a capability conflict by loading the matching reference.
-3. Apply the smallest rule, then re-run the diagnostic to confirm the winner changed as intended.
+- `using-gradle`: running builds, everyday dependency trees and updates, a one-line version bump, and command-line flags such as `--refresh-dependencies` or `--offline`.
+- `authoring-gradle-builds`: ordinary dependency and repository declarations, catalog basics, turning locking on, declaring `includeBuild`, and the basics of configurations and variants.

@@ -54,6 +54,6 @@ Rules the code holds that reading one file won't show you. Each says why, so you
 
 ## Shipped skills
 
-- **A new skill is registered in `UpdateSkills.DESCRIPTIONS`** and the docs list refreshed with `:updateSkillsList`. `verifySkillsList` checks names, description lengths and the docs list, and isn't part of `check`, so run it after skill edits.
+- **A new skill is registered in `UpdateSkills.DESCRIPTIONS`** and the docs list refreshed with `:updateSkillsList`. `verifySkillsList` checks names, description lengths and the docs list. The task isn't part of `check`, but `UpdateSkillsTest` runs the same check inside `:test`, so a description that drifts from `DESCRIPTIONS`, overflows its limit or isn't in the docs list fails the tests.
 - **Each material skill change bumps its `metadata.version`**, minor for substantive guidance, so installed copies can be told apart.
 - **`afterEvaluate` appears in skills only as a prohibition**, or with an `afterEvaluate-justification:` marker naming the ordering constraint that needs it.

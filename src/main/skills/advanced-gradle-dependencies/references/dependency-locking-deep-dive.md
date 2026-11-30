@@ -1,71 +1,61 @@
 # Dependency Locking Deep Dive
 
-Goes beyond the `authoring-gradle-builds` locking basics (enable, generate, commit, CI) into lock modes and the deeper behavior of the lock state. Use this when a locking question is about which graph is locked, how a lock mode changes resolution, or why a locked build behaves as it does.
-
-Read `gradle/wrapper/gradle-wrapper.properties` before version-sensitive advice; locking modes and lockfile behavior change across Gradle versions.
+Lock modes, what a lockfile covers, and why a locked build behaves as it does. Turning locking on, generating locks and committing them are in `authoring-gradle-builds`' [Dependency Locking](../../authoring-gradle-builds/references/dependency-locking.md).
 
 ## Lock Modes
 
-Gradle supports two locking modes that change what the lock state actually pins:
+- `DEFAULT`: pins what each dynamic or range declaration (such as `1.+`) resolved to, and fails the build when a locked entry no longer matches, a locked module goes missing, or resolution adds a dependency the lock state doesn't list.
+- `STRICT`: in addition, fails when a configuration marked as locked has no lock state, so a new configuration can't resolve unlocked.
+- `LENIENT`: still pins dynamic versions, but added or removed dependencies and shifting transitives are no longer errors; meant for exploring nightly or snapshot builds.
 
-- **`DEFAULT`** (the `dependency-locking` defaults): caches the selected versions for the requested ranges/dynamic versions. A dynamic or range declaration (e.g. `1.+`) locks to the version that satisfied it, so the graph stays reproducible even with a dynamic declaration.
-- **`STRICT`**: in addition to `DEFAULT`, requires that a dependency's declaration match the locked entry. A declaration change that no longer permits the locked version fails even if a compatible alternative exists, forcing an explicit `--write-locks` to accept the new selection.
-
-Choose the mode by how strictly the build must reject drift. `STRICT` is the stronger guard when declarations and locks must move in lockstep; `DEFAULT` is the everyday choice that still delivers reproducibility.
-
-Set the mode through the locking strategy on the relevant configurations (the exact API is version-scoped; verify against the wrapper before applying).
+Choose by how loudly the build must reject drift. Set it with `dependencyLocking { lockMode = LockMode.STRICT }`; check the API against the wrapper's Gradle version.
 
 ## What Is Locked
 
-Locking applies per resolvable configuration, not globally. Key non-obvious behaviors:
+Locking applies per resolvable configuration and per project:
 
-- **Per-project lockfiles:** each project has its own `gradle.lockfile`; included builds and `buildSrc`/`build-logic` builds maintain their own lock state independently.
-- **Configuration scoping:** locking `runtimeClasspath` does not lock `testRuntimeClasspath`, plugin classpaths, or custom resolvable configurations. Apply the policy at the correct project boundary.
-- **Buildscript classpath:** buildscript dependencies lock into the separate `buildscript-gradle.lockfile`.
-- **Non-lockable inputs:** source dependencies do not participate in dependency locking; a lockfile does not freeze every input to a build.
+- Each project has its own `gradle.lockfile`; included builds and `buildSrc` or `build-logic` keep their own lock state.
+- Locking `runtimeClasspath` doesn't lock `testRuntimeClasspath`, plugin classpaths or custom resolvable configurations.
+- Buildscript dependencies lock into a separate `buildscript-gradle.lockfile`.
+- Source dependencies don't take part in locking.
 
-Diagnose "unlocked when I expected locked" by checking which configurations have `activateDependencyLocking()` and whether the graph in question resolves through a locked configuration.
+"Unlocked when I expected it locked" usually means the graph resolves through a configuration without locking enabled.
 
-## Locking Mechanics and Enforcement
+## How Locks Are Enforced
 
-Locked versions are enforced **as if declared `strictly()`**. During resolution the lock acts as a strict constraint on the selected version:
+Locked versions are added as `strictly()` constraints:
 
-- A declaration **lower** than the locked version silently upgrades to the locked version (e.g. declared `1.0.0`, locked `1.2.0` → resolves `1.2.0`).
-- A declaration **higher** than the locked version **fails resolution**, because the lockfile enforces the lower locked version strictly.
+- A direct declaration lower than the lock resolves to the locked version (declared `1.0.0`, locked `1.2.0`: resolves `1.2.0`).
+- A direct declaration higher than the lock fails resolution, because it conflicts with the strict lock.
+- A transitive resolving to a different version is pinned to the locked one.
 
-This explains the otherwise surprising failure "my locked build failed when I declared a newer version": the lock is acting as an implicit strict constraint, not a suggestion. The declared version does not take precedence over the lock. Fix it with a reviewed `--write-locks` run to accept the new version — not by removing the lock or widening the declaration.
+So "my locked build failed when I declared a newer version" is the lock working. Accept the new version with a reviewed `--write-locks` run rather than removing the lock or widening the declaration.
 
-## DeepLocking Behavior Notes
+## Locking Behaviour Notes
 
-- **`--refresh-dependencies` does not rewrite lock state.** It refreshes metadata; with locking, the lock remains authoritative. Use `--write-locks` only for an intentional, reviewed upgrade.
-- **`--write-locks` is not a verification escape hatch.** Generating locks merely to make a failing verification pass hides a real resolution change. Regenerate locks through the intended dependency-update workflow and review the diff.
-- **Lockfile format is version-sensitive.** Lockfile layout and behavior have changed across major versions; generate with the target wrapper and test the migration before committing a broad rewrite.
+- `--refresh-dependencies` refreshes metadata but doesn't rewrite lock state; the lock stays authoritative.
+- Regenerating locks to make a failing build pass hides a real resolution change. Regenerate through the dependency-update workflow and review the diff.
+- Lockfile layout has changed across major Gradle versions; generate with the target wrapper and test a broad rewrite before committing it.
+- Dynamic versions, `--refresh-dependencies` and `--write-locks` together in an unattended pipeline means nobody reviews what changed.
 
-**Anti-pattern:** combining dynamic versions, `--refresh-dependencies`, and `--write-locks` in an unattended pipeline, or treating lock generation as a normal verification side effect.
+## Generating and Updating Locks
 
-## Generating and Releasing Locks
+`dependencyLocking { lockAllConfigurations() }` locks a project's configurations (the buildscript classpath is locked separately); `resolutionStrategy.deactivateDependencyLocking()` opts one configuration out.
 
-Enable locking globally with `dependencyLocking { lockAllConfigurations() }` (this locks project configurations; the buildscript classpath has its own lockfile and must be locked separately), and opt out of a specific configuration with `resolutionStrategy.deactivateDependencyLocking()`.
+`dependencies --write-locks` writes lock state for every resolvable, locking-enabled configuration it resolves; a custom task that resolves a chosen set works when some configurations can't resolve on a given platform. Lock state is written only if the build succeeds. `--update-locks g:n` updates the entries for specific modules instead of the whole file, and `ignoredDependencies` keeps chosen modules out of lock state.
 
-Generate or refresh lock state with `dependencies --write-locks`, which locks every resolvable, locking-enabled configuration — or use a custom `resolveAndLockAll` task that resolves exactly the set of resolvable configurations you care about (useful when only some configurations can be resolved on a given platform). Gradle writes lock state **only if the build succeeds**; a failed build persists no partial lock state.
+Each lockfile line is `group:artifact:version=configurations`, sorted, and an `empty=` line lists configurations with no dependencies, which keeps review diffs readable.
 
-- **Update selectively:** refresh or adjust lock state entries for specific dependencies rather than rewriting the whole lockfile.
-- **Ignore specific dependencies:** exclude chosen dependencies from lock state when they must not be pinned.
+## Changing Versions
 
-Lockfile structure aids review diffs: each line is `group:artifact:version=configurations`, dependencies and configurations are listed alphabetically, and an explicit `empty=` line marks configurations that contain no dependencies.
+Locking is for fixed versions, not changing ones (`-SNAPSHOT`): a changing module's content changes under the same coordinates, which a lockfile can't pin. Gradle warns when lock state contains changing dependencies; take them out of the locked graph rather than suppressing the warning.
 
-## Locking Limitations
+## Locking versus Verification
 
-Dependency locking is for fixed versions, NOT changing versions (`-SNAPSHOT`). A changing dependency's content can change under identical coordinates — exactly what a lockfile cannot pin — so locking a changing dependency is a category error. Gradle warns when persisting lock state that contains changing dependencies; treat that warning as a misuse signal and remove the changing dependency from the locked graph rather than suppressing it.
+A lockfile pins resolved versions; it doesn't prove an artifact is trustworthy. Dependency verification authenticates the bytes and the publisher ([Dependency Verification](dependency-verification.md)). Neither replaces the other.
 
-## Locking vs Verification
+## More info
 
-A lockfile pins resolved versions for reproducibility; it is not proof that an artifact is trustworthy. Dependency verification (`verification-metadata.xml`) authenticates bytes and publisher identity. Neither replaces the other. For verification workflow, see [Dependency Verification](dependency-verification.md).
-
-**More info:**
 - Dependency locking: `gradle_docs(path="userguide/dependency_locking.md")`
-- Dependency caching and refresh semantics: `gradle_docs(path="userguide/dependency_caching.md")`
-- Preventing accidental dependency upgrades (`failOnVersionConflict`, strict constraints, locking): `gradle_docs(path="userguide/how_to_prevent_accidental_dependency_upgrades.md")`
-- Locking basics (enable, generate, commit, CI): `authoring-gradle-builds`'s [Dependency Locking](../../authoring-gradle-builds/references/dependency-locking.md)
-- Locking vs verification: [Dependency Verification](dependency-verification.md)
-- Generation and lockfile commands: `gradle` with `--write-locks`; graph inspection via `inspect_dependencies`.
+- Caching and refresh: `gradle_docs(path="userguide/dependency_caching.md")`
+- Preventing accidental upgrades: `gradle_docs(path="userguide/how_to_prevent_accidental_dependency_upgrades.md")`
