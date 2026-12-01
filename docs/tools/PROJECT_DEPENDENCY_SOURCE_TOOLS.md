@@ -85,7 +85,10 @@ Returns the absolute path of the sources root.
       "description": "Retrieve a fresh dependency list from Gradle. Use this (not forceDownload) when dependencies change."
     },
     "pagination": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "required": [],
       "properties": {
         "offset": {

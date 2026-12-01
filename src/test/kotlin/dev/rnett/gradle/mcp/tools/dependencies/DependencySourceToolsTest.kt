@@ -37,6 +37,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 import kotlin.io.path.writeText
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -385,6 +386,76 @@ class DependencySourceToolsTest : BaseMcpServerTest() {
 
         val text = resultText(result)
         assertContains(text, "package java.lang;")
+    }
+
+    // ─── file paging ──────────────────────────────────────────────────────────
+
+    private fun numberedLines(count: Int): String =
+        (1..count).joinToString("\n") { "line $it ".padEnd(40, 'x') }
+
+    private suspend fun readFile(path: String, offset: Int? = null, limit: Int? = null): String {
+        val result = server.client.callTool(
+            ToolNames.READ_DEPENDENCY_SOURCES, buildJsonObject {
+                put("projectRoot", tempDir.toString())
+                put("path", path)
+                put("projectPath", ":")
+                if (offset != null || limit != null) {
+                    put("pagination", buildJsonObject {
+                        if (offset != null) put("offset", offset)
+                        if (limit != null) put("limit", limit)
+                    })
+                }
+            }
+        ) as CallToolResult
+        return resultText(result)
+    }
+
+    @Test
+    fun `a short file comes back whole with no footer`() = runTest {
+        val file = tempDir.resolve("lib/Short.kt")
+        file.parent.createDirectories()
+        file.writeText(numberedLines(150))
+
+        val text = readFile("lib/Short.kt")
+
+        assertContains(text, "line 1 ")
+        assertContains(text, "line 150 ")
+        assertFalse(text.contains("Pagination:"), "A file under the budget should have no footer:\n$text")
+    }
+
+    @Test
+    fun `a file over the budget is cut at a line boundary with the fence before the footer`() = runTest {
+        val file = tempDir.resolve("lib/Long.kt")
+        file.parent.createDirectories()
+        val content = numberedLines(2000)
+        file.writeText(content)
+
+        val text = readFile("lib/Long.kt")
+
+        val window = text.substringAfter("File: lib/Long.kt\n```\n").substringBefore("\n```")
+        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
+        val shown = window.lines()
+        assertTrue(shown.size < 2000)
+        assertEquals(content.lines().take(shown.size), shown, "Window should be whole lines from the start")
+
+        val footer = text.substringAfter("$window\n```")
+        assertContains(footer, "Pagination: Showing lines 1 to ${shown.size} of 2000.")
+        assertContains(footer, "`offset=${shown.size}`, `limit=${shown.size}`")
+    }
+
+    @Test
+    fun `offset and limit return exactly those lines`() = runTest {
+        val file = tempDir.resolve("lib/Long.kt")
+        file.parent.createDirectories()
+        val content = numberedLines(2000)
+        file.writeText(content)
+
+        val text = readFile("lib/Long.kt", offset = 1200, limit = 60)
+
+        val window = text.substringAfter("File: lib/Long.kt\n```\n").substringBefore("\n```")
+        assertEquals(content.lines().subList(1200, 1260), window.lines())
+        assertContains(text, "Pagination: Showing lines 1201 to 1260 of 2000.")
+        assertContains(text, "`offset=1260`, `limit=60`")
     }
 
     @Test

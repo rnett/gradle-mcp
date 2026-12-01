@@ -56,7 +56,10 @@ Call with no arguments to browse available sections. Use `tag:<tag> <term>` to s
       "description": "Detecting the project's Gradle version automatically by providing the project root."
     },
     "pagination": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "required": [],
       "properties": {
         "offset": {

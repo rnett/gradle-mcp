@@ -8,7 +8,7 @@ Every call names a scope: a project, a configuration, or a source set (`:buildsc
 
 Sources appear as one tree per scope, laid out as `group/name/...` with no version in the path, and the JDK under `jdk/sources/...`. In Kotlin Multiplatform projects, a platform artifact shows only its platform files when its common artifact is also in the scope, so common code appears once.
 
-`read_dependency_sources` reads a file, lists a directory two levels deep with a count of what's below the cut-off, or lists a package by its dotted name: its sub-packages two levels down and the symbols in each, capped at 30 sub-packages with a note when there are more.
+`read_dependency_sources` reads a file, lists a directory two levels deep with a count of what's below the cut-off, or lists a package by its dotted name: its sub-packages two levels down and the symbols in each, capped at 30 sub-packages with a note when there are more. A file comes back whole unless it's longer than 30,000 characters, when it comes in pages of whole lines; `offset` and `limit` read a range of lines.
 
 `search_dependency_sources` has three modes:
 

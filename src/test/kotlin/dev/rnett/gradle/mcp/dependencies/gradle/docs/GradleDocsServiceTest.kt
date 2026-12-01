@@ -7,9 +7,15 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import io.ktor.client.HttpClient
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,6 +53,45 @@ class GradleDocsServiceTest {
 
         assertTrue(content is DocsPageContent.Markdown)
         assertEquals("# Test Page", (content as DocsPageContent.Markdown).content)
+
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `concurrent reads of one version both succeed`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-concurrent")
+        val environment = GradleMcpEnvironment(tempDir)
+
+        val version = "9.4.0"
+        val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
+        Files.createDirectories(convertedDir.resolve("userguide"))
+        convertedDir.resolve("userguide/test.md").writeText("# Test Page")
+
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val indexer = mockk<GradleDocsIndexService>()
+        coEvery {
+            with(any<ProgressReporter>()) {
+                indexer.ensureIndexed(version)
+            }
+        } coAnswers {
+            if (calls.incrementAndGet() == 1) {
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+            }
+        }
+
+        val service = DefaultGradleDocsService(mockk<HttpClient>(), indexer, environment, createVersionService())
+        val first = async { with(ProgressReporter.PRINTLN) { service.getDocsPageContent("userguide/test.md", version) } }
+        firstEntered.await()
+        val second = async { with(ProgressReporter.PRINTLN) { service.getDocsPageContent("userguide/test.md", version) } }
+        // Give the second read real time to reach the lock while the first still holds it.
+        withContext(Dispatchers.Default) { delay(200) }
+        releaseFirst.complete(Unit)
+
+        assertEquals(DocsPageContent.Markdown("# Test Page"), first.await())
+        assertEquals(DocsPageContent.Markdown("# Test Page"), second.await())
 
         tempDir.toFile().deleteRecursively()
     }

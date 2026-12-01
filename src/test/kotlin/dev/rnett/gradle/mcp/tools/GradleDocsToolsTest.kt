@@ -39,6 +39,71 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         assertEquals("# Test Content", text)
     }
 
+    private fun numberedLines(count: Int): String =
+        (1..count).joinToString("\n") { "line $it ".padEnd(40, 'x') }
+
+    private suspend fun readPage(path: String, content: String, offset: Int? = null, limit: Int? = null): String {
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.getDocsPageContent(path, any())
+            }
+        } returns DocsPageContent.Markdown(content)
+
+        val response = server.client.callTool(
+            ToolNames.GRADLE_DOCS, buildJsonObject {
+                put("path", path)
+                if (offset != null || limit != null) {
+                    put("pagination", buildJsonObject {
+                        if (offset != null) put("offset", offset)
+                        if (limit != null) put("limit", limit)
+                    })
+                }
+            }
+        ) as CallToolResult
+        return (response.content.first() as TextContent).text
+    }
+
+    @Test
+    fun `gradle_docs returns a short page whole with no footer`() = runTest {
+        val content = numberedLines(150)
+        assertEquals(content, readPage("userguide/short.md", content))
+    }
+
+    @Test
+    fun `gradle_docs cuts a long page at a line boundary within the budget`() = runTest {
+        val content = numberedLines(2000)
+        val text = readPage("javadoc/index-all.md", content)
+
+        val window = text.substringBefore("\n---\nPagination:")
+        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
+        val shown = window.lines()
+        assertEquals(content.lines().take(shown.size), shown)
+        assertTrue(text.contains("Showing lines 1 to ${shown.size} of 2000."), text.takeLast(300))
+        assertTrue(text.contains("`offset=${shown.size}`, `limit=${shown.size}`"), text.takeLast(300))
+    }
+
+    @Test
+    fun `gradle_docs pages a long fragment`() = runTest {
+        val content = "# Section: big (Big)\n\n" + numberedLines(2000)
+        val text = readPage("userguide/page.md#big", content)
+
+        val window = text.substringBefore("\n---\nPagination:")
+        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
+        assertTrue(window.startsWith("# Section: big (Big)"))
+        val shown = window.lines().size
+        assertTrue(text.contains("`offset=$shown`, `limit=$shown`"), text.takeLast(300))
+    }
+
+    @Test
+    fun `gradle_docs offset and limit return exactly those page lines`() = runTest {
+        val content = numberedLines(2000)
+        val text = readPage("javadoc/index-all.md", content, offset = 1200, limit = 60)
+
+        assertEquals(content.lines().subList(1200, 1260), text.substringBefore("\n---\nPagination:").lines())
+        assertTrue(text.contains("Showing lines 1201 to 1260 of 2000."), text.takeLast(300))
+        assertTrue(text.contains("`offset=1260`, `limit=60`"), text.takeLast(300))
+    }
+
     @Test
     fun `gradle_docs supports pagination for search results`() = runTest {
         val results = (1..5).map { i ->

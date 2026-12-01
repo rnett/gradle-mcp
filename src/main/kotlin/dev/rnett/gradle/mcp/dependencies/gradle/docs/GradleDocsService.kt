@@ -5,6 +5,8 @@ import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.ProgressReporter
 import io.ktor.client.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.nio.channels.FileChannel
@@ -12,6 +14,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
@@ -66,6 +69,8 @@ class DefaultGradleDocsService(
     private val versionService: GradleVersionService
 ) : GradleDocsService {
 
+    private val versionMutexes = ConcurrentHashMap<String, Mutex>()
+
     private suspend fun resolveVersion(version: String?): String {
         return versionService.resolveVersion(version)
     }
@@ -76,13 +81,16 @@ class DefaultGradleDocsService(
 
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion)
 
-        withContext(Dispatchers.IO) {
-            Files.createDirectories(versionDir)
-            val lockFile = versionDir.resolve(".lock")
+        // A second FileChannel.lock() from this JVM throws OverlappingFileLockException instead of waiting.
+        versionMutexes.computeIfAbsent(resolvedVersion) { Mutex() }.withLock {
+            withContext(Dispatchers.IO) {
+                Files.createDirectories(versionDir)
+                val lockFile = versionDir.resolve(".lock")
 
-            FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
-                channel.lock().use {
-                    indexer.ensureIndexed(resolvedVersion)
+                FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+                    channel.lock().use {
+                        indexer.ensureIndexed(resolvedVersion)
+                    }
                 }
             }
         }

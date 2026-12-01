@@ -20,6 +20,7 @@ import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.tools.GradleProjectRootInput
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.ToolNames
+import dev.rnett.gradle.mcp.tools.pageLines
 import dev.rnett.gradle.mcp.tools.paginate
 import dev.rnett.gradle.mcp.tools.paginateText
 import dev.rnett.gradle.mcp.tools.resolve
@@ -73,7 +74,7 @@ class DependencySourceTools(
         val forceDownload: Boolean = false,
         @Description("Retrieve a fresh dependency list from Gradle. Use this (not forceDownload) when dependencies change.")
         val fresh: Boolean = false,
-        val pagination: PaginationInput = PaginationInput.DEFAULT_LINES
+        val pagination: PaginationInput? = null
     )
 
     init {
@@ -118,6 +119,7 @@ class DependencySourceTools(
 
         val baseDir = sources.sources.normalize()
         val sourcesHeader = formatSourcesHeader(sources, dependencyFilter)
+        val listingPagination = args.pagination ?: PaginationInput.DEFAULT_LINES
 
         if (args.path != null) {
             val targetPath = baseDir.resolve(args.path).normalize()
@@ -146,20 +148,21 @@ class DependencySourceTools(
                 if (packageContents != null) {
                     val nested = indexService.listNestedPackageContents(sources, args.path)
                     val formatted = if (nested != null) formatNestedPackageContents(nested) else formatPackageContents(packageContents)
-                    return@tool ToolCallResult("$sourcesHeader\n\nPackage: ${args.path}\n\n" + paginateText(formatted, args.pagination))
+                    return@tool ToolCallResult("$sourcesHeader\n\nPackage: ${args.path}\n\n" + paginateText(formatted, listingPagination))
                 }
                 return@tool ToolCallResult("$sourcesHeader\n\nPath not found: ${args.path}")
             }
 
             if (targetPath.isRegularFile()) {
-                return@tool ToolCallResult("$sourcesHeader\n\nFile: ${args.path}\n```\n${targetPath.readText()}\n```")
+                val page = pageLines(targetPath.readText(), args.pagination ?: PaginationInput.ALL_LINES)
+                return@tool ToolCallResult("$sourcesHeader\n\nFile: ${args.path}\n```\n${page.window}\n```${page.footer}")
             } else if (targetPath.isDirectory()) {
-                return@tool ToolCallResult("$sourcesHeader\n\n" + paginateText(walkDirectory(targetPath, 2), args.pagination))
+                return@tool ToolCallResult("$sourcesHeader\n\n" + paginateText(walkDirectory(targetPath, 2), listingPagination))
             } else {
                 return@tool ToolCallResult("$sourcesHeader\n\nPath is neither a file nor a directory: ${args.path}")
             }
         } else {
-            ToolCallResult("$sourcesHeader\n\n" + paginateText(walkDirectory(baseDir, 2), args.pagination))
+            ToolCallResult("$sourcesHeader\n\n" + paginateText(walkDirectory(baseDir, 2), listingPagination))
         }
 
     }

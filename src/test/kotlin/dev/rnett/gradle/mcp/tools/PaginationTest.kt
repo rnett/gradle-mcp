@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 
 class PaginationTest {
 
@@ -73,6 +74,15 @@ class PaginationTest {
         assertContains(output, "line4")
         assertContains(output, "lines 3 to 4 (from end) of 5")
         assertContains(output, "To see more results, use: `offset=3`, `limit=2`")
+    }
+
+    @Test
+    fun `a line longer than the budget still comes back whole`() {
+        val longLine = "x".repeat(MAX_TEXT_PAGE_CHARS + 10)
+        val page = pageLines("$longLine\nnext", PaginationInput.ALL_LINES)
+
+        assertEquals(longLine, page.window)
+        assertContains(page.footer, "`offset=1`, `limit=1`")
     }
 
     @Test

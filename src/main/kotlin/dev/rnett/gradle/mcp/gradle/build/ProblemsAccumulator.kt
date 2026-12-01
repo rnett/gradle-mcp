@@ -85,7 +85,7 @@ internal class ProblemsAccumulator {
 
     fun Location.toDescriptorString(): String? = when (this) {
         is FileLocation -> "File: ${Path(path)}"
-        is TaskPathLocation -> "Task: buildTreePath"
+        is TaskPathLocation -> "Task: $buildTreePath"
         is PluginIdLocation -> "Plugin: $pluginId"
         else -> null
     }

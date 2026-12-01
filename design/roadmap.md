@@ -1,16 +1,6 @@
 # Roadmap
 
-Changes the maintainer has decided to build and that aren't built yet, in the order to build them. Ideas not yet decided stay under each feature's "where it's heading". The first four came from the 2026-11-30 revisit of the server and its skills against current models, accepted with "ok this looks good, add roadmap items for each of the things we want to do"; the facts behind them are in [mcp-clients](research/mcp-clients.md), [gradle-agent-tooling](research/gradle-agent-tooling.md) and [sources-mcp](research/sources-mcp.md). The last two were on the repository's earlier `roadmap.md` and stay in that order.
-
-## Fix paging, concurrent docs reads and problem locations
-
-[Gradle docs](gradle-docs/README.md), [dependency sources](dependency-sources/README.md), [builds](builds/README.md). Three defects:
-
-- `read_dependency_sources` returns a whole file and `gradle_docs` a whole page, and both ignore the `offset` and `limit` they take (`DependencySourceTools.kt:154-155`, `GradleDocsTools.kt:54-60`). A large file, such as the JDK's `String.java` in the source tool's own examples, can pass Claude Code's default cap of 25,000 tokens per result. Reads honour paging when given; without it, a file still comes back whole unless it's near that cap, because the 100-line listing default (`Pagination.kt:35`) would split ordinary files.
-- Two `gradle_docs` calls at once fail. `ensurePrepared` takes an OS file lock on the version's cache with no in-process lock in front (`GradleDocsService.kt:83-84`), and a second lock from the same JVM throws `OverlappingFileLockException`. The source tools put a striped mutex in front of theirs (`SourcesService.kt:174`, `:395-398`). Parallel agents can hit this today.
-- A problem located at a task always shows the literal text `Task: buildTreePath`, missing the `$` (`ProblemsAccumulator.kt:88`), so the task path never appears.
-
-First because the lock bug can bite parallel agents now and the next item makes parallel `gradle_docs` calls routine. The source-tool fix is a bug fix, not new work on tools moving to sources-mcp. No approvals beyond the build. Not checked: whether any docs page passes the 25,000-token cap.
+Changes the maintainer has decided to build and that aren't built yet, in the order to build them. Ideas not yet decided stay under each feature's "where it's heading". The first three came from the 2026-11-30 revisit of the server and its skills against current models, accepted with "ok this looks good, add roadmap items for each of the things we want to do"; the facts behind them are in [mcp-clients](research/mcp-clients.md), [gradle-agent-tooling](research/gradle-agent-tooling.md) and [sources-mcp](research/sources-mcp.md). The last two were on the repository's earlier `roadmap.md` and stay in that order.
 
 ## Bring the tool descriptions up to date
 
@@ -23,7 +13,7 @@ First because the lock bug can bite parallel agents now and the next item makes 
 - Mark read-only (`readOnlyHint`) the six tools that change nothing: `wait_build`, `gradle_docs`, `lookup_maven_versions`, `inspect_dependencies`, `read_dependency_sources` and `search_dependency_sources`. Claude Code then runs their calls in parallel and Codex stops asking approval for each. Not `query_build`, whose `outputFile` writes wherever the agent says (`GradleBuildLookupTools.kt:596-599`). Two `inspect_dependencies` calls at once share no state or fixed-name files in the server (checked 2026-11-30); whether Gradle itself serialises two builds on one project wasn't checked.
 - Leave `kotlin_repl`'s text to the REPL item, which rewrites it. This also works in the builds note that the `gradle` and `query_build` descriptions no longer point at each other. Regenerate `docs/tools/` with `:updateToolsList`.
 
-After the fixes, because the read-only mark on `gradle_docs` needs the lock fix. No story changes, so no approvals beyond the build.
+Nothing left to wait on: the read-only mark on `gradle_docs` needed the docs lock fix, which is built. No story changes, so no approvals beyond the build.
 
 ## REPL sessions addressed by ID
 

@@ -26,7 +26,7 @@ class GradleDocsTools(
         val version: String? = null,
         @Description("Detecting the project's Gradle version automatically by providing the project root.")
         val projectRoot: GradleProjectRootInput? = null,
-        val pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS
+        val pagination: PaginationInput? = null
     )
 
     init {
@@ -54,7 +54,7 @@ class GradleDocsTools(
                 args.path != null -> {
                     val content = gradleDocsService.getDocsPageContent(args.path, resolvedVersion)
                     when (content) {
-                        is DocsPageContent.Markdown -> CallToolResult(listOf(TextContent(content.content)))
+                        is DocsPageContent.Markdown -> CallToolResult(listOf(TextContent(pageLines(content.content, args.pagination ?: PaginationInput.ALL_LINES).toString())))
                         is DocsPageContent.Image -> CallToolResult(listOf(ImageContent(content.base64, content.mimeType)))
                     }
                 }
@@ -72,7 +72,7 @@ class GradleDocsTools(
                             }
                             appendLine("Search results for '${args.query}' in Gradle $resolvedVersion:\n")
                         }
-                        val pagedResults = paginate(response.results, args.pagination, "matches") { result ->
+                        val pagedResults = paginate(response.results, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "matches") { result ->
                             "### ${result.title}\nSection: `${result.tag}` | Path: `${result.path}`\n\n${result.snippet}\n"
                         }
                         CallToolResult(listOf(TextContent(header + pagedResults)))
@@ -84,7 +84,7 @@ class GradleDocsTools(
                     if (summaries.isEmpty()) {
                         CallToolResult(listOf(TextContent("No documentation sections found for Gradle $resolvedVersion.")))
                     } else {
-                        val pagedSummaries = paginate(summaries, args.pagination, "sections") { section ->
+                        val pagedSummaries = paginate(summaries, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "sections") { section ->
                             "- **${section.displayName}** (`tag:${section.tag}`): ${section.count} pages"
                         }
                         val text = "Documentation sections for Gradle $resolvedVersion:\n\n$pagedSummaries" +
