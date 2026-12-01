@@ -1,4 +1,6 @@
 //import org.jetbrains.kotlin.powerassert.gradle.PowerAssertGradleExtension
+import java.nio.file.DirectoryNotEmptyException
+import java.nio.file.Files
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executors
@@ -215,7 +217,8 @@ testing {
                     testTask.configure {
                         // must keep to ensure compatability with jbang catalog entry
                         javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-                        maxParallelForks = if (isCI) 3 else 8
+                        // Each fork keeps its Gradle daemons until it exits, so this also caps the test daemons alive at once.
+                        maxParallelForks = if (isCI) 3 else 4
                         if (isCI) {
                             mustRunAfter("test")
                         } else {
@@ -266,6 +269,25 @@ tasks.withType<Test>().configureEach {
     systemProperty("GRADLE_MCP_LOG_DIR", layout.buildDirectory.dir("test-logs").get().asFile.absolutePath)
     systemProperty("GRADLE_MCP_TEST_SHARED_DISTS_DIR", layout.buildDirectory.dir("test-shared-gradle-dists").get().asFile.absolutePath)
     systemProperty("docs.updateSnapshots", System.getProperty("docs.updateSnapshots"))
+
+    // Each test JVM's scratch directory goes under here; clearing it at the start of a run removes what an
+    // interrupted run left behind.
+    val scratchDir = temporaryDir.resolve("scratch")
+    systemProperty("GRADLE_MCP_TEST_SCRATCH_DIR", scratchDir.absolutePath)
+    doFirst {
+        // A test Gradle user home links wrapper/dists to the shared distributions directory. Unlink it first,
+        // or deleting the home would follow the link and delete the shared distributions.
+        scratchDir.listFiles().orEmpty().forEach { jvmDir ->
+            jvmDir.listFiles().orEmpty().forEach { entry ->
+                try {
+                    Files.deleteIfExists(entry.toPath().resolve("wrapper").resolve("dists"))
+                } catch (_: DirectoryNotEmptyException) {
+                    // A plain directory, not a link: deleted with the rest below.
+                }
+            }
+        }
+        scratchDir.deleteRecursively()
+    }
 }
 
 tasks.named("check") {
@@ -321,7 +343,7 @@ abstract class BaselineProbeService : BuildService<BuildServiceParameters.None>,
                         appendLine("baselineProbe (reduce-test-build-volume)")
                         appendLine("timestamp: $start")
                         appendLine("suites: integrationTest, treeSitterTest")
-                        appendLine("maxParallelForks: local 8 / CI 3 (fork reduction is baseline-gated)")
+                        appendLine("maxParallelForks: integrationTest local 4 / CI 3, treeSitterTest local 8 / CI 3")
                         appendLine("suiteWallTime: $wall")
                         appendLine("peakLiveDaemons: ${peakDaemons.get()}")
                         appendLine("note: live-daemon sampling includes the daemon running this build; compare relative runs, not absolute counts.")
@@ -381,9 +403,7 @@ listOf("integrationTest", "treeSitterTest").forEach { suiteTask ->
 /**
  * Baseline probe for the real-Gradle suites (see the `reduce-test-build-volume` change). Runs
  * `integrationTest` and `treeSitterTest` and records the combined suite wall time plus the peak
- * number of live Gradle daemons observed during the run to `build/probes/`. The recorded baseline
- * gates the fork-concurrency decision: local forks stay 8 / CI 3 unless a recorded baseline
- * justifies a reduction to 4 (CI stays 3 regardless).
+ * number of live Gradle daemons observed during the run to `build/probes/`.
  */
 val baselineProbe = tasks.register("baselineProbe") {
     group = "verification"

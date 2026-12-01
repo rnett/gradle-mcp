@@ -1,16 +1,40 @@
 package dev.rnett.gradle.mcp.fixtures
 
+import org.gradle.tooling.GradleConnector
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 
 object SharedTestInfrastructure {
-    val sharedWorkingDir: Path by lazy {
-        Files.createTempDirectory("gradle-mcp-shared-").also { dir ->
-            Runtime.getRuntime().addShutdownHook(Thread {
-                dir.toFile().deleteRecursively()
-            })
-        }
+    /**
+     * Keeps this JVM's Gradle daemons alive until it exits. When the last open connector in a JVM
+     * disconnects, the Tooling API stops every daemon the JVM started, and test providers close
+     * after each class or test, so without this every close throws away the warm daemons. The
+     * Tooling API counts connectors, not connections: never call `connect()` on it.
+     */
+    private val heldConnector: GradleConnector = GradleConnector.newConnector()
+
+    private val sharedWorkingDirDelegate = lazy {
+        val configured = System.getProperty("GRADLE_MCP_TEST_SCRATCH_DIR")
+        val root = if (!configured.isNullOrBlank()) Path.of(configured).createDirectories() else Path.of(System.getProperty("java.io.tmpdir"))
+        Files.createTempDirectory(root, "gradle-mcp-shared-")
+    }
+
+    /**
+     * This JVM's scratch directory, deleted when the JVM exits. It lives under the directory named by
+     * the `GRADLE_MCP_TEST_SCRATCH_DIR` system property, which the test tasks in `build.gradle.kts`
+     * set to a directory under `build/` and clear before each run; if the property is unset it falls
+     * back to the system temp directory.
+     */
+    val sharedWorkingDir: Path by sharedWorkingDirDelegate
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread {
+            heldConnector.disconnect()
+            if (sharedWorkingDirDelegate.isInitialized()) {
+                sharedWorkingDir.toFile().deleteRecursively()
+            }
+        })
     }
 
     val sharedMcpWorkingDir: Path by lazy {

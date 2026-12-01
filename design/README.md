@@ -49,7 +49,7 @@ An agent meets the server in a few modes:
 
 Each feature's README says where that feature is heading. The maintainer ranks the next steps across all features in one order: an item marked "step N" is the Nth nearest, and unmarked items are further out, in no order. Steps 1 to 4 are in [dependency sources](dependency-sources/README.md), 6 and 10 in [project runtime](project-runtime/README.md), 7 in [skills](skills/README.md), and 8, 9 and 11 in [builds](builds/README.md). When a step ships, it leaves its feature's list and the gap in the numbers stays.
 
-Step 5 belongs to no feature: a faster test suite for this repository that doesn't orphan Gradle daemons. Daemon sharing and a short idle timeout have shipped; JDK-source indexing was one suspected cause of the slowness.
+Step 5 belongs to no feature: a faster test suite for this repository that doesn't orphan Gradle daemons. Daemon sharing, a short idle timeout, and keeping each test JVM's daemons until it exits, instead of losing them whenever a test closes its provider, have shipped; JDK-source indexing was one suspected cause of the slowness. The slowest unit-test class, `ReplEnvironmentServiceTest`, spends its time in the builds themselves, not in starting daemons.
 
 ## Decisions
 

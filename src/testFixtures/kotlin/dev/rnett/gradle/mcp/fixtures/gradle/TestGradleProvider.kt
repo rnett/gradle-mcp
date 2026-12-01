@@ -20,9 +20,10 @@ import kotlin.reflect.KClass
 private const val TEST_DAEMON_HEAP = "256m"
 
 /**
- * Test-only daemon idle timeout (ms). Nested test builds run through the Tooling API, which cannot
- * stop daemons, so this makes stragglers self-expire instead of lingering for Gradle's default
- * multi-hour idle timeout.
+ * Test-only daemon idle timeout (ms). A test JVM's daemons are stopped when it exits (see
+ * [dev.rnett.gradle.mcp.fixtures.SharedTestInfrastructure]); this makes the daemons of a JVM killed
+ * before its exit hook runs self-expire instead of lingering for Gradle's default multi-hour idle
+ * timeout.
  */
 internal const val TEST_DAEMON_IDLE_TIMEOUT_MS = 60_000
 

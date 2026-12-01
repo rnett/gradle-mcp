@@ -43,14 +43,15 @@ Rules the code holds that reading one file won't show you. Each says why, so you
 
 ## Tests
 
-- **Close every real Gradle provider** with `use` or `finally`. Closing doesn't stop daemons (the Tooling API can't), but it releases connections.
-- **Nested test builds share one daemon identity.** `TestGradleProvider` fills in the test worker's JDK and a canonical set of JVM arguments when a test gives no `javaHome`, so the suite reuses one daemon pool per machine, and never overwrites an explicit `javaHome`. The short idle timeout is passed as a launcher argument, because the `org.gradle.jvmargs` and `gradle.properties` routes were measured not to reach the daemon.
+- **Close every real Gradle provider** with `use` or `finally`, so its connections are released.
+- **A test JVM holds the Tooling API open until it exits**. When a JVM's last Gradle connector disconnects, the Tooling API stops every daemon that JVM started. Providers close after each class or test, so `SharedTestInfrastructure` holds one connector that never connects, from its first use until its exit hook releases it. Without it, each close throws away the fork's warm daemons and the next test starts new ones.
+- **Nested test builds share one daemon identity.** `TestGradleProvider` fills in the test worker's JDK and a canonical set of JVM arguments when a test gives no `javaHome`, so builds on the developer's Gradle user home reuse one daemon pool per machine, and it never overwrites an explicit `javaHome`. A class with its own test Gradle user home has its own daemon registry, and so its own daemons. The short idle timeout is passed as a launcher argument, because the `org.gradle.jvmargs` and `gradle.properties` routes were measured not to reach the daemon.
 - **A shared provider is never closed per test.** Real providers and source services are class-scoped where tests share them, and closing one is terminal.
 - **Real providers, not relaxed mocks, for anything that resolves a project environment.** REPL environment resolution relies on a real Gradle build.
 - **Wait on signals, not time.** Use `backgroundScope`, completion signals and real-time `runTest` timeouts (the server fixture hops to `Dispatchers.Default`); a `delay()` to order events is a race.
 - **The MCP fixture is the SDK's.** Tests pair server and client over the SDK's `ChannelTransport` and never reach into the SDK or the server by reflection.
 - **Unit tests don't touch the network.** Downloads are faked, as `GradleSourceService`'s tests do with a mocked `HttpClient` serving a small zip.
-- **Test forks stay at 8 locally and 3 on CI** until a baseline measurement says otherwise.
+- **`integrationTest` runs 4 forks locally and 3 on CI**. Each fork keeps its daemons, so the fork count sets the peak number of test daemons: with 8 forks a run peaked at 9 (2026-11-30). `treeSitterTest` starts no Gradle builds and keeps 8 and 3.
 
 ## Shipped skills
 
