@@ -19,10 +19,11 @@ import org.junit.jupiter.api.TestInstance
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Tier-2 end-to-end parity checks for daemon JVM selection precedence (T1-T6 + T1b). Every nested
+ * Tier-2 end-to-end checks for daemon JVM selection precedence (T1-T6 + T1b). Every nested
  * build runs under a controlled Gradle user home (class-scoped [TestGradleUserHome]) with the
  * connector pinned to that home via `testGradleProvider`, `withTestGradleDefaults(pinJavaHome =
  * false)`, and env `JAVA_HOME` supplied through a mocked [EnvProvider]. The `printJavaHome` probe
@@ -30,7 +31,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Branch *selection* is proven by the Tier-1 tests ([dev.rnett.gradle.mcp.gradle.build.DaemonJvmSelectionTest]);
  * these tests prove Gradle behaves consistently with the chosen action (parity), and that wrongful
- * `setJavaHome` calls fail loudly against the non-JDK sentinel directories.
+ * `setJavaHome` calls fail loudly against the non-JDK sentinel directories. T5 is the exception: it
+ * checks that an invalid explicit `javaHome` is rejected before any build starts.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class DaemonJvmPrecedenceFunctionalTest {
@@ -67,9 +69,10 @@ class DaemonJvmPrecedenceFunctionalTest {
     )
 
     /**
-     * A valid directory that is NOT a JDK (marker file, no `release`/`bin/java`). It passes the
-     * `exists() && isDirectory` validity check, so a wrongful `setJavaHome(Fx)` is actually
-     * attempted and daemon startup fails loudly.
+     * A valid directory that is NOT a JDK (marker file, no `release`/`bin/java`). As environment
+     * `JAVA_HOME` it passes the `exists() && isDirectory` check in `DaemonJvmSelector.decide`, so a wrongful
+     * `setJavaHome(Fx)` is actually attempted and daemon startup fails loudly. As `org.gradle.java.home`
+     * it is rejected by Gradle's own validation if Gradle ever applies it.
      */
     private fun newNonJdkSentinelDir(name: String): Path {
         val dir = SharedTestInfrastructure.sharedWorkingDir.resolve("daemon-jvm-$name").createDirectories()
@@ -207,27 +210,27 @@ class DaemonJvmPrecedenceFunctionalTest {
     }
 
     @Test
-    fun `T5 invalid explicit javaHome is terminal`() = runTest(timeout = 300.seconds) {
-        val f2 = newNonJdkSentinelDir("t5-f2")
-        // I1: an existing regular FILE - it exists but is not a directory, so it fails the
-        // documented `exists() && isDirectory` validity check at the isDirectory clause.
+    fun `T5 invalid explicit javaHome fails the call before a build is registered`() {
+        // I1 exists but is a regular file; I2 doesn't exist.
         val i1 = SharedTestInfrastructure.sharedWorkingDir.resolve("t5-i1-invalid-explicit")
         Files.writeString(i1, "not a JDK, just a regular file")
+        val i2 = SharedTestInfrastructure.sharedWorkingDir.resolve("t5-i2-missing-explicit")
+        Files.deleteIfExists(i2)
         testGradleProject {
             printJavaHomeTask()
         }.use { project ->
-            providerWith(mapOf("JAVA_HOME" to f2.toString())).use { p ->
-                val result = runProbe(
-                    p, project,
-                    GradleInvocationArguments(javaHome = i1.toString(), envSource = EnvSource.INHERIT)
-                )
-
-                // WARN + omit setJavaHome -> Tooling API default -> provider JVM. The WARN emission
-                // itself is asserted at Tier 1 (L5); here the wrong branches fail loudly:
-                // wrongful env promotion would start the daemon against the non-JDK sentinel F2 and
-                // wrongful I1-as-valid would start it against a regular file.
-                assert(result.outcome is BuildOutcome.Success) { "build failed: ${result.consoleOutput}" }
-                assert(probeJavaHome(result) == j)
+            providerWith(mapOf("JAVA_HOME" to j.toString())).use { p ->
+                for (invalid in listOf(i1, i2)) {
+                    val e = assertFailsWith<IllegalArgumentException> {
+                        p.runBuild(
+                            GradleProjectRoot(project.pathString()),
+                            GradleInvocationArguments(javaHome = invalid.toString(), additionalArguments = listOf("printJavaHome"))
+                        )
+                    }
+                    assert(e.message.orEmpty().contains(invalid.toString())) { "message should name the path: ${e.message}" }
+                }
+                assert(p.buildManager.listRunningBuilds().isEmpty())
+                assert(p.buildManager.latestFinished(Int.MAX_VALUE).isEmpty())
             }
         }
     }

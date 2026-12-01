@@ -14,8 +14,8 @@ import kotlin.io.path.writeText
 
 /**
  * Tier-1 source-selection proof for daemon JVM selection: detector cases D1-D8, resolver
- * precedence D9-D13, selector terminal-precedence D14-D18, and launcher-mapping interaction
- * L1-L6. All filesystem inputs are real temp dirs; process state is injected via lambdas.
+ * precedence D9-D13, selector terminal-precedence D14 and D16-D18, and launcher-mapping
+ * interaction L1-L4 and L6. All filesystem inputs are real temp dirs; process state is injected via lambdas.
  */
 class DaemonJvmSelectionTest {
 
@@ -286,7 +286,7 @@ class DaemonJvmSelectionTest {
         assert(resolved.channel == GRADLE_USER_HOME_ENV)
     }
 
-    // ---------- D14-D18: DaemonJvmSelector ----------
+    // ---------- D14, D16-D18: DaemonJvmSelector ----------
 
     @Test
     fun `D14 explicit valid javaHome is terminal and detector is never consulted`() {
@@ -304,24 +304,6 @@ class DaemonJvmSelectionTest {
         assert(use.origin == DaemonJvmDecision.UseJavaHome.Origin.EXPLICIT)
         assert(use.home == jdk.toFile())
         assert(use.diagnostics.isEmpty())
-    }
-
-    @Test
-    fun `D15 explicit invalid javaHome is terminal with no fallback`() {
-        val missing = tempDir.resolve("missing-jdk").toString()
-        val jdk = validJdkDir()
-        val selector = DaemonJvmSelector(detector = ThrowingDetector(), userHomeResolver = resolver(homeDir()))
-
-        val decision = selector.decide(
-            GradleInvocationArguments(javaHome = missing),
-            mapOf("JAVA_HOME" to jdk.toString()),
-            projectDir()
-        )
-
-        assert(decision is DaemonJvmDecision.InvalidExplicit)
-        val invalid = decision as DaemonJvmDecision.InvalidExplicit
-        assert(invalid.value == missing)
-        assert(invalid.diagnostics.single().contains("Specified javaHome"))
     }
 
     @Test
@@ -392,7 +374,7 @@ class DaemonJvmSelectionTest {
         assert(strict is DaemonJvmDecision.ToolingApiDefault)
     }
 
-    // ---------- L1-L6: configureJavaHome launcher mapping ----------
+    // ---------- L1-L4, L6: configureJavaHome launcher mapping ----------
 
     private fun mockLauncher() = mockk<ConfigurableLauncher<*>>()
 
@@ -465,23 +447,6 @@ class DaemonJvmSelectionTest {
         val result = configureJavaHome(launcher, GradleInvocationArguments(), emptyMap(), projectDir(), selector)
 
         verify(exactly = 0) { launcher.setJavaHome(any()) }
-        assert(result.javaHomeArgument == null)
-    }
-
-    @Test
-    fun `L5 InvalidExplicit never calls setJavaHome and returns the WARN diagnostic`() {
-        val launcher = mockLauncher()
-        val missing = tempDir.resolve("missing-jdk").toString()
-        val selector = DaemonJvmSelector(detector = ThrowingDetector(), userHomeResolver = resolver(homeDir()))
-
-        val result = configureJavaHome(
-            launcher, GradleInvocationArguments(javaHome = missing),
-            mapOf("JAVA_HOME" to validJdkDir().toString()), projectDir(), selector
-        )
-
-        verify(exactly = 0) { launcher.setJavaHome(any()) }
-        assert(result.diagnostics.size == 1)
-        assert(result.diagnostics.single().contains("Specified javaHome"))
         assert(result.javaHomeArgument == null)
     }
 

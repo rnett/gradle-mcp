@@ -28,6 +28,7 @@ import org.gradle.tooling.events.ProgressListener
 import org.gradle.tooling.model.Model
 import org.gradle.tooling.model.build.BuildEnvironment
 import org.slf4j.LoggerFactory
+import java.io.File
 import java.nio.file.Path
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -158,6 +159,9 @@ class DefaultGradleProvider(
         projectRootInput: GradleProjectRoot
     ): Pair<RunningBuild, Deferred<Result<R>>> {
         val projectRoot = GradlePathUtils.getRootProjectPath(projectRootInput, requiresGradleProject)
+        args.javaHome?.let { javaHome ->
+            require(File(javaHome).isDirectory) { "invocationArguments.javaHome is not an existing directory: $javaHome" }
+        }
         // Disable Gradle's interactive console prompting by setting the org.gradle.console.interactive
         // Gradle property to false, rather than passing a CLI option. As a system property it is
         // harmless to Gradle versions that predate it, so no version check is required.

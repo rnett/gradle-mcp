@@ -251,18 +251,15 @@ sealed interface DaemonJvmDecision {
         override val diagnostics: List<String> get() = emptyList()
     }
 
-    /** Explicit `javaHome` is invalid: warn, omit `setJavaHome`, and never consult lower-priority sources. */
-    data class InvalidExplicit(val value: String, override val diagnostics: List<String>) : DaemonJvmDecision
-
     /** Environment `JAVA_HOME` is invalid: warn and omit `setJavaHome`. */
     data class InvalidEnvHome(val value: String, override val diagnostics: List<String>) : DaemonJvmDecision
 }
 
 /**
  * Decides the daemon JVM source with this terminal precedence:
- *  1. a non-null explicit `javaHome` is terminal: a valid directory becomes [DaemonJvmDecision.UseJavaHome]
- *     with origin EXPLICIT; an invalid path becomes [DaemonJvmDecision.InvalidExplicit] (warn, omit, and no
- *     settings detection or environment fallback);
+ *  1. a non-null explicit `javaHome` is terminal and becomes [DaemonJvmDecision.UseJavaHome] with origin
+ *     EXPLICIT, with no settings detection or environment fallback; the path was validated where the
+ *     input entered (`DefaultGradleProvider.startBuild`);
  *  2. with no explicit value, detect project daemon JVM settings; any effective or fail-closed source
  *     becomes [DaemonJvmDecision.DeferToGradleSettings];
  *  3. with no detected settings, a valid environment `JAVA_HOME` becomes [DaemonJvmDecision.UseJavaHome]
@@ -280,18 +277,7 @@ class DaemonJvmSelector(
     fun decide(args: GradleInvocationArguments, env: Map<String, String>, projectRoot: Path): DaemonJvmDecision {
         val explicit = args.javaHome
         if (explicit != null) {
-            val file = File(explicit)
-            return if (file.exists() && file.isDirectory) {
-                DaemonJvmDecision.UseJavaHome(file, DaemonJvmDecision.UseJavaHome.Origin.EXPLICIT)
-            } else {
-                DaemonJvmDecision.InvalidExplicit(
-                    explicit,
-                    listOf(
-                        "Specified javaHome does not exist or is not a directory: $explicit. " +
-                            "No other JVM source will be promoted; Gradle's own daemon JVM resolution applies."
-                    )
-                )
-            }
+            return DaemonJvmDecision.UseJavaHome(File(explicit), DaemonJvmDecision.UseJavaHome.Origin.EXPLICIT)
         }
 
         val resolvedUserHome = userHomeResolver.resolve()
@@ -375,7 +361,6 @@ internal fun configureJavaHome(
             logger.info("Deferring daemon JVM selection to Gradle settings; detected source(s): {}", sources)
         }
         is DaemonJvmDecision.ToolingApiDefault -> Unit
-        is DaemonJvmDecision.InvalidExplicit -> Unit
         is DaemonJvmDecision.InvalidEnvHome -> Unit
     }
     return JavaHomeConfiguration(decision.diagnostics, javaHomeArgument)

@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-08-06` — `./gradlew check verifySkillsList` — BUILD SUCCESSFUL (604 tests: 602 passed, 2 skipped, 0 failed; 31 actionable tasks: 31 executed)
-- **Context**: Gradle 9.7.0 upgrade ingestion (9.6.1 → 9.7.0): impact ledger applied; shipped skills updated and version-bumped; best-practices corpus regenerated; isolated-projects init-script limitation deferred per user to reports/isolated-projects-compatibility.md
+- **Last verified**: `2026-11-29` — `./gradlew check verifySkillsList` — BUILD SUCCESSFUL (688 tests: 686 passed, 2 skipped, 0 failed; 31 actionable tasks: 4 executed, 27 up-to-date)
+- **Context**: invalid explicit `javaHome` is rejected before a build is registered; using-gradle (1.5.0) ranks the daemon JVM sources Gradle applies

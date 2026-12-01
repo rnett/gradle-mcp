@@ -4,7 +4,7 @@ description: Runs and diagnoses existing Gradle builds through the Gradle MCP to
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.4.1"
+  version: "1.5.0"
 ---
 
 # Using Gradle
