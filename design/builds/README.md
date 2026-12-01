@@ -28,9 +28,7 @@ A name or prefix that matches exactly one item expands it; an exact name wins ov
 
 ## Where it's heading
 
-- Step 8: find out how tests marked `@Ignore` are reported, and whether that matches what the IDE shows.
-- Step 9: report test retries, and highlight tests that are flaky.
-- Step 11: check that builds behave with Gradle's continuous build mode.
+Nothing recorded beyond the product's direction. Two changes are on the [roadmap](../roadmap.md): how ignored tests are reported, and test retries and flaky tests.
 
 ## Notes
 

@@ -22,16 +22,19 @@ The first call on a scope asks Gradle for the dependencies and downloads, extrac
 
 ## Not this
 
-- Not the project's own sources, which the agent can read directly. Including them is under where it's heading.
+- Not the project's own sources, which the agent can read directly.
 - No declaration search in Groovy, or in any language but Java and Kotlin.
 
 ## Where it's heading
 
-- Step 1: load tree-sitter without native-access warnings, as is already done for the vector API.
-- Step 2: tree-sitter query-language queries over dependency sources. A 2026-04 attempt to move to the tree-sitter language pack's C library, for more languages, was paused on upstream issues before it landed on main, and the code has moved on since.
-- Step 3: the project's own sources in scope trees, reads and searches.
-- Step 4, maybe: Gradle's own sources always included in buildscript scopes.
-- Source downloading and searching move out into a separate MCP server (or CLI) built on ORT. The README already tells users this is coming.
+Source reading, indexing and search move to sources-mcp, a separate server being built to take them over. These tools retire once it does what they do, and nothing new is built here meanwhile. The README already tells users the move is coming. What sources-mcp covers so far, against these tools, is in [research](../research/sources-mcp.md).
+
+These ideas for the source tools go with the move for sources-mcp to weigh, the first four in the order they were planned:
+
+- Load tree-sitter without native-access warnings, as is already done for the vector API.
+- Tree-sitter query-language queries over dependency sources. A 2026-04 attempt to move to the tree-sitter language pack's C library, for more languages, was paused on upstream issues before it landed on main.
+- The project's own sources in scope trees, reads and searches.
+- Maybe: Gradle's own sources always included in buildscript scopes.
 - Each dependency in a scope tree carries a file listing its dependencies and consumers.
 - Semantic search of sources with a vector index in Lucene, once there's a way to compute embeddings: MCP sampling can't, and few clients support it.
 - Full-text search ranks declarations a little higher, by a cheap heuristic.

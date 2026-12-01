@@ -29,7 +29,6 @@ For the maintainer, each Gradle release is ingested with a repository-local skil
 
 ## Where it's heading
 
-- Step 7: more skills.
-- Distributing skills through the MCP server itself, which the docs site lists as future work.
+- Distributing skills through the MCP server itself, which the docs site lists as future work. MCP's skills extension, in beta, now allows it; it waits on the Kotlin SDK supporting the extension ([research](../research/mcp-clients.md)).
 
 ## Notes

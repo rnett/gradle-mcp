@@ -15,10 +15,10 @@ Compose UI renders on the JVM through the same session, for desktop and multipla
 - Not for learning an API's shape. Reading its source with [dependency sources](../dependency-sources/README.md) is cheaper.
 - Not a way to change project files. The skill tells agents never to without the developer's approval.
 - No Android or other platform-specific rendering.
+- No dedicated tool for rendering a Compose preview from a file and function name. Agents write the render snippet themselves, as the `verifying-compose-ui` skill shows.
 
 ## Where it's heading
 
-- Step 6: a dedicated tool that renders a Compose preview given a file and a function name or line, without writing REPL code.
-- Step 10: a REPL that doesn't depend on one Kotlin version.
+Nothing recorded beyond the product's direction. Sessions addressed by ID are on the [roadmap](../roadmap.md).
 
 ## Notes
