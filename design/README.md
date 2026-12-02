@@ -33,7 +33,7 @@ An agent meets the server in a few modes:
 - **Declaration, full-text and glob search**: searching sources by symbol name, by text, or by file path.
 - **Wrapper version** and **latest stable**: the Gradle version a project builds with, and the newest Gradle release. Docs default to the first and fall back to the second.
 - **Skill**: a shipped guide that teaches an agent a Gradle workflow. The **best-practices corpus** is the Gradle best-practices docs, converted at build time and shipped inside a skill. The **doctor** is the build health assessment in the authoring skill.
-- **REPL session**: a running Kotlin process with a project source set's classpath.
+- **REPL session**: a running Kotlin process with a project source set's classpath. It's known by the **session ID** `start` returns, which agents pass to run snippets in it, restart it or stop it.
 
 ## Features
 

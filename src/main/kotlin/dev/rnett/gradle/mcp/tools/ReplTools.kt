@@ -32,65 +32,62 @@ class ReplTools(
 
     @Serializable
     enum class ReplCommand {
-        @Description("Start (or replace) a session. Requires 'projectPath' and 'sourceSet'.")
         start,
-
-        @Description("Terminate the session and release resources.")
         stop,
-
-        @Description("Execute a Kotlin snippet in the active session. Requires 'code'.")
         run
     }
 
     @Serializable
     data class ReplArgs(
+        @Description("`start` begins a session on `projectPath` and `sourceSet` and returns its ID; given a `sessionId`, it replaces that session under the same ID, which picks up changed project sources. `run` executes `code` in the session, whose variables, functions and imports persist from runs that succeed. `stop` ends the session and frees its JVM.")
         val command: ReplCommand,
+        @Description("The ID `start` returned. Required for `run` and `stop`; leave it out of `start` to begin a new session. Only IDs the server returned are accepted.")
+        val sessionId: String? = null,
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("Gradle project path (e.g., ':app'). Required for 'start'.")
+        @Description("Gradle project path, such as `:app`. Required for `start`.")
         val projectPath: String? = null,
-        @Description("Source set (e.g., 'main', 'test'). Required for 'start'. Must be JVM-compatible.")
+        @Description("A JVM source set, such as `main`, `test` or `jvmTest`. Required for `start`.")
         val sourceSet: String? = null,
-        @Description("Additional classpath dependencies (e.g., 'group:artifact:version').")
+        @Description("Maven coordinates (`group:artifact:version`) added to the session's classpath.")
         val additionalDependencies: List<String> = emptyList(),
-        @Description("Environment variables for the REPL worker process.")
+        @Description("Environment variables for the session's JVM, added to those from `envSource`.")
         val env: Map<String, String> = emptyMap(),
-        @Description("Where to get the base environment variables from. Defaults to INHERIT.")
+        @Description("Where the session's JVM gets its base environment variables. Defaults to `INHERIT`.")
         val envSource: EnvSource = EnvSource.INHERIT,
-        @Description("List of annotations to opt-in to (e.g., 'kotlinx.coroutines.ExperimentalCoroutinesApi').")
+        @Description("Annotations to opt in to, such as `kotlinx.coroutines.ExperimentalCoroutinesApi`.")
         val optIn: List<String> = emptyList(),
-        @Description("Kotlin snippet to execute. Required for 'run'.")
+        @Description("The Kotlin snippet to execute. Required for `run`.")
         val code: String? = null
     )
-
-    private var currentReplSessionId: String? = null
 
     init {
         @OptIn(ExperimentalTime::class)
     tool<ReplArgs, CallToolResult>(
         ToolNames.REPL,
         """
-            |Executes Kotlin code interactively within the project's full JVM classpath — use when you need to **run** code, not just read it.
-            |
-            |**Decision rule:**
-            |- Need to understand an API's shape, signature, or behavior? → read its source with `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` / `${ToolNames.READ_DEPENDENCY_SOURCES}`. Instant, complete, no JVM needed.
-            |- Need to actually execute code — verify runtime behavior, experiment with your own logic, render UI? → use this tool.
-            |
-            |After modifying project source code, `stop` then `start` to pick up classpath changes.
-            |
-            |### Commands
-            |- **`start`**: Initialize a session. Requires `projectPath` and `sourceSet`.
-            |- **`run`**: Execute a snippet. Session state (variables, imports) persists between calls.
-            |- **`stop`**: Terminate the session and release JVM resources.
+            |Runs Kotlin snippets against one source set's classes and dependencies in a separate JVM, to see what code actually does: call a function on real input, probe state, try an API or render Compose UI.
+            |To learn an API's shape or signature, read its source with `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` or `${ToolNames.READ_DEPENDENCY_SOURCES}` instead; that needs no JVM.
+            |Each session is known by the ID `start` returns, so agents sharing the server each keep their own; a session idle for 15 minutes ends, and `start` with its ID brings it back.
         """.trimMargin()
     ) { args, progressReporter ->
         val result = when (args.command) {
             ReplCommand.start -> startRepl(args, progressReporter)
-            ReplCommand.stop -> stopRepl()
+            ReplCommand.stop -> stopRepl(args)
             ReplCommand.run -> runRepl(args)
         }
         ToolCallResult(result)
     }
     }
+
+    private fun missingSessionId(command: ReplCommand) = CallToolResult(
+        listOf(TextContent("`sessionId` is required for '$command'. Pass the ID `start` returned.")),
+        isError = true
+    )
+
+    private fun unknownSessionId(sessionId: String) = CallToolResult(
+        listOf(TextContent("No REPL session has ID $sessionId. Call `start` without a `sessionId` to begin a new session.")),
+        isError = true
+    )
 
     override suspend fun close() {
         replManager.closeAll()
@@ -101,6 +98,10 @@ class ReplTools(
         val sourceSet = args.sourceSet
         if (projectPath == null || sourceSet == null) {
             return CallToolResult(listOf(TextContent("projectPath and sourceSet are required for 'start' command")), isError = true)
+        }
+        // Restarting only ever reuses an ID the server minted, so an agent can't name a session or revive a stopped one.
+        if (args.sessionId != null && replManager.getSession(args.sessionId) == null) {
+            return unknownSessionId(args.sessionId)
         }
 
         val projectRoot = args.projectRoot.resolve()
@@ -118,11 +119,7 @@ class ReplTools(
             return CallToolResult(listOf(TextContent(e.message ?: "Failed to resolve REPL environment")), isError = true)
         }
 
-        currentReplSessionId?.let {
-            replManager.terminateSession(it)
-        }
-
-        val sessionId = UUID.randomUUID().toString()
+        val sessionId = args.sessionId ?: UUID.randomUUID().toString()
 
         val baseEnv = when (args.envSource) {
             EnvSource.NONE -> emptyMap()
@@ -139,26 +136,23 @@ class ReplTools(
         )
 
         replManager.startSession(sessionId, config, envResult.javaExecutable)
-        currentReplSessionId = sessionId
-        return CallToolResult(listOf(TextContent("REPL session started with ID: $sessionId")))
+        val verb = if (args.sessionId == null) "started" else "restarted"
+        return CallToolResult(listOf(TextContent("REPL session $verb with ID: $sessionId")))
     }
 
-    private suspend fun stopRepl(): CallToolResult {
-        return currentReplSessionId?.let {
-            replManager.terminateSession(it)
-            currentReplSessionId = null
-            CallToolResult(listOf(TextContent("REPL session stopped.")))
-        } ?: CallToolResult(listOf(TextContent("No active REPL session to stop.")))
+    private suspend fun stopRepl(args: ReplArgs): CallToolResult {
+        val sessionId = args.sessionId ?: return missingSessionId(ReplCommand.stop)
+        if (replManager.getSession(sessionId) == null) return unknownSessionId(sessionId)
+        replManager.terminateSession(sessionId)
+        return CallToolResult(listOf(TextContent("REPL session stopped.")))
     }
 
     private suspend fun runRepl(args: ReplArgs): CallToolResult {
+        val sessionId = args.sessionId ?: return missingSessionId(ReplCommand.run)
         if (args.code == null) {
             return CallToolResult(listOf(TextContent("code is required for 'run' command")), isError = true)
         }
-        val sessionId = currentReplSessionId ?: return CallToolResult(
-            listOf(TextContent("No active REPL session. Start one with command 'start'.")),
-            isError = true
-        )
+        if (replManager.getSession(sessionId) == null) return unknownSessionId(sessionId)
 
         val contents = mutableListOf<ContentBlock>()
         val textBuffer = StringBuilder()

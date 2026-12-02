@@ -266,6 +266,7 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         assertFalse(result.isError == true, "REPL start should not fail. Error: ${(result.content.firstOrNull() as? TextContent)?.text}")
         val text = (result.content.first() as TextContent).text!!
         assertTrue(text.contains("REPL session started"), "REPL should start")
+        server.client.callTool(ToolNames.REPL, mapOf("command" to "stop", "sessionId" to text.substringAfter("ID: ")))
     }
 
     private suspend fun callReadDependencySources(dependency: String, sourceSetPath: String? = null): CallToolResult {

@@ -28,6 +28,11 @@ sealed class ReplResponse {
 
     companion object {
         const val RPC_PREFIX = "[gradle-mcp-repl-rpc]"
+
+        /**
+         * The worker's exit code when it exits after 15 idle minutes. A snippet's `exitProcess(0)` gives 0, so the idle exit can't use it.
+         */
+        const val IDLE_EXIT_CODE = 75
     }
 
     @Serializable

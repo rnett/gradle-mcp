@@ -27,7 +27,7 @@ import kotlin.test.fail
  * Base class for REPL integration tests.
  *
  * Runs one real MCP server per test class ([TestInstance.Lifecycle.PER_CLASS]): [setupAll] builds
- * the server once in `@BeforeAll` and [cleanupAll] stops any REPL session, closes the project, and
+ * the server once in `@BeforeAll` and [cleanupAll] stops the REPL sessions it started, closes the project, and
  * closes the server exactly once in `@AfterAll`. Because the server and its Koin modules are
  * class-scoped, the real [GradleProvider] and [SourcesService] registered as Koin `single`s are
  * class-scoped too, which satisfies the test-environment-optimization shared-provider/sources
@@ -49,10 +49,12 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
     @AfterAll
     fun cleanupAll() {
         runBlocking {
-            try {
-                server.client.callTool(ToolNames.REPL, mapOf("command" to "stop"))
-            } catch (e: Exception) {
-                // Ignore
+            startedSessions.forEach {
+                try {
+                    server.client.callTool(ToolNames.REPL, mapOf("command" to "stop", "sessionId" to it))
+                } catch (e: Exception) {
+                    // Ignore
+                }
             }
             if (::project.isInitialized) {
                 project.close()
@@ -76,29 +78,60 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
         // Do nothing here, we call it in @AfterAll
     }
 
+    private val startedSessions = mutableSetOf<String>()
+
+    /**
+     * The class's session, which [runSnippet] and [runSnippetAndAssertImage] run in. [startRepl] restarts it under this ID, so the class keeps one JVM however many tests start it.
+     */
+    protected var sessionId: String? = null
+
     protected fun initProject(fixture: GradleProjectFixture) {
         project = fixture
+    }
+
+    /**
+     * Starts a session, or restarts [sessionId] when given, and returns its ID. [cleanupAll] stops it.
+     */
+    protected suspend fun startSession(
+        projectPath: String = ":",
+        sourceSet: String = "main",
+        additionalDependencies: List<String> = emptyList(),
+        sessionId: String? = null,
+        optIn: List<String> = emptyList()
+    ): String {
+        val startResponse = server.client.callTool(
+            ToolNames.REPL, buildMap<String, Any> {
+                put("command", "start")
+                sessionId?.let { put("sessionId", it) }
+                put("projectRoot", project.path().toString())
+                put("projectPath", projectPath)
+                put("sourceSet", sourceSet)
+                put("additionalDependencies", additionalDependencies)
+                put("optIn", optIn)
+            }
+        ) as CallToolResult
+        val text = (startResponse.content.first() as TextContent).text!!
+        assertTrue(text.matches(Regex("REPL session (re)?started with ID: .+")), "Expected REPL to start, but got: $text")
+        return text.substringAfter("ID: ").also { startedSessions += it }
     }
 
     protected suspend fun startRepl(
         projectPath: String = ":",
         sourceSet: String = "main",
-        additionalDependencies: List<String> = emptyList()
+        additionalDependencies: List<String> = emptyList(),
+        optIn: List<String> = emptyList()
     ) {
-        val startResponse = server.client.callTool(
+        sessionId = startSession(projectPath, sourceSet, additionalDependencies, sessionId, optIn)
+    }
+
+    protected suspend fun callRun(code: String, sessionId: String = this.sessionId!!): CallToolResult =
+        server.client.callTool(
             ToolNames.REPL, mapOf(
-                "command" to "start",
-                "projectRoot" to project.path().toString(),
-                "projectPath" to projectPath,
-                "sourceSet" to sourceSet,
-                "additionalDependencies" to additionalDependencies
+                "command" to "run",
+                "sessionId" to sessionId,
+                "code" to code
             )
         ) as CallToolResult
-        assertTrue(
-            (startResponse.content.first() as TextContent).text!!.startsWith("REPL session started"),
-            "Expected REPL to start, but got: ${(startResponse.content.first() as TextContent).text}"
-        )
-    }
 
     override fun Scope.createProvider(): GradleProvider {
         return DefaultGradleProvider(
@@ -110,12 +143,7 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
 
 
     protected suspend fun runSnippetAndAssertImage(code: String, resourceName: String) {
-        val response = server.client.callTool(
-            ToolNames.REPL, mapOf(
-                "command" to "run",
-                "code" to code
-            )
-        ) as CallToolResult
+        val response = callRun(code)
         assert(!response.isError!!) { "Snippet failed: ${response.content.joinToString { if (it is TextContent) it.text!! else "Image(${it})" }}" }
 
         val imageContent = response.content.filterIsInstance<ImageContent>().firstOrNull()
@@ -124,13 +152,8 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
         ImageAssert.assertImage(imageContent.data, resourceName)
     }
 
-    protected suspend fun runSnippet(code: String): String {
-        val response = server.client.callTool(
-            ToolNames.REPL, mapOf(
-                "command" to "run",
-                "code" to code
-            )
-        ) as CallToolResult
+    protected suspend fun runSnippet(code: String, sessionId: String = this.sessionId!!): String {
+        val response = callRun(code, sessionId)
         assert(!response.isError!!) { "Snippet failed: ${response.content.joinToString { if (it is TextContent) it.text!! else "Image(${it})" }}" }
 
         return response.content.joinToString("\n") {

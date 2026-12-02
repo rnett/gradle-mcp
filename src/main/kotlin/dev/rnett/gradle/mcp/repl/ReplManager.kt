@@ -36,6 +36,11 @@ sealed class ReplSession {
 
 interface ReplManager : AutoCloseable {
     suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String): Process
+
+    /**
+     * The session's state, or null if [sessionId] was never started or was terminated.
+     * A session whose worker exited stays known as [ReplSession.Terminated] until it is started again or terminated.
+     */
     fun getSession(sessionId: String): ReplSession?
     suspend fun terminateSession(sessionId: String)
     suspend fun closeAll()
@@ -107,11 +112,7 @@ class DefaultReplManager(
     override fun getSession(sessionId: String): ReplSession? {
         val session = sessions[sessionId] ?: return null
         if (!session.process.isAlive) {
-            sessions.remove(sessionId)
-            val exitCode = session.process.exitValue()
-            val output = session.outputBuffer.toList()
-            cleanupSession(session)
-            return ReplSession.Terminated(exitCode, output.joinToString("\n"))
+            return ReplSession.Terminated(session.process.exitValue(), session.outputBuffer.joinToString("\n"))
         }
         // Keep lastActivity update for potential future use, but manager no longer enforces timeouts
         session.lastActivity = Instant.fromEpochMilliseconds(System.currentTimeMillis())
@@ -140,16 +141,8 @@ class DefaultReplManager(
             scope.launch(Dispatchers.IO) {
                 process.onExit().asDeferred().await()
                 if (isActive && session.terminalError == null) {
-                    val exitCode = process.exitValue()
-                    val recentOutput = session.getRecentOutput()
-                    val message = buildString {
-                        append("The REPL worker process terminated unexpectedly with exit code $exitCode.")
-                        if (recentOutput.isNotEmpty()) {
-                            append("\n\nRecent output (last 10 lines):\n$recentOutput")
-                        }
-                    }
                     session.emitResponse(
-                        ReplResponse.Result.InternalError(message)
+                        ReplResponse.Result.InternalError(exitMessage(process.exitValue(), session.getRecentOutput()))
                     )
                 }
             }
@@ -262,6 +255,18 @@ class DefaultReplManager(
         }
     }
 
+    private fun exitMessage(exitCode: Int, recentOutput: String): String {
+        if (exitCode == ReplResponse.IDLE_EXIT_CODE) {
+            return "The REPL session ended after 15 idle minutes. Call `start` with its `sessionId` to bring it back with fresh state."
+        }
+        return buildString {
+            append("The REPL worker process terminated unexpectedly with exit code $exitCode.")
+            if (recentOutput.isNotEmpty()) {
+                append("\n\nRecent output (last 10 lines):\n$recentOutput")
+            }
+        }
+    }
+
     private fun logStdout(sessionId: String, line: String) {
         MDC.put("sessionId", sessionId)
         try {
@@ -280,15 +285,7 @@ class DefaultReplManager(
         }
 
         if (!session.process.isAlive) {
-            val exitCode = session.process.exitValue()
-            val recentOutput = session.getRecentOutput()
-            val message = buildString {
-                append("The REPL worker process terminated unexpectedly with exit code $exitCode.")
-                if (recentOutput.isNotEmpty()) {
-                    append("\n\nRecent output (last 10 lines):\n$recentOutput")
-                }
-            }
-            val error = ReplResponse.Result.InternalError(message)
+            val error = ReplResponse.Result.InternalError(exitMessage(session.process.exitValue(), session.getRecentOutput()))
             session.emitResponse(error)
             emit(error)
             return@flow
@@ -319,7 +316,9 @@ class DefaultReplManager(
             }
 
             val recentOutput = session.getRecentOutput()
-            val errorMessage = if (exitCode != null) {
+            val errorMessage = if (exitCode == ReplResponse.IDLE_EXIT_CODE) {
+                exitMessage(exitCode, recentOutput)
+            } else if (exitCode != null) {
                 buildString {
                     append("The REPL worker process terminated unexpectedly with exit code $exitCode. ")
                     append("This usually indicates a fatal error during initialization or code execution. ")

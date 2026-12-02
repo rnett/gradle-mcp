@@ -1,0 +1,194 @@
+package dev.rnett.gradle.mcp.tools
+
+import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
+import dev.rnett.gradle.mcp.gradle.BundledJarProvider
+import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
+import dev.rnett.gradle.mcp.repl.DefaultReplManager
+import dev.rnett.gradle.mcp.repl.ReplConfig
+import dev.rnett.gradle.mcp.repl.ReplConfigWithJava
+import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
+import dev.rnett.gradle.mcp.repl.ReplManager
+import dev.rnett.gradle.mcp.repl.ReplResponse
+import dev.rnett.gradle.mcp.repl.ReplSession
+import dev.rnett.gradle.mcp.repl.compileWorkerJar
+import io.mockk.every
+import io.mockk.mockk
+import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
+import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.koin.core.module.Module
+import org.koin.dsl.module
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * Sessions addressed by ID, against a stand-in worker that answers every snippet with `ok`, or exits as an idle worker would when started with [IDLE_ENV] set.
+ */
+class ReplSessionsToolTest : BaseMcpServerTest() {
+
+    private class FakeReplEnvironmentService : ReplEnvironmentService {
+        var resolveCount = 0
+        var failure: String? = null
+
+        context(progress: ProgressReporter)
+        override suspend fun resolveReplEnvironment(
+            projectRoot: GradleProjectRoot,
+            projectPath: String,
+            sourceSet: String,
+            additionalDependencies: List<String>
+        ): ReplConfigWithJava {
+            resolveCount++
+            failure?.let { throw RuntimeException(it) }
+            return ReplConfigWithJava(ReplConfig(), "java")
+        }
+    }
+
+    private val environmentService = FakeReplEnvironmentService()
+
+    private val replManager: ReplManager get() = server.koin.get()
+
+    override fun createTestModules(): List<Module> = super.createTestModules() + module {
+        single<ReplEnvironmentService> { environmentService }
+        single<ReplManager> {
+            val jar = tempDir.resolve("stand-in-worker.jar")
+            compileWorkerJar(
+                tempDir, jar, "StandInWorker", """
+                import java.util.Scanner;
+                public class StandInWorker {
+                    public static void main(String[] args) {
+                        Scanner scanner = new Scanner(System.in);
+                        if (scanner.hasNextLine()) scanner.nextLine(); // config
+                        if (System.getenv("$IDLE_ENV") != null) System.exit(${ReplResponse.IDLE_EXIT_CODE});
+                        while (scanner.hasNextLine()) {
+                            if (scanner.nextLine().startsWith("${ReplResponse.RPC_PREFIX}")) {
+                                System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.Success\",\"data\":{\"value\":\"ok\",\"mime\":\"text/plain\"}}");
+                                System.out.flush();
+                            }
+                        }
+                    }
+                }
+            """.trimIndent()
+            )
+            val provider = mockk<BundledJarProvider>()
+            every { provider.extractJar(any()) } returns jar
+            DefaultReplManager(provider)
+        }
+    }
+
+    private suspend fun call(vararg args: Pair<String, Any>): CallToolResult =
+        server.client.callTool(ToolNames.REPL, mapOf(*args)) as CallToolResult
+
+    private val CallToolResult.text get() = content.filterIsInstance<TextContent>().joinToString("\n") { it.text!! }
+
+    private suspend fun start(sessionId: String? = null, env: Map<String, String> = emptyMap()): CallToolResult = call(
+        *listOfNotNull(
+            "command" to "start",
+            sessionId?.let { "sessionId" to it },
+            "projectRoot" to tempDir.toString(),
+            "projectPath" to ":app",
+            "sourceSet" to "main",
+            "env" to env
+        ).toTypedArray()
+    )
+
+    private suspend fun startNew(env: Map<String, String> = emptyMap()): String {
+        val result = start(env = env)
+        assertTrue(result.text.startsWith("REPL session started with ID: "), "Expected a session to start, but got: ${result.text}")
+        return result.text.substringAfter("ID: ")
+    }
+
+    private fun process(sessionId: String) = (replManager.getSession(sessionId) as ReplSession.Running).process
+
+    private fun assertUnknownSession(result: CallToolResult, sessionId: String) {
+        assertTrue(result.isError == true, "Expected an error, but got: ${result.text}")
+        assertEquals("No REPL session has ID $sessionId. Call `start` without a `sessionId` to begin a new session.", result.text)
+    }
+
+    @Test
+    fun `run and stop without an ID say to pass the one start returned`() = runTest {
+        startNew()
+
+        val run = call("command" to "run", "code" to "1")
+        assertTrue(run.isError == true)
+        assertEquals("`sessionId` is required for 'run'. Pass the ID `start` returned.", run.text)
+
+        val stop = call("command" to "stop")
+        assertTrue(stop.isError == true)
+        assertEquals("`sessionId` is required for 'stop'. Pass the ID `start` returned.", stop.text)
+    }
+
+    @Test
+    fun `an ID the server never minted is unknown to every command and start creates no session`() = runTest {
+        val id = "made-up-id"
+
+        assertUnknownSession(call("command" to "run", "sessionId" to id, "code" to "1"), id)
+        assertUnknownSession(call("command" to "stop", "sessionId" to id), id)
+        assertUnknownSession(start(sessionId = id), id)
+
+        assertNull(replManager.getSession(id))
+        assertEquals(0, environmentService.resolveCount)
+    }
+
+    @Test
+    fun `a stopped session's ID is unknown to every command`() = runTest {
+        val id = startNew()
+        assertEquals("REPL session stopped.", call("command" to "stop", "sessionId" to id).text)
+
+        assertUnknownSession(call("command" to "run", "sessionId" to id, "code" to "1"), id)
+        assertUnknownSession(call("command" to "stop", "sessionId" to id), id)
+        assertUnknownSession(start(sessionId = id), id)
+        assertNull(replManager.getSession(id))
+    }
+
+    @Test
+    fun `start with one session's ID leaves another session running`() = runTest {
+        val first = startNew()
+        val second = startNew()
+        val secondProcess = process(second)
+        val firstProcess = process(first)
+
+        val restart = start(sessionId = first)
+        assertEquals("REPL session restarted with ID: $first", restart.text)
+
+        assertTrue(process(first) !== firstProcess, "The first session should have a new worker")
+        assertSame(secondProcess, process(second), "The second session's worker should be untouched")
+        assertEquals("ok", call("command" to "run", "sessionId" to second, "code" to "1").text)
+    }
+
+    @Test
+    fun `a failed resolve on restart leaves the session usable`() = runTest {
+        val id = startNew()
+        val worker = process(id)
+
+        environmentService.failure = "resolve failed"
+        val restart = start(sessionId = id)
+        assertTrue(restart.isError == true)
+        assertEquals("resolve failed", restart.text)
+
+        assertSame(worker, process(id))
+        assertEquals("ok", call("command" to "run", "sessionId" to id, "code" to "1").text)
+    }
+
+    @Test
+    fun `a session whose worker idled out says so and restarts under its ID`() = runTest {
+        val id = startNew(env = mapOf(IDLE_ENV to "1"))
+        val worker = (replManager.getSession(id) as? ReplSession.Running)?.process
+        worker?.waitFor(30, TimeUnit.SECONDS)
+
+        val run = call("command" to "run", "sessionId" to id, "code" to "1")
+        assertTrue(run.isError == true)
+        assertTrue(run.text.contains("The REPL session ended after 15 idle minutes."), "Expected the idle message, but got: ${run.text}")
+
+        assertEquals("REPL session restarted with ID: $id", start(sessionId = id).text)
+        assertEquals("ok", call("command" to "run", "sessionId" to id, "code" to "1").text)
+    }
+
+    companion object {
+        private const val IDLE_ENV = "STAND_IN_IDLE_EXIT"
+    }
+}

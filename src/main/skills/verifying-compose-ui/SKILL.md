@@ -4,7 +4,7 @@ description: Renders Compose UI from a project's JVM or desktop source sets to i
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Rendering Compose UI to images
@@ -24,9 +24,11 @@ Start on a JVM source set whose runtime classpath has the Compose UI-test librar
 }
 ```
 
+`start` returns the session's ID. Pass it as `sessionId` with every `run` below, and with `start` again after you change the UI code, which picks up the change and keeps the ID.
+
 ## Rendering
 
-This is the flow the server's own integration test runs:
+Send this with `run`; it's the flow the server's own integration test runs:
 
 ```kotlin
 import androidx.compose.ui.test.*

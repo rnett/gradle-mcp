@@ -6,18 +6,9 @@ Tools for interacting with a Kotlin REPL session.
 
 ## kotlin_repl
 
-Executes Kotlin code interactively within the project's full JVM classpath — use when you need to **run** code, not just read it.
-
-**Decision rule:**
-- Need to understand an API's shape, signature, or behavior? → read its source with `search_dependency_sources` / `read_dependency_sources`. Instant, complete, no JVM needed.
-- Need to actually execute code — verify runtime behavior, experiment with your own logic, render UI? → use this tool.
-
-After modifying project source code, `stop` then `start` to pick up classpath changes.
-
-### Commands
-- **`start`**: Initialize a session. Requires `projectPath` and `sourceSet`.
-- **`run`**: Execute a snippet. Session state (variables, imports) persists between calls.
-- **`stop`**: Terminate the session and release JVM resources.
+Runs Kotlin snippets against one source set's classes and dependencies in a separate JVM, to see what code actually does: call a function on real input, probe state, try an API or render Compose UI.
+To learn an API's shape or signature, read its source with `search_dependency_sources` or `read_dependency_sources` instead; that needs no JVM.
+Each session is known by the ID `start` returns, so agents sharing the server each keep their own; a session idle for 15 minutes ends, and `start` with its ID brings it back.
 
 <details>
 
@@ -33,7 +24,15 @@ After modifying project source code, `stop` then `start` to pick up classpath ch
         "stop",
         "run"
       ],
+      "description": "`start` begins a session on `projectPath` and `sourceSet` and returns its ID; given a `sessionId`, it replaces that session under the same ID, which picks up changed project sources. `run` executes `code` in the session, whose variables, functions and imports persist from runs that succeed. `stop` ends the session and frees its JVM.",
       "type": "string"
+    },
+    "sessionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The ID `start` returned. Required for `run` and `stop`; leave it out of `start` to begin a new session. Only IDs the server returned are accepted."
     },
     "projectRoot": {
       "type": "string",
@@ -44,28 +43,28 @@ After modifying project source code, `stop` then `start` to pick up classpath ch
         "string",
         "null"
       ],
-      "description": "Gradle project path (e.g., ':app'). Required for 'start'."
+      "description": "Gradle project path, such as `:app`. Required for `start`."
     },
     "sourceSet": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Source set (e.g., 'main', 'test'). Required for 'start'. Must be JVM-compatible."
+      "description": "A JVM source set, such as `main`, `test` or `jvmTest`. Required for `start`."
     },
     "additionalDependencies": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Additional classpath dependencies (e.g., 'group:artifact:version')."
+      "description": "Maven coordinates (`group:artifact:version`) added to the session's classpath."
     },
     "env": {
       "type": "object",
       "additionalProperties": {
         "type": "string"
       },
-      "description": "Environment variables for the REPL worker process."
+      "description": "Environment variables for the session's JVM, added to those from `envSource`."
     },
     "envSource": {
       "enum": [
@@ -73,7 +72,7 @@ After modifying project source code, `stop` then `start` to pick up classpath ch
         "INHERIT",
         "SHELL"
       ],
-      "description": "Where to get the base environment variables from. Defaults to INHERIT.",
+      "description": "Where the session's JVM gets its base environment variables. Defaults to `INHERIT`.",
       "type": "string"
     },
     "optIn": {
@@ -81,14 +80,14 @@ After modifying project source code, `stop` then `start` to pick up classpath ch
       "items": {
         "type": "string"
       },
-      "description": "List of annotations to opt-in to (e.g., 'kotlinx.coroutines.ExperimentalCoroutinesApi')."
+      "description": "Annotations to opt in to, such as `kotlinx.coroutines.ExperimentalCoroutinesApi`."
     },
     "code": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Kotlin snippet to execute. Required for 'run'."
+      "description": "The Kotlin snippet to execute. Required for `run`."
     }
   },
   "required": [

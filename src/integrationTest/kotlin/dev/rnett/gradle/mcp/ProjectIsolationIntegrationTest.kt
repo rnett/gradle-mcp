@@ -264,7 +264,12 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
         assertFalse(result.isError == true, "REPL start on ':' should not fail. Error: ${(result.content.firstOrNull() as? TextContent)?.text}")
         val text = (result.content.first() as TextContent).text!!
         assertTrue(text.contains("REPL session started"), "REPL should start")
+        stopRepl(text)
         assertIsolationWasActive()
+    }
+
+    private suspend fun stopRepl(startText: String) {
+        server.client.callTool(ToolNames.REPL, mapOf("command" to "stop", "sessionId" to startText.substringAfter("ID: ")))
     }
 
     @Test
@@ -289,6 +294,7 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
         )
         val text = (result.content.first() as TextContent).text!!
         assertTrue(text.contains("REPL session started"), "REPL should start")
+        stopRepl(text)
         assertIsolationWasActive()
     }
 

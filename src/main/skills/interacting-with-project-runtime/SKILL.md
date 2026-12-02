@@ -4,7 +4,7 @@ description: Runs Kotlin snippets against a project's own classes and dependenci
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.1.0"
+  version: "1.3.0"
 ---
 
 # Running code in the project's runtime
@@ -13,10 +13,10 @@ metadata:
 
 ## How a session behaves
 
-- There is one session at a time. `start` resolves the classpath through Gradle (which compiles the source set first), then replaces any running session, so state from the earlier session is gone.
-- After you change project source, call `start` again; the running worker keeps the classes it loaded.
-- Variables, functions, classes and imports persist between `run` calls within a session.
-- The worker exits after 15 minutes without a request. The next `run` then fails, and `start` begins a fresh session. `stop` ends it sooner and frees the JVM.
+- `start` without a `sessionId` resolves the classpath through Gradle (which compiles the source set first), starts a new session and returns its ID. Keep the ID and pass it as `sessionId` to every `run` and `stop`: other agents may share the server, each with sessions of their own, and only an ID `start` gave you names yours.
+- After you change project source, call `start` with your `sessionId`; the running worker keeps the classes it loaded until then. It replaces your session under the same ID, so its state is gone, and leaves every other session alone.
+- Variables, functions, classes and imports persist between `run` calls within a session. A run that fails, to compile or with an uncaught exception, keeps none of its declarations or imports, so rerun the fixed snippet whole; what it did before it threw, such as output or changes to earlier values, stays done.
+- The worker exits after 15 minutes without a request. The next `run` then says the session ended after 15 idle minutes, and `start` with the same `sessionId` brings it back with fresh state. `stop` ends it sooner and frees the JVM; stop each session you started once you're done with it.
 - The worker runs on the project's JVM toolchain, or on the JVM running Gradle when the project sets none, with the default heap; nothing caps it below that.
 - Only the injected `responder` is imported for you. Import project and library classes explicitly; wildcard imports work.
 - Snippets are compiled with the source set's Kotlin compiler arguments and plugins, so compiler-plugin code (serialization, Compose) behaves as it does in the build. Pass `optIn` for experimental APIs the source set doesn't already opt into.

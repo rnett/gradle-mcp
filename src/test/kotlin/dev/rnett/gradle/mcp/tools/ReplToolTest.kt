@@ -111,21 +111,22 @@ class ReplToolTest : BaseMcpServerTest() {
 
         every { provider.runBuild(any(), any(), any(), any(), any(), any()) } returns runningBuild
 
-        server.client.callTool(
+        val start = server.client.callTool(
             ToolNames.REPL, mapOf(
                 "command" to "start",
                 "projectRoot" to tempDir.toString(),
                 "projectPath" to ":app",
                 "sourceSet" to "main"
             )
-        )
+        ) as CallToolResult
+        val sessionId = (start.content.first() as TextContent).text!!.substringAfter("ID: ")
 
-        val response = server.client.callTool(ToolNames.REPL, mapOf("command" to "stop")) as CallToolResult
+        val response = server.client.callTool(ToolNames.REPL, mapOf("command" to "stop", "sessionId" to sessionId)) as CallToolResult
         assert((response.content.first() as TextContent).text == "REPL session stopped.")
     }
 
     @Test
-    fun `snippet without session returns error`() = runTest {
+    fun `snippet without session ID returns error`() = runTest {
         val response = server.client.callTool(
             ToolNames.REPL, mapOf(
                 "command" to "run",
@@ -134,7 +135,7 @@ class ReplToolTest : BaseMcpServerTest() {
         ) as CallToolResult
         assert(response.isError == true)
         val text = (response.content.first() as TextContent).text
-        assert(text == "No active REPL session. Start one with command 'start'.")
+        assert(text == "`sessionId` is required for 'run'. Pass the ID `start` returned.")
     }
 
     @Test

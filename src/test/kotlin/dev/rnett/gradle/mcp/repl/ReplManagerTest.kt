@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -46,29 +45,8 @@ class ReplManagerTest {
         compileAndJar(path, "ExitDummyMain", javaCode)
     }
 
-    private fun compileAndJar(path: Path, className: String, javaCode: String) {
-        val sourceFile = tempDir.resolve("$className.java")
-        sourceFile.toFile().writeText(javaCode)
-
-        val compiler = javax.tools.ToolProvider.getSystemJavaCompiler()
-        compiler.run(null, null, null, sourceFile.toString())
-
-        val classFile = tempDir.resolve("$className.class")
-
-        ZipOutputStream(path.toFile().outputStream()).use {
-            val manifest = java.util.jar.Manifest()
-            manifest.mainAttributes[java.util.jar.Attributes.Name.MANIFEST_VERSION] = "1.0"
-            manifest.mainAttributes[java.util.jar.Attributes.Name.MAIN_CLASS] = className
-
-            it.putNextEntry(java.util.zip.ZipEntry("META-INF/MANIFEST.MF"))
-            manifest.write(it)
-            it.closeEntry()
-
-            it.putNextEntry(java.util.zip.ZipEntry("$className.class"))
-            it.write(classFile.toFile().readBytes())
-            it.closeEntry()
-        }
-    }
+    private fun compileAndJar(path: Path, className: String, javaCode: String) =
+        compileWorkerJar(tempDir, path, className, javaCode)
 
     private fun createManager(
         timeout: kotlin.time.Duration = 15.minutes,
@@ -195,10 +173,46 @@ class ReplManagerTest {
         assert(status is ReplSession.Terminated)
         assert((status as ReplSession.Terminated).exitCode == 0)
 
-        // Second call should return null as it should be removed from map
+        // An exited session stays known, so it can be restarted under its ID
+        assert(exitManager.getSession("session1") is ReplSession.Terminated)
+
+        exitManager.terminateSession("session1")
         assert(exitManager.getSession("session1") == null)
 
         exitManager.closeAll()
+    }
+
+    @Test
+    fun `sendRequest on a worker that idled out says it ended after 15 idle minutes`() = runTest {
+        val jarPath = tempDir.resolve("repl-worker-idle.jar")
+        compileAndJar(
+            jarPath, "ReplWorkerIdle", """
+            public class ReplWorkerIdle {
+                public static void main(String[] args) {
+                    System.exit(${ReplResponse.IDLE_EXIT_CODE});
+                }
+            }
+        """.trimIndent()
+        )
+
+        val provider = mockk<BundledJarProvider>()
+        every { provider.extractJar(any()) } returns jarPath
+
+        val manager = DefaultReplManager(provider)
+        try {
+            val process = manager.startSession("session1", config1, "java")
+            process.waitFor()
+
+            val responses = manager.sendRequest("session1", ReplRequest("1 + 1")).toList()
+
+            val error = responses.single() as ReplResponse.Result.InternalError
+            kotlin.test.assertEquals(
+                "The REPL session ended after 15 idle minutes. Call `start` with its `sessionId` to bring it back with fresh state.",
+                error.message
+            )
+        } finally {
+            manager.closeAll()
+        }
     }
 
     @Test

@@ -37,7 +37,7 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
                 delay(1.minutes)
                 if (System.currentTimeMillis() - lastActivity > 15.minutes.inWholeMilliseconds) {
                     System.err.println("REPL worker timed out after 15 minutes of inactivity")
-                    System.exit(0)
+                    System.exit(ReplResponse.IDLE_EXIT_CODE)
                 }
             }
         }

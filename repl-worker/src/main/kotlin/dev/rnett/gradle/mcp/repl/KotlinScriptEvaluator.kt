@@ -3,9 +3,13 @@ package dev.rnett.gradle.mcp.repl
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
+import org.jetbrains.kotlin.fir.extensions.FirReplHistoryProvider
+import org.jetbrains.kotlin.fir.symbols.impl.FirReplSnippetSymbol
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplCompiler
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplEvaluator
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.ScriptDiagnosticsMessageCollector
+import org.jetbrains.kotlin.scripting.compiler.plugin.services.firReplHistoryProvider
+import org.jetbrains.kotlin.scripting.compiler.plugin.services.isReplSnippetSource
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
@@ -23,7 +27,10 @@ import kotlin.script.experimental.api.SourceCode
 import kotlin.script.experimental.api.compilerOptions
 import kotlin.script.experimental.api.defaultImports
 import kotlin.script.experimental.api.implicitReceivers
+import kotlin.script.experimental.api.repl
+import kotlin.script.experimental.host.ScriptingHostConfiguration
 import kotlin.script.experimental.jvm.baseClassLoader
+import kotlin.script.experimental.jvm.defaultJvmScriptingHostConfiguration
 import kotlin.script.experimental.jvm.jvm
 import kotlin.script.experimental.jvm.loadDependencies
 import kotlin.script.experimental.jvm.updateClasspath
@@ -84,11 +91,22 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
 
     private val rootDisposable = Disposer.newDisposable("KotlinScriptEvaluator")
     private val messageCollector = ScriptDiagnosticsMessageCollector(MessageCollector.NONE)
+    private val snippetHistory = ReplSnippetHistory()
+
+    // The same as K2ReplCompiler's default host configuration, but with a history the evaluator can roll back.
+    private val hostConfiguration = ScriptingHostConfiguration(defaultJvmScriptingHostConfiguration) {
+        repl {
+            firReplHistoryProvider(snippetHistory)
+            isReplSnippetSource { _, _ -> true }
+        }
+    }
+
     private val compiler: ReplCompiler<CompiledSnippet> = K2ReplCompiler(
         K2ReplCompiler.createCompilationState(
             messageCollector,
             rootDisposable,
-            compilationConfiguration
+            compilationConfiguration,
+            hostConfiguration
         )
     )
     private val evaluator: ReplEvaluator<CompiledSnippet, *> = K2ReplEvaluator()
@@ -106,54 +124,62 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
             override val locationId: String? = null
         }
 
-        val compileResult = compiler.compile(snippet, compilationConfiguration)
+        // Kotlin's REPL adds a snippet to its history while resolving it and never removes it, so a snippet that
+        // doesn't run to the end is taken back out here; otherwise its declarations stay visible, unset fields and all.
+        val historySize = snippetHistory.getSnippetCount()
+        var ranToEnd = false
+        try {
+            return when (val compileResult = compiler.compile(snippet, compilationConfiguration)) {
+                is ResultWithDiagnostics.Success -> {
+                    val compiledSnippet = compileResult.value
+                    when (val evalResult = evaluator.eval(compiledSnippet, evaluationConfiguration)) {
+                        is ResultWithDiagnostics.Success -> {
+                            val evaluatedSnippet = evalResult.value.get()
+                            when (val resultValue = evaluatedSnippet.result) {
+                                is ResultValue.Value -> {
+                                    ranToEnd = true
+                                    EvalResult.Success(resultRenderer.renderResult(resultValue.value))
+                                }
 
-        return when (compileResult) {
-            is ResultWithDiagnostics.Success -> {
-                val compiledSnippet = compileResult.value
-                when (val evalResult = evaluator.eval(compiledSnippet, evaluationConfiguration)) {
-                    is ResultWithDiagnostics.Success -> {
-                        val evaluatedSnippet = evalResult.value.get()
-                        when (val resultValue = evaluatedSnippet.result) {
-                            is ResultValue.Value -> {
-                                EvalResult.Success(resultRenderer.renderResult(resultValue.value))
-                            }
+                                is ResultValue.Unit -> {
+                                    ranToEnd = true
+                                    EvalResult.Success(resultRenderer.renderResult(Unit))
+                                }
 
-                            is ResultValue.Unit -> {
-                                EvalResult.Success(resultRenderer.renderResult(Unit))
-                            }
+                                is ResultValue.Error -> {
+                                    val originalCause = resultValue.error
+                                    val cleanedStackTrace = cleanStackTrace(originalCause)
+                                    EvalResult.RuntimeError(originalCause.message ?: originalCause.toString(), cleanedStackTrace)
+                                }
 
-                            is ResultValue.Error -> {
-                                val originalCause = resultValue.error
-                                val cleanedStackTrace = cleanStackTrace(originalCause)
-                                EvalResult.RuntimeError(originalCause.message ?: originalCause.toString(), cleanedStackTrace)
+                                is ResultValue.NotEvaluated -> {
+                                    EvalResult.InternalError("Not evaluated", null)
+                                }
                             }
+                        }
 
-                            is ResultValue.NotEvaluated -> {
-                                EvalResult.InternalError("Not evaluated", null)
+                        is ResultWithDiagnostics.Failure -> {
+                            val message = evalResult.reports.joinToString("\n") {
+                                it.message + (it.exception?.let { "\nCaused by: $it" } ?: "")
                             }
+                            val location = evalResult.reports.firstOrNull { it.location != null }?.location?.let {
+                                CompilerMessageLocation.create(snippet.name, it.start.line, it.start.col, null)
+                            }
+                            EvalResult.CompilationError("Eval error: $message", location)
                         }
                     }
+                }
 
-                    is ResultWithDiagnostics.Failure -> {
-                        val message = evalResult.reports.joinToString("\n") {
-                            it.message + (it.exception?.let { "\nCaused by: $it" } ?: "")
-                        }
-                        val location = evalResult.reports.firstOrNull { it.location != null }?.location?.let {
-                            CompilerMessageLocation.create(snippet.name, it.start.line, it.start.col, null)
-                        }
-                        EvalResult.CompilationError("Eval error: $message", location)
+                is ResultWithDiagnostics.Failure -> {
+                    val message = compileResult.reports.joinToString("\n") { it.message }
+                    val location = compileResult.reports.firstOrNull { it.location != null }?.location?.let {
+                        CompilerMessageLocation.create(snippet.name, it.start.line, it.start.col, null)
                     }
+                    EvalResult.CompilationError(message, location)
                 }
             }
-
-            is ResultWithDiagnostics.Failure -> {
-                val message = compileResult.reports.joinToString("\n") { it.message }
-                val location = compileResult.reports.firstOrNull { it.location != null }?.location?.let {
-                    CompilerMessageLocation.create(snippet.name, it.start.line, it.start.col, null)
-                }
-                EvalResult.CompilationError(message, location)
-            }
+        } finally {
+            if (!ranToEnd) snippetHistory.truncateTo(historySize)
         }
     }
 
@@ -191,6 +217,30 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         data class CompilationError(val message: String, val location: CompilerMessageLocation?) : EvalResult()
         data class RuntimeError(val message: String, val stackTrace: String?) : EvalResult()
         data class InternalError(val message: String, val stackTrace: String?) : EvalResult()
+    }
+}
+
+/**
+ * The snippets later snippets resolve against, in compile order. A snippet in it that didn't run to the end breaks the
+ * session: its declarations stay visible with unset state behind them, and the first snippet is the one that generates the
+ * `ReplState` object every snippet keeps its state in.
+ */
+private class ReplSnippetHistory : FirReplHistoryProvider() {
+    private val snippets = LinkedHashSet<FirReplSnippetSymbol>()
+
+    override fun getSnippets(): Iterable<FirReplSnippetSymbol> = snippets
+
+    override fun putSnippet(symbol: FirReplSnippetSymbol) {
+        snippets.add(symbol)
+    }
+
+    override fun isFirstSnippet(symbol: FirReplSnippetSymbol): Boolean = snippets.firstOrNull() == symbol
+
+    override fun getSnippetCount(): Int = snippets.size
+
+    /** Removes every snippet added after the history held [count]. */
+    fun truncateTo(count: Int) {
+        snippets.removeAll(snippets.drop(count))
     }
 }
 
