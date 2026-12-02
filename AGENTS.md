@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-11-29` — `./gradlew check verifySkillsList` — BUILD SUCCESSFUL (688 tests: 686 passed, 2 skipped, 0 failed; 31 actionable tasks: 4 executed, 27 up-to-date)
-- **Context**: invalid explicit `javaHome` is rejected before a build is registered; using-gradle (1.5.0) ranks the daemon JVM sources Gradle applies
+- **Last verified**: `2026-12-01` — `./gradlew check` — BUILD SUCCESSFUL (721 tests: 719 passed, 2 skipped, 0 failed; 30 actionable tasks: 9 executed, 21 up-to-date)
+- **Context**: tool descriptions rewritten to "Tool descriptions steer, briefly"; six tools marked `readOnlyHint`

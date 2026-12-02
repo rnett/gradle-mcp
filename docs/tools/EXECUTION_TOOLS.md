@@ -6,18 +6,11 @@ Tools for executing Gradle tasks and running tests.
 
 ## gradle
 
-`./gradlew` replacement for Gradle task execution. Executes Gradle builds and tasks with background orchestration, task output capturing, and progressive feedback.
-
-### Task Execution
-- **Foreground** (default): STRONGLY PREFERRED; provides progressive output.
-- **Background** (`background=true`): Use only for persistent tasks (servers) or parallel work.
-- **Task Output Capturing** (`captureTaskOutput=\":path:to:task\"`): Returns clean task-specific output.
-   - **DO NOT use Task Output Capturing for tests**: Use `query_build` with `kind=\"TESTS\"` and `query=\"FullTestName\".
-
-After starting a build, use `query_build` or `wait_build` with the returned `BuildId` for progress, failures, test results, and task output.
-
-Not for reading Gradle source code; use `gradleOwnSource`-based source tools instead.
-Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even included builds). Use `invocationArguments: { envSource: \"SHELL\" }` if env vars (e.g., JDKs) aren't found.
+Runs a Gradle command line in the project, in place of `./gradlew`.
+A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers and parallel work.
+With the Build ID, `query_build` reads the build's tasks, tests, failures, problems and console, and `wait_build` waits on a background build.
+Prefer `--rerun`, which reruns the task it follows, to `--rerun-tasks`, which reruns every task, included builds too.
+To read Gradle's own source, use `read_dependency_sources` or `search_dependency_sources` with `gradleOwnSource`.
 
 <details>
 
@@ -29,7 +22,7 @@ Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even inclu
   "properties": {
     "projectRoot": {
       "type": "string",
-      "description": "Absolute path to Gradle project root (parent of gradlew and settings.gradle). Defaults to GRADLE_MCP_PROJECT_ROOT when omitted."
+      "description": "Absolute path to the Gradle project root, the directory holding settings.gradle(.kts) and gradlew. Left out, `GRADLE_MCP_PROJECT_ROOT` is used; a value given here wins over it."
     },
     "commandLine": {
       "type": [
@@ -39,25 +32,25 @@ Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even inclu
       "items": {
         "type": "string"
       },
-      "description": "Gradle CLI args. ':task' (root), 'task' (all projects), ':app:task'. Required if not stopping."
+      "description": "The Gradle command line, as arguments: `:task` runs it in the root project, `task` in every project, `:app:task` in `:app`. Required unless stopping a build."
     },
     "background": {
       "type": "boolean",
-      "description": "Start build in background; returns BuildId. Use only for servers or parallel work."
+      "description": "Returns the Build ID at once and runs the build in the background, for servers and parallel work."
     },
     "stopBuildId": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Stop an active background build by BuildId; all other args are ignored."
+      "description": "Stops the running background build with this Build ID; every other argument is ignored."
     },
     "captureTaskOutput": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Isolated output for a specific task path. DO NOT use for tests; use query_build with kind=\"TESTS\" and query=\"FullTestName\"."
+      "description": "Returns one task's own output, by task path, instead of the build summary. Test results come from `query_build` with kind `TESTS`."
     },
     "invocationArguments": {
       "type": "object",
@@ -68,32 +61,32 @@ Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even inclu
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Additional environment variables to set for the Gradle process. Optional."
+          "description": "Environment variables to add to the Gradle process's environment."
         },
         "additionalSystemProps": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Additional system properties to set for the Gradle process. Optional. No system properties are inherited from the MCP server."
+          "description": "System properties to set for the Gradle process. None are inherited from the server."
         },
         "additionalJvmArgs": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Additional JVM arguments to set for the Gradle process. Optional."
+          "description": "JVM arguments for the Gradle process."
         },
         "additionalArguments": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Additional arguments for the Gradle process. Optional."
+          "description": "Arguments added to the Gradle command line."
         },
         "publishScan": {
           "type": "boolean",
-          "description": "Whether to attempt to publish a Develocity Build Scan by using the '--scan' argument. Optional, defaults to false. Using Build Scans is the best way to investigate failures, especially if you have access to the Develocity MCP server. Publishing build scans to scans.gradle.com requires the MCP client to support elicitation."
+          "description": "Publishes a build scan (`--scan`) and returns its URL. Use only with the developer's agreement: the server accepts Gradle's terms of service for them, and the build's data leaves the machine, to scans.gradle.com or to the company's own Develocity server when the build configures one."
         },
         "envSource": {
           "enum": [
@@ -101,7 +94,7 @@ Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even inclu
             "INHERIT",
             "SHELL"
           ],
-          "description": "Where to get the environment variables from to pass to Gradle. Defaults to INHERIT. SHELL starts a new shell process and queries its env vars. Recommended if Gradle isn't finding environment variables (e.g. for JDKs) that should be present, which can happen if the host process starts before the shell environment is fully loaded.",
+          "description": "Where the build's environment variables come from: INHERIT (default) takes the server's, SHELL starts a shell and reads its variables, and NONE starts empty. Use SHELL when variables such as JDK paths are missing, which happens when the server started before the shell's environment was loaded.",
           "type": "string"
         },
         "javaHome": {

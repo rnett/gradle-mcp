@@ -25,6 +25,7 @@ import dev.rnett.gradle.mcp.tools.paginate
 import dev.rnett.gradle.mcp.tools.paginateText
 import dev.rnett.gradle.mcp.tools.resolve
 import io.github.smiley4.schemakenerator.core.annotations.Description
+import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -45,35 +46,31 @@ class DependencySourceTools(
 ) : McpServerComponent("Project Dependency Source Tools", "Tools for searching and inspecting source code of Gradle dependencies.") {
     @Serializable
     enum class SearchType(val providerClass: KClass<out SearchProvider>) {
-        @Description("Finds class, method, or interface declarations. Case-sensitive. Supports 'name:' and 'fqn:' fields (see tool description).")
         DECLARATION(DeclarationSearch::class),
-
-        @Description("Exhaustive full-text search. Case-insensitive Lucene query. Escape special chars like ':' or '='.")
         FULL_TEXT(FullTextSearch::class),
-
-        @Description("Locates files by name/extension (e.g., '**/AndroidManifest.xml'). Case-insensitive Java glob syntax.")
         GLOB(GlobSearch::class)
     }
 
     @Serializable
     data class ReadDependencySourcesArgs(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("Targeting a specific project path (e.g., ':app').")
+        @Description("Scopes the call to a Gradle project's dependencies, such as `:app`.")
         val projectPath: String? = null,
-        @Description("Authoritatively targeting a configuration (e.g., ':app:debugCompileClasspath'). Higher precedence.")
+        @Description("Scopes the call to one configuration's dependencies, such as `:app:debugCompileClasspath`.")
         val configurationPath: String? = null,
-        @Description("Authoritatively targeting a source set (e.g., ':app:main'). Highest project precedence.")
+        @Description("Scopes the call to one source set's dependencies, such as `:app:main`. A project's plugins are under its `:buildscript` source set, such as `:buildscript` or `:app:buildscript`.")
         val sourceSetPath: String? = null,
-        @Description("Full-string regex over group:name:version[:variant], or `jdk`; blank ignored.")
+        @Description("Narrows the scope to dependencies whose whole `group:name:version[:variant]` matches this regex (`group:name` for unresolved ones). `jdk` selects only the JDK's sources. Blank is ignored.")
         val dependency: String? = null,
-        @Description("Restricts the tool to Gradle Build Tool source code only; HIGHEST overall precedence.")
+        @Description("Scopes the call to Gradle's own source instead of the project's dependencies.")
         val gradleOwnSource: Boolean = false,
-        @Description("File, dir, or package path. Strongly recommended to use the `{group}/{artifact}/...` prefix (e.g. 'org.jetbrains.kotlin/kotlin-stdlib/kotlin/collections/List.kt').")
+        @Description("What to read: a file or directory as `group/artifact/...` with no version, such as `org.jetbrains.kotlin/kotlin-stdlib/kotlin/collections/List.kt`, with the JDK's files under `jdk/sources/`; or a dotted package name, such as `kotlin.collections`, to list its sub-packages and symbols. Left out, lists the top of the sources root.")
         val path: String? = null,
-        @Description("Force re-download and re-indexing. EXPENSIVE — only use when sources are corrupt or missing, not for version changes.")
+        @Description("Downloads and indexes the scope's sources again. Only for corrupt or missing files; after a dependency change, use `fresh`.")
         val forceDownload: Boolean = false,
-        @Description("Retrieve a fresh dependency list from Gradle. Use this (not forceDownload) when dependencies change.")
+        @Description("Asks Gradle for the scope's dependencies again instead of using the last answer. Use after the project's dependencies change.")
         val fresh: Boolean = false,
+        @Description("Which lines to show: `offset` is the zero-based first line and `limit` the number of lines, and a range needs both, since `offset` alone gives 20 lines. Left out, a file is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a directory or package listing shows 100 lines.")
         val pagination: PaginationInput? = null
     )
 
@@ -81,25 +78,12 @@ class DependencySourceTools(
         tool<ReadDependencySourcesArgs, String>(
         ToolNames.READ_DEPENDENCY_SOURCES,
         """
-            |Reads dependency, plugin, Gradle, or JDK source trees; use instead of shell tools, which cannot locate remote dependency sources.
-            |JDK sources appear under `jdk/sources/...` for JVM scopes when local `src.zip` exists; use `dependency: "jdk"` for JDK-only reads.
-            |Buildscript (plugin) dependencies are excluded by default to reduce noise. To search plugins, use `sourceSetPath: ":buildscript"` (root project) or `sourceSetPath: ":app:buildscript"` (subproject).
-            |Supports dot-separated package paths via the symbol index. Use `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` to find paths first.
-            |Strongly recommended: Use the `{group}/{artifact}/...` syntax for `path`. The `dependency` parameter narrows the source view with a full-string Kotlin regex over `group:name:version[:variant]`; unresolved deps use `group:name`, and blank strings are ignored.
-            |Sources are CAS-cached (immutable). Filtered calls use distinct session-view cache entries, but the dependency regex never changes CAS identity. Use `fresh=true` for dependency changes; `forceDownload=true` only to recover corrupt/missing files.
-            |ALWAYS scope with a project, configuration, or source set (or use `gradleOwnSource: true`) — unscoped access is no longer supported.
-            |Returns the absolute path of the sources root. 
-            |**NOTE:** Dependency directories are junctions (Windows) or symlinks; standard CLI tools like `rg` or `fd` will NOT follow them by default. ALWAYS pass `--follow` or equivalent (e.g., `rg --follow <pattern> <path>`).
-            |
-            |### Examples
-            |- Browse project deps: `{ projectPath: ":" }`
-            |- Browse single dep: `{ projectPath: ":", dependency: "^org\\.jetbrains\\.kotlinx:kotlinx-coroutines-core(:.*)?${'$'}" }`
-            |- Read file: `{ projectPath: ":", path: "org.jetbrains.kotlin/kotlin-stdlib/kotlin/collections/List.kt" }`
-            |- Read JDK source from a JVM source set: `{ sourceSetPath: ":app:main", dependency: "jdk", path: "jdk/sources/java.base/java/lang/String.java" }`
-            |- Read package: `{ projectPath: ":", path: "org.jetbrains.kotlin/kotlin-stdlib/kotlin.collections" }`
-            |- Plugins: `{ sourceSetPath: ":buildscript" }`
-            |- Gradle Build Tool source: `{ gradleOwnSource: true }`
-        """.trimMargin()
+            |Reads the source of the project's dependencies and plugins, the JDK and Gradle itself, which the shell can't reach.
+            |Every call needs one scope: `projectPath`, `configurationPath`, `sourceSetPath` or `gradleOwnSource`; given several, the last in that list is used.
+            |Plugins appear only under a `:buildscript` source set, and the JDK's sources under `jdk/sources/`.
+            |The output starts with the absolute path of the sources root. Use `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` to find what to read.
+        """.trimMargin(),
+        toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, progressReporter ->
         val root = args.projectRoot.resolve()
         val dependencyFilter = normalizeDependencyFilter(args.dependency)
@@ -171,23 +155,31 @@ class DependencySourceTools(
     @Serializable
     data class SearchDependencySourcesArgs(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("Targeting a specific project path (e.g., ':app').")
+        @Description("Scopes the call to a Gradle project's dependencies, such as `:app`.")
         val projectPath: String? = null,
-        @Description("Authoritatively targeting a configuration (e.g., ':app:debugCompileClasspath'). Higher precedence.")
+        @Description("Scopes the call to one configuration's dependencies, such as `:app:debugCompileClasspath`.")
         val configurationPath: String? = null,
-        @Description("Authoritatively targeting a source set (e.g., ':app:main'). Highest project precedence.")
+        @Description("Scopes the call to one source set's dependencies, such as `:app:main`. A project's plugins are under its `:buildscript` source set, such as `:buildscript` or `:app:buildscript`.")
         val sourceSetPath: String? = null,
-        @Description("Full-string regex over group:name:version[:variant], or `jdk`; blank ignored.")
+        @Description("Narrows the scope to dependencies whose whole `group:name:version[:variant]` matches this regex (`group:name` for unresolved ones). `jdk` selects only the JDK's sources. Blank is ignored.")
         val dependency: String? = null,
-        @Description("Restricts the search to Gradle Build Tool source code only; HIGHEST overall precedence.")
+        @Description("Scopes the call to Gradle's own source instead of the project's dependencies.")
         val gradleOwnSource: Boolean = false,
-        @Description("Search query: name/FQN/glob/regex (DECLARATION), Lucene query (FULL_TEXT), or glob (GLOB, e.g., '**/Job.kt').")
+        @Description(
+            "What to search for, in the syntax of `searchType`. " +
+                    "FULL_TEXT: a Lucene query, case-insensitive; escape Lucene's special characters, such as `:`, `=` and `+`, with `\\`. " +
+                    "DECLARATION: case-sensitive. A bare name matches simple and fully qualified names; `name:Foo` matches simple names only; " +
+                    "`fqn:com.example.Foo` matches fully qualified names literally, dots and case included. Both fields take `*` and `?` wildcards, " +
+                    "as in `fqn:*.Foo` or `fqn:com.example.*`, and `/regex/` matches fully qualified names by regex. " +
+                    "GLOB: a glob over file paths, such as `**/AndroidManifest.xml`, which ignores case only on Windows; " +
+                    "a query with none of `*?[]{}\\` is a case-insensitive substring of the path."
+        )
         val query: String,
-        @Description("Search mode: FULL_TEXT (default), DECLARATION (symbol names), or GLOB (file paths).")
+        @Description("FULL_TEXT (default) searches file contents, DECLARATION searches the names of classes, functions and other declarations, and GLOB searches file paths. Each mode's syntax is under `query`.")
         val searchType: SearchType = SearchType.FULL_TEXT,
-        @Description("Force re-download and re-indexing. EXPENSIVE — only use when sources are corrupt or missing, not for version changes.")
+        @Description("Downloads and indexes the scope's sources again. Only for corrupt or missing files; after a dependency change, use `fresh`.")
         val forceDownload: Boolean = false,
-        @Description("Retrieve a fresh dependency list from Gradle. Use this (not forceDownload) when dependencies change.")
+        @Description("Asks Gradle for the scope's dependencies again instead of using the last answer. Use after the project's dependencies change.")
         val fresh: Boolean = false,
         val pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS
     )
@@ -196,39 +188,14 @@ class DependencySourceTools(
         tool<SearchDependencySourcesArgs, String>(
         ToolNames.SEARCH_DEPENDENCY_SOURCES,
         """
-            |Searches symbols or text across dependency, plugin, Gradle, or JDK source trees; use instead of shell grep, which cannot locate remote dependency sources.
-            |JDK sources appear under `jdk/sources/...` for JVM scopes when local `src.zip` exists; use `dependency: "jdk"` for JDK-only searches.
-            |Buildscript (plugin) dependencies are excluded by default to reduce noise. To search plugins, use `sourceSetPath: ":buildscript"` (root project) or `sourceSetPath: ":app:buildscript"` (subproject).
-            |Sources are CAS-cached (immutable). Filtered calls use distinct session-view cache entries, but the dependency regex never changes CAS identity. Use `fresh=true` for dependency changes; `forceDownload=true` only to recover corrupt/missing files.
-            |ALWAYS scope with a project, configuration, or source set (or use `gradleOwnSource: true`) — unscoped search is no longer supported.
-            |The `dependency` parameter narrows the searched view with a full-string Kotlin regex over `group:name:version[:variant]`; unresolved deps use `group:name`, and blank strings are ignored.
-            |Returns the absolute path of the sources root. 
-            |**NOTE:** Dependency directories are junctions (Windows) or symlinks; standard CLI tools like `rg` or `fd` will NOT follow them by default. ALWAYS pass `--follow` or equivalent (e.g., `rg --follow <pattern> <path>`).
-            |
-            |### Search Modes
-            |- `DECLARATION`: Finds class, method, or interface definitions. All symbol searches are **case-sensitive**.
-            |  - **Fields**: Matches against `name` (simple name, e.g., `MyClass`) and `fqn` (fully qualified name, e.g., `com.example.MyClass`).
-            |  - **Unqualified Queries**: A query without a field prefix (e.g., `query: "MyClass"`) searches BOTH `name` and `fqn` fields.
-            |  - **Prefix Syntax**: Use `name:X` for simple names or `fqn:x.y.Z` for precision. Supports Lucene wildcards (`*`, `?`).
-            |  - **FQN Matching**: `fqn` is **literal** (uses `KeywordAnalyzer`). It preserves dots and case. Use `fqn:*.MyClass` for partial matches or `fqn:com.example.*` for package-level matches.
-            |  - **Regex**: Wrap query in `/` for a full regular expression on the `fqn` field (e.g., `query: "/.*\.internal\..*/"`).
-            |- `FULL_TEXT` (default): Exhaustive text search using a Lucene query. **Case-insensitive**. Escape special characters like `:`, `=`, `+`.
-            |- `GLOB`: Locates files by name or extension using Java glob syntax. **Case-insensitive** (e.g., `query: "**/AndroidManifest.xml"`).
-            |
-            |### Examples
-            |- All deps: `{ projectPath: ":", query: "CoroutineScope", searchType: "DECLARATION" }`
-            |- Full-text: `{ projectPath: ":", query: "TIMEOUT_MS" }`
-            |- Single dep: `{ projectPath: ":", dependency: "^org\\.jetbrains\\.kotlinx:kotlinx-coroutines-core(:.*)?${'$'}", query: "launch", searchType: "DECLARATION" }`
-            |- JDK sources: `{ sourceSetPath: ":app:main", dependency: "jdk", query: "String", searchType: "DECLARATION" }`
-            |- Gradle Build Tool source: `{ gradleOwnSource: true, query: "DefaultProject", searchType: "DECLARATION" }`
-            |- Plugins: `{ sourceSetPath: ":buildscript", query: "MyPlugin", searchType: "DECLARATION" }`
-            |- Files: `{ projectPath: ":", query: "**/plugin.properties", searchType: "GLOB" }`
-            |
-            |### Result Grouping
-            |Results are grouped by proximity: matches within the snippet context range ($DEFAULT_SNIPPET_RANGE) are combined into a single result with a multi-line snippet showing context. Matches that are far apart in a file produce separate results.
-            |
-            |Once found, read content with `${ToolNames.READ_DEPENDENCY_SOURCES}`.
-        """.trimMargin()
+            |Searches the source of the project's dependencies and plugins, the JDK and Gradle itself, which the shell can't reach.
+            |Every call needs one scope: `projectPath`, `configurationPath`, `sourceSetPath` or `gradleOwnSource`; given several, the last in that list is used.
+            |Plugins appear only under a `:buildscript` source set, and the JDK's sources under `jdk/sources/`.
+            |There are three modes: full-text search of file contents (the default), declaration search by name, and glob search of file paths.
+            |Matches within $DEFAULT_SNIPPET_RANGE lines of each other in a file come back as one result.
+            |Read what it finds with `${ToolNames.READ_DEPENDENCY_SOURCES}`.
+        """.trimMargin(),
+        toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, progressReporter ->
         val providerClass = args.searchType.providerClass
         val provider = searchProviders.find { providerClass.isInstance(it) }

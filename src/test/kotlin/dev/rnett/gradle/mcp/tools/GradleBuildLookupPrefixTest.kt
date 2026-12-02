@@ -542,7 +542,7 @@ class GradleBuildLookupPrefixTest {
         assertEquals(false, output.contains("Line 1"))
         assertEquals(false, output.contains("Line 30"))
         // Should indicate it's showing the tail
-        assertContains(output, "last 20 lines")
+        assertContains(output, "lines 31 to 50 of 50")
     }
 
     @Test
@@ -566,7 +566,7 @@ class GradleBuildLookupPrefixTest {
             buildId = build.id,
             kind = GradleBuildLookupTools.QueryKind.CONSOLE,
             query = null,
-            pagination = PaginationInput(offset = 10, limit = 10)
+            pagination = GradleBuildLookupTools.QueryPagination(offset = 10, limit = 10)
         )
 
         val output = tools.getConsoleOutput(build, args)

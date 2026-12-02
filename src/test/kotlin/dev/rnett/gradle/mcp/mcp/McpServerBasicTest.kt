@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -28,6 +29,24 @@ class McpServerBasicTest : BaseMcpServerTest() {
         val tools = server.client.listTools()
         assertTrue(tools.tools.isNotEmpty())
         assertTrue(tools.tools.any { it.name == ToolNames.GRADLE })
+    }
+
+    @Test
+    fun `exactly the tools that change nothing outside the server's caches are marked read-only`() = runTest {
+        val tools = server.client.listTools().tools
+        val readOnly = tools.filter { it.annotations?.readOnlyHint == true }.map { it.name }.toSet()
+
+        assertEquals(
+            setOf(
+                ToolNames.WAIT_BUILD,
+                ToolNames.GRADLE_DOCS,
+                ToolNames.LOOKUP_MAVEN_VERSIONS,
+                ToolNames.INSPECT_DEPENDENCIES,
+                ToolNames.READ_DEPENDENCY_SOURCES,
+                ToolNames.SEARCH_DEPENDENCY_SOURCES,
+            ),
+            readOnly
+        )
     }
 
     // Gemini, if you have problems with this test, stop and ask for my help before making any changes.

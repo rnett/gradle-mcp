@@ -243,8 +243,8 @@ class GradleBuildLookupOutputFileTest : BaseMcpServerTest() {
         requireNotNull(text)
 
         val fileContent = tempFile.readText()
-        // Should contain Line 1 (proving it's head mode)
-        assertTrue(fileContent.contains("Line 1"), "Should contain Line 1 (forced head mode)")
+        // Should contain Line 1 (proving the offset was ignored)
+        assertTrue(fileContent.contains("Line 1"), "Should contain Line 1 (offset ignored)")
         // Should contain more than 10 lines (proving limit was ignored)
         val lineCount = fileContent.lines().count { it.startsWith("Line ") }
         assertTrue(lineCount >= 150, "Should contain all 150 lines, but got $lineCount")

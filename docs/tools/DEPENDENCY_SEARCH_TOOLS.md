@@ -6,9 +6,8 @@ Tools for querying maven repositories for dependency information.
 
 ## lookup_maven_versions
 
-Retrieves all released versions for a Maven `group:artifact` from deps.dev, sorted most-recent first with `yyyy-MM-dd` publish dates.
-Use to verify exact release history instead of hallucinated version numbers; then use `inspect_dependencies` to check if the project already uses the library.
-Covers the full Maven package index including packages published via the new Central Portal (central.sonatype.com).
+Lists the released versions of a Maven library, newest first with publish dates, from deps.dev's index of Maven Central, so a version is checked rather than guessed.
+`inspect_dependencies` shows whether and at which version the project already uses it.
 
 <details>
 
@@ -20,7 +19,7 @@ Covers the full Maven package index including packages published via the new Cen
   "properties": {
     "coordinates": {
       "type": "string",
-      "description": "Maven coordinates in 'group:artifact' format, e.g. 'org.jetbrains.kotlinx:kotlinx-coroutines-core'."
+      "description": "The library as `group:artifact`, such as `org.jetbrains.kotlinx:kotlinx-coroutines-core`."
     },
     "pagination": {
       "type": "object",
@@ -37,7 +36,7 @@ Covers the full Maven package index including packages published via the new Cen
           "maximum": 2147483647
         }
       },
-      "description": "offset = zero-based start index (default 0); limit = max versions to return (default 5)."
+      "description": "`offset` is the zero-based first version and `limit` the number of versions (default 5)."
     }
   },
   "required": [

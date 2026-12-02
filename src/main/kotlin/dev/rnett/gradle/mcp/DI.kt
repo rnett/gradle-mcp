@@ -249,12 +249,12 @@ object DI {
                 enforceStrictCapabilities = false
             ),
             instructionsProvider = {
-                "This server gives an AI agent deep, programmatic access to Gradle build systems through its tools. " +
-                    "Route all Gradle operations through this server's tools instead of invoking Gradle directly or via shell commands, " +
-                    "including running tasks and tests, inspecting builds, monitoring progress, and querying results. " +
-                    "Use `gradle` for task execution and `query_build` or `wait_build` to monitor progress and retrieve failures, test results, and task output. " +
-                    "Audit dependencies with `inspect_dependencies`, and read or search dependency, Gradle, and JDK sources with `read_dependency_sources` / `search_dependency_sources`. " +
-                    "Use `gradle_docs` for official Gradle documentation instead of generic web searches." +
+                "This server runs Gradle builds and reads their results, the project's dependencies and their sources, and the Gradle docs. " +
+                    "Use its tools for Gradle work rather than `./gradlew` or the shell: a build's tasks, tests, failures and console can be queried by its Build ID afterwards, " +
+                    "a background build can be waited on, and the sources of dependencies, plugins, the JDK and Gradle, which the shell can't reach, can be read and searched. " +
+                    "Use `gradle` to run builds and `query_build` or `wait_build` for their progress and results. " +
+                    "Use `inspect_dependencies` for the resolved dependency graph and updates, and `read_dependency_sources` and `search_dependency_sources` for dependency, plugin, JDK and Gradle sources. " +
+                    "Use `gradle_docs` for official Gradle documentation for the project's Gradle version, instead of a web search." +
                     "\n\n" + latestGradleVersionInstructions
             }
         ).apply {

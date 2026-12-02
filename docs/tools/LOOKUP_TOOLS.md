@@ -6,21 +6,10 @@ Tools for looking up detailed information about past Gradle builds ran by this M
 
 ## query_build
 
-
-Queries build information.
-
-If called with no arguments, returns a dashboard of recent builds.
-
-### Query Kinds
-- DASHBOARD (default): Recent builds. If buildId is provided, shows a detailed summary of that build.
-- CONSOLE: Console logs. `query` acts as a regex filter.
-- TASKS: Task outputs. `query` acts as a prefix filter on the task path.
-- TESTS: Test outputs. `query` acts as a prefix filter on the test name.
-- FAILURES: Build failures. `query` is the exact FailureId.
-- PROBLEMS: Compilation/configuration problems. `query` is the exact ProblemId.
-
-If a query for TASKS, TESTS, FAILURES, or PROBLEMS matches exactly one item, it auto-expands to full details; for TASKS and TESTS, an exact path or test-name match auto-expands even when longer prefix matches exist. Otherwise, it returns a summary list with a hint to refine the query.
-See query_build(kind='CONSOLE', buildId='...') for full logs.
+Reads a build run through this server, running or finished, by its Build ID, instead of parsing console output.
+DASHBOARD (default) shows status, active tasks and recent failures; TASKS, TESTS, FAILURES and PROBLEMS list those and show one in detail; CONSOLE reads the console.
+For a failed build, PROBLEMS is where to look before reading build files.
+Run builds with `gradle`.
 
 <details>
 
@@ -35,7 +24,7 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
         "string",
         "null"
       ],
-      "description": "BuildId to query. If omitted and kind=DASHBOARD, shows recent builds."
+      "description": "The Build ID to read. Left out, recent builds are listed, whatever the `kind`."
     },
     "kind": {
       "enum": [
@@ -46,7 +35,7 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
         "FAILURES",
         "PROBLEMS"
       ],
-      "description": "The aspect of the build to query. Default is DASHBOARD.",
+      "description": "What to read. Defaults to DASHBOARD.",
       "type": "string"
     },
     "query": {
@@ -54,21 +43,24 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
         "string",
         "null"
       ],
-      "description": "A query string. Acts as a prefix filter for tasks/tests (an exact match takes precedence over longer prefix matches), or a regex for CONSOLE. For failures/problems, it must be the exact ID."
+      "description": "Depends on `kind`. TASKS: a task path prefix. TESTS: a test name prefix. FAILURES and PROBLEMS: an exact ID from the list. CONSOLE: a regex; matching lines are listed with their line numbers, from the start of the log. When a TASKS, TESTS, FAILURES or PROBLEMS query matches one item, its details are shown; an exact name is shown even when longer names share it as a prefix."
     },
     "outputFile": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Output file to save the result. Useful for large console logs."
+      "description": "Writes the whole result, unpaged, to this path instead of returning it."
     },
     "pagination": {
       "type": "object",
       "required": [],
       "properties": {
         "offset": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": -2147483648,
           "maximum": 2147483647
         },
@@ -78,7 +70,7 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
           "maximum": 2147483647
         }
       },
-      "description": "Pagination settings. offset = zero-based start index (default 0); limit = max items/lines to return."
+      "description": "`offset` is the zero-based first item and `limit` the number of items (default 20). For CONSOLE without a `query`, leaving `offset` out shows the last `limit` lines, and an `offset` counts lines from the first line of the log."
     },
     "outcome": {
       "enum": [
@@ -91,7 +83,7 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
         "CANCELLED",
         "IN_PROGRESS"
       ],
-      "description": "Filter tasks or tests by outcome (e.g. SUCCESS, FAILED).",
+      "description": "Only tasks or tests with this outcome, such as FAILED.",
       "type": "string"
     },
     "testIndex": {
@@ -101,14 +93,14 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
       ],
       "minimum": -2147483648,
       "maximum": 2147483647,
-      "description": "Index of test to show when multiple tests share the same name."
+      "description": "Which run of a test to show, from zero, when it ran more than once."
     },
     "taskPath": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Filter tests by task path (prefix). Only applicable when kind=TESTS."
+      "description": "Only tests run by tasks whose path starts with this. TESTS only."
     }
   },
   "required": [],
@@ -122,14 +114,8 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
 
 ## wait_build
 
-
-Waits for a background build to reach a specific condition and returns the final console tail.
-
-Use `timeout` (seconds) with `waitFor` (regex), `waitForTask` (path), or `waitForFinished=true` to monitor active builds.
-If no wait condition (regex or task) is provided, it defaults to waiting for the build to finish.
-
-Set `afterCall=true` to only match events emitted after this call.
-See query_build(kind='CONSOLE', buildId='...') for full logs.
+Waits for a background build started with `gradle` until it prints a line matching `waitFor`, completes `waitForTask`, or, with neither, finishes; at most `timeout` seconds.
+Returns the end of the console. Read the rest of the build with `query_build`.
 
 <details>
 
@@ -141,35 +127,31 @@ See query_build(kind='CONSOLE', buildId='...') for full logs.
   "properties": {
     "buildId": {
       "type": "string",
-      "description": "BuildId to wait for."
+      "description": "The Build ID of a background build."
     },
     "timeout": {
       "type": "number",
       "minimum": -1.7976931348623157E308,
       "maximum": 1.7976931348623157E308,
-      "description": "Max seconds to wait. Default is 600.0."
-    },
-    "waitForFinished": {
-      "type": "boolean",
-      "description": "Wait for the build to finish. Default if no other wait condition is provided."
+      "description": "Most seconds to wait. Defaults to 600."
     },
     "waitFor": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Regex to wait for in build logs (e.g., server started)."
+      "description": "Returns when a console line matches this regex, such as a server's startup line."
     },
     "waitForTask": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Task path to wait for completion."
+      "description": "Returns when the task at this path completes."
     },
     "afterCall": {
       "type": "boolean",
-      "description": "Only match events emitted after this call."
+      "description": "Matches only console lines and tasks after this call, ignoring earlier ones."
     }
   },
   "required": [

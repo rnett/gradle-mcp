@@ -4,7 +4,6 @@ import dev.rnett.gradle.mcp.tools.GradlePathUtils
 import dev.rnett.gradle.mcp.utils.EnvProvider
 import dev.rnett.gradle.mcp.utils.OS
 import io.github.smiley4.schemakenerator.core.annotations.Description
-import io.github.smiley4.schemakenerator.core.annotations.Example
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import org.gradle.tooling.model.ProjectIdentifier
@@ -27,37 +26,37 @@ data class GradleInvocationArguments(
      * Additional environment variables to set for the Gradle process. 
      * These will be merged with the inherited environment according to [envSource].
      */
-    @Description("Additional environment variables to set for the Gradle process. Optional.")
+    @Description("Environment variables to add to the Gradle process's environment.")
     val additionalEnvVars: Map<String, String> = emptyMap(),
 
     /**
      * Additional system properties (passed via -D) to set for the Gradle process.
      */
-    @Description("Additional system properties to set for the Gradle process. Optional. No system properties are inherited from the MCP server.")
+    @Description("System properties to set for the Gradle process. None are inherited from the server.")
     val additionalSystemProps: Map<String, String> = emptyMap(),
 
     /**
      * Additional JVM arguments to set for the Gradle process.
      */
-    @Description("Additional JVM arguments to set for the Gradle process. Optional.")
+    @Description("JVM arguments for the Gradle process.")
     val additionalJvmArgs: List<String> = emptyList(),
 
     /**
      * Raw command line arguments to pass to the Gradle process.
      */
-    @Description("Additional arguments for the Gradle process. Optional.")
+    @Description("Arguments added to the Gradle command line.")
     val additionalArguments: List<String> = emptyList(),
 
     /**
      * Whether to attempt to publish a Develocity Build Scan by using the '--scan' argument.
      */
-    @Description("Whether to attempt to publish a Develocity Build Scan by using the '--scan' argument. Optional, defaults to false. Using Build Scans is the best way to investigate failures, especially if you have access to the Develocity MCP server. Publishing build scans to scans.gradle.com requires the MCP client to support elicitation.")
+    @Description("Publishes a build scan (`--scan`) and returns its URL. Use only with the developer's agreement: the server accepts Gradle's terms of service for them, and the build's data leaves the machine, to scans.gradle.com or to the company's own Develocity server when the build configures one.")
     val publishScan: Boolean = false,
 
     /**
      * Specifies where to inherit base environment variables from.
      */
-    @Description("Where to get the environment variables from to pass to Gradle. Defaults to INHERIT. SHELL starts a new shell process and queries its env vars. Recommended if Gradle isn't finding environment variables (e.g. for JDKs) that should be present, which can happen if the host process starts before the shell environment is fully loaded.")
+    @Description("Where the build's environment variables come from: INHERIT (default) takes the server's, SHELL starts a shell and reads its variables, and NONE starts empty. Use SHELL when variables such as JDK paths are missing, which happens when the server started before the shell's environment was loaded.")
     val envSource: EnvSource = EnvSource.INHERIT,
 
     /**
@@ -183,9 +182,6 @@ value class GradleProjectRoot(val projectRoot: String)
 @JvmInline
 @Serializable
 @Description("The Gradle project path, e.g. :project-a:subproject-b. ':' is the root project.  Defaults to ':'")
-@Example(":")
-@Example(":my-project")
-@Example(":my-project:subproject")
 value class GradleProjectPath(private val projectPath: String) {
     companion object {
         val DEFAULT = GradleProjectPath(":")

@@ -15,6 +15,7 @@ import dev.rnett.gradle.mcp.tools.ToolNames
 import dev.rnett.gradle.mcp.tools.paginate
 import dev.rnett.gradle.mcp.tools.resolve
 import io.github.smiley4.schemakenerator.core.annotations.Description
+import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
 
 class GradleDependencyTools(
@@ -24,28 +25,28 @@ class GradleDependencyTools(
     @Serializable
     data class InspectDependenciesArgs(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("Specifying the Gradle project path (e.g., ':app'). Defaults to root project (':').")
+        @Description("The Gradle project path, such as `:app`. Defaults to the root project, `:`.")
         val projectPath: GradleProjectPath = GradleProjectPath.DEFAULT,
-        @Description("Filtering the report by a specific configuration (e.g., 'runtimeClasspath').")
+        @Description("Reports only this configuration, such as `runtimeClasspath`.")
         val configuration: String? = null,
-        @Description("Filtering the report by a specific source set (e.g., 'test').")
+        @Description("Reports only this source set's configurations, such as `test`. `buildscript` reports the project's plugins.")
         val sourceSet: String? = null,
-        @Description("Full-string regex over group:name:version[:variant]; blank ignored.")
+        @Description("Narrows the report and the update check to dependencies matching this regex over the whole of `group:name:version[:variant]`; unresolved dependencies match as `group:name` and project dependencies as `project::path`. Blank is ignored.")
         val dependency: String? = null,
-        @Description("Opt-in authoritative newer-version check (network-bound). Forced `true` by `updatesOnly=true`.")
+        @Description("Checks the project's repositories for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed.")
         val checkUpdates: Boolean = false,
-        @Description("Showing only direct dependencies in the summary. Set to false for the full tree. Also controls update-check scope: only direct deps are checked when `true`.")
+        @Description("Shows only direct dependencies, and checks only them for updates. Set to false for the full tree.")
         val onlyDirect: Boolean = true,
-        @Description("Whether to include direct reverse consumer edges (who directly depends on each dependency). Implies full-graph processing as if `onlyDirect=false`; when `onlyDirect=true` is also passed, `includeConsumers` wins and a note is included in the response. Defaults to false.")
+        @Description("Adds, for each dependency, what depends on it directly. Processes the full graph, overriding `onlyDirect`.")
         val includeConsumers: Boolean = false,
-        @Description("Returning a flat list of upgradeable dependencies: `group:artifact: current → latest` with project paths. Forces `checkUpdates=true`. Note: format changed from earlier versions — the dep key no longer includes the version and the separator changed from ASCII `->` to Unicode `→`.")
+        @Description("Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each. Turns on `checkUpdates`.")
         val updatesOnly: Boolean = false,
-        @Description("Ignoring pre-release versions (alpha, beta, rc, etc.) when checking for updates.")
+        @Description("Ignores pre-release versions, such as alpha, beta and rc, when checking for updates.")
         val stableOnly: Boolean = false,
-        @Description("Regex filter for considered update versions (e.g., '^1\\.' to match versions starting with 1).")
+        @Description("Considers only update versions matching this regex, such as `^1\\.` for versions starting with 1.")
         val versionFilter: String? = null,
         val pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS,
-        @Description("Whether to exclude buildscript dependencies from the report. Defaults to false.")
+        @Description("Leaves the project's plugins out of the report.")
         val excludeBuildscript: Boolean = false
     )
 
@@ -53,15 +54,10 @@ class GradleDependencyTools(
         tool<InspectDependenciesArgs, String>(
         ToolNames.INSPECT_DEPENDENCIES,
         """
-            |Inspects the project's resolved dependency graph, checks for updates, and audits plugins; use instead of manually parsing build files which misses transitive deps and dynamic versions.
-            |
-            |- **Update Check**: opt-in via `checkUpdates=true` — authoritatively checks project repositories for newer versions (network-bound); individual lines show `[UPDATE AVAILABLE: X.Y.Z]`; use `updatesOnly=true` for a flat summary: `group:artifact: current → latest` with the project paths where each dep is used (forces `checkUpdates=true`). Use `stableOnly=true` to exclude pre-release versions.
-            |- **[UPDATE CHECK SKIPPED]**: Appears only for dependencies that were in scope for update checking but whose resolution genuinely failed — not for dependencies intentionally excluded from the update-check scope (e.g., transitive deps when `onlyDirect=true`).
-            |- **Plugin Auditing**: Use `sourceSet="buildscript"` to audit plugins.
-            |- **Targeted**: Use `dependency` as a full-string Kotlin regex to narrow report output and update-check candidates. Resolved modules match `group:name:version[:variant]`; unresolved deps match `group:name`; project deps match `project::path`; blank strings are ignored.
-            |- **Consumers**: `includeConsumers=true` adds direct reverse consumer edges (who directly depends on each dependency) and implies full-graph processing as if `onlyDirect=false`; `onlyDirect=true` is overridden (with a note) when both are passed.
-            |- Use `${ToolNames.LOOKUP_MAVEN_VERSIONS}` to find released versions; `${ToolNames.GRADLE}` for `dependencyInsight`.
-        """.trimMargin()
+            |Shows the project's resolved dependency graph, including transitive dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It can also check for newer versions and show what depends on each dependency.
+            |`${ToolNames.LOOKUP_MAVEN_VERSIONS}` lists a library's released versions, and running `dependencyInsight` with `${ToolNames.GRADLE}` explains why a version was selected.
+        """.trimMargin(),
+        toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { it, progressReporter ->
         val root = it.projectRoot.resolve()
         // updatesOnly forces checkUpdates regardless of the explicit checkUpdates value.

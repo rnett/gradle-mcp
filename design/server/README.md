@@ -8,13 +8,14 @@ The server needs JDK 21 or newer and is run with jbang, either from the `gradle-
 
 The developer can set a default project root with `GRADLE_MCP_PROJECT_ROOT`, so calls that omit `projectRoot` use it; a call that has neither fails with an error saying so. The server keeps its caches, locks and logs under `~/.mcps/rnett-gradle-mcp`, which `GRADLE_MCP_WORKING_DIR` and `GRADLE_MCP_LOG_DIR` can move.
 
-When a client connects, the server's instructions tell the agent to route all Gradle work through its tools rather than the shell, and state the latest stable Gradle version, which the server looks up once at startup.
+When a client connects, the server's instructions tell the agent to use its tools for Gradle work rather than the shell, giving the reasons: results it can query, background builds it can wait on, and sources the shell can't reach. They also state the latest stable Gradle version, which the server looks up once at startup.
 
 Across every tool:
 
 - Progress notifications are sent while a call runs, but only when the client asked for them with a progress token, and never after the call returns.
 - Large results are paged with `offset` and `limit`, and the output says which range it shows, the total, and the offset for the next page.
 - A client can cancel a call, and the server stops handling it. Concurrent calls on one connection don't wait for each other.
+- The tools that change nothing outside the server's own caches are marked read-only, so clients that honour the mark run them in parallel or without asking for approval: `wait_build`, `gradle_docs`, `lookup_maven_versions`, `inspect_dependencies`, `read_dependency_sources` and `search_dependency_sources`.
 
 ## Not this
 
@@ -29,4 +30,4 @@ Nothing recorded beyond the product's direction.
 ## Notes
 
 - Some files still live under the old `~/.gradle-mcp` directory instead of the working directory: init scripts, bundled jars, the tree-sitter parser cache, and the log directory's fallback when nothing sets one.
-- The `projectRoot` parameter description says only that it defaults to `GRADLE_MCP_PROJECT_ROOT`, not that an explicit value wins.
+- Every call on one project root connects through one shared Tooling API `GradleConnector` (`GradleConnectionService.kt:15-27`), whose javadoc says a connector isn't thread-safe and concurrent use needs one per thread. Concurrent calls on one root already happen, such as any call while a background build runs; the only unguarded write found is the connector's lazily set distribution, and `ConcurrentSameProjectTest` runs two builds on one root. Found 2026-11-30.

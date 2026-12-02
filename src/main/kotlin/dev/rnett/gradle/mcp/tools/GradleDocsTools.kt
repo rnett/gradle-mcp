@@ -9,6 +9,7 @@ import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
 
 class GradleDocsTools(
@@ -18,14 +19,18 @@ class GradleDocsTools(
 
     @Serializable
     data class QueryGradleDocsArgs(
-        @Description("Search query. Use `tag:<section>` to scope (e.g., `tag:userguide`, `tag:dsl`).")
+        @Description(
+            "Search terms. `tag:<tag> <term>` searches one section: `userguide` (concepts), `dsl` (build script properties and methods), " +
+                    "`release-notes`, `best-practices`, `upgrading` (migration between versions), `javadoc` (API) or `samples`."
+        )
         val query: String? = null,
-        @Description("Read a specific doc page path (e.g., 'userguide/command_line_interface.md'). Overrides query.")
+        @Description("A page to read, as a path from search results, such as `userguide/command_line_interface.md`; end it with `#fragment` to read one section. `.` lists the page tree. Used over `query`.")
         val path: String? = null,
-        @Description("Explicit version override. Resolution order: explicit version -> wrapper auto-detection via projectRoot -> latest stable fallback.")
+        @Description("The Gradle version whose docs to use. Left out, the wrapper version is read from `projectRoot` or `GRADLE_MCP_PROJECT_ROOT`, and otherwise the latest stable release is used.")
         val version: String? = null,
-        @Description("Detecting the project's Gradle version automatically by providing the project root.")
+        @Description("The project whose wrapper version picks the docs when `version` is left out. Defaults to `GRADLE_MCP_PROJECT_ROOT`.")
         val projectRoot: GradleProjectRootInput? = null,
+        @Description("Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a search shows 20 results.")
         val pagination: PaginationInput? = null
     )
 
@@ -33,19 +38,10 @@ class GradleDocsTools(
         tool<QueryGradleDocsArgs, CallToolResult>(
         ToolNames.GRADLE_DOCS,
         """
-            |Searches and reads official Gradle documentation (User Guide, DSL Reference, Release Notes) for the project's exact Gradle version; use instead of generic web searches.
-            |
-            |### Documentation Tags
-            |- `tag:userguide` — high-level concepts
-            |- `tag:dsl` — property/method syntax
-            |- `tag:release-notes` — breaking changes and new features
-            |- `tag:best-practices` — performance and design recommendations
-            |- `tag:upgrading` — version migration guides and breaking changes
-            |- `tag:javadoc` — API docs
-            |- `tag:samples` — code examples
-            |
-            |Call with no arguments to browse available sections. Use `tag:<tag> <term>` to scope searches. Use `path="."` to explore the file tree.
-        """.trimMargin()
+            |Searches and reads the official Gradle documentation (user guide, DSL reference, release notes, best practices, upgrade guides, javadoc and samples) for the project's own Gradle version, instead of a web search that finds other versions' docs.
+            |With no arguments it lists the sections and their tags. Search with `query`, then read a result's `path`.
+        """.trimMargin(),
+        toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, progressReporter ->
         val inputVersion = resolveVersion(args.version, args.projectRoot)
         val resolvedVersion = versionService.resolveVersion(inputVersion)

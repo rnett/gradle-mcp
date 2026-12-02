@@ -6,18 +6,8 @@ Tools for querying and reading Gradle documentation.
 
 ## gradle_docs
 
-Searches and reads official Gradle documentation (User Guide, DSL Reference, Release Notes) for the project's exact Gradle version; use instead of generic web searches.
-
-### Documentation Tags
-- `tag:userguide` — high-level concepts
-- `tag:dsl` — property/method syntax
-- `tag:release-notes` — breaking changes and new features
-- `tag:best-practices` — performance and design recommendations
-- `tag:upgrading` — version migration guides and breaking changes
-- `tag:javadoc` — API docs
-- `tag:samples` — code examples
-
-Call with no arguments to browse available sections. Use `tag:<tag> <term>` to scope searches. Use `path="."` to explore the file tree.
+Searches and reads the official Gradle documentation (user guide, DSL reference, release notes, best practices, upgrade guides, javadoc and samples) for the project's own Gradle version, instead of a web search that finds other versions' docs.
+With no arguments it lists the sections and their tags. Search with `query`, then read a result's `path`.
 
 <details>
 
@@ -32,28 +22,28 @@ Call with no arguments to browse available sections. Use `tag:<tag> <term>` to s
         "string",
         "null"
       ],
-      "description": "Search query. Use `tag:<section>` to scope (e.g., `tag:userguide`, `tag:dsl`)."
+      "description": "Search terms. `tag:<tag> <term>` searches one section: `userguide` (concepts), `dsl` (build script properties and methods), `release-notes`, `best-practices`, `upgrading` (migration between versions), `javadoc` (API) or `samples`."
     },
     "path": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Read a specific doc page path (e.g., 'userguide/command_line_interface.md'). Overrides query."
+      "description": "A page to read, as a path from search results, such as `userguide/command_line_interface.md`; end it with `#fragment` to read one section. `.` lists the page tree. Used over `query`."
     },
     "version": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Explicit version override. Resolution order: explicit version -> wrapper auto-detection via projectRoot -> latest stable fallback."
+      "description": "The Gradle version whose docs to use. Left out, the wrapper version is read from `projectRoot` or `GRADLE_MCP_PROJECT_ROOT`, and otherwise the latest stable release is used."
     },
     "projectRoot": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Detecting the project's Gradle version automatically by providing the project root."
+      "description": "The project whose wrapper version picks the docs when `version` is left out. Defaults to `GRADLE_MCP_PROJECT_ROOT`."
     },
     "pagination": {
       "type": [
@@ -73,7 +63,7 @@ Call with no arguments to browse available sections. Use `tag:<tag> <term>` to s
           "maximum": 2147483647
         }
       },
-      "description": "Pagination. offset = zero-based start index (default 0); limit = max items/lines to return."
+      "description": "Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a search shows 20 results."
     }
   },
   "required": [],

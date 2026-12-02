@@ -22,9 +22,9 @@ class SkillTools : McpServerComponent(
 
     @Serializable
     data class InstallSkillsArgs(
-        @Description("Providing the absolute path to the authoritative skill installation directory.")
+        @Description("The absolute path of the agent's skills directory. `~` isn't expanded, so give the full path.")
         val directory: String,
-        @Description("Replaces existing skills from this MCP server in the target directory.")
+        @Description("Replaces skills this server installed earlier in the directory (default true); with false, a skill whose directory already exists is skipped.")
         val replaceOld: Boolean = true
     )
 
@@ -32,10 +32,7 @@ class SkillTools : McpServerComponent(
         tool<InstallSkillsArgs, String>(
         ToolNames.INSTALL_GRADLE_SKILLS,
         """
-            |Installs or updates the official Gradle MCP skills into the agent's skill directory; provides expert-level workflows for Gradle builds, tests, and dependency management.
-            |
-            |Provide the absolute path to your agent's skill directory (e.g., `~/.agents/skills`). Skills are extracted as `SKILL.md` files into named subdirectories.
-            |Set `replaceOld=true` (default) to replace existing skills from this server and ensure the latest guidance is active.
+            |Installs or updates this server's agent skills, which teach Gradle workflows with these tools, into an agent's skills directory, one subdirectory with a `SKILL.md` per skill.
         """.trimMargin()
     ) { args, _ ->
         val targetDir = File(args.directory)

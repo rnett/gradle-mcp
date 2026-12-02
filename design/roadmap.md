@@ -1,19 +1,6 @@
 # Roadmap
 
-Changes the maintainer has decided to build and that aren't built yet, in the order to build them. Ideas not yet decided stay under each feature's "where it's heading". The first three came from the 2026-11-30 revisit of the server and its skills against current models, accepted with "ok this looks good, add roadmap items for each of the things we want to do"; the facts behind them are in [mcp-clients](research/mcp-clients.md), [gradle-agent-tooling](research/gradle-agent-tooling.md) and [sources-mcp](research/sources-mcp.md). The last two were on the repository's earlier `roadmap.md` and stay in that order.
-
-## Bring the tool descriptions up to date
-
-[Server](server/README.md). The tool descriptions follow the decision "Tool descriptions steer, briefly" and the guidance the skills got on 2026-11-29, which they missed:
-
-- Remove the capitalised rules (`DependencySourceTools.kt:89`, `:91`, `:200`, `:203`; `GradleExecutionTools.kt:34`, `:51`), cache internals ("CAS-cached (immutable). Filtered calls use distinct session-view cache entries…", `DependencySourceTools.kt:88`, `:199`), "no longer supported" history, and worked examples except where they teach query syntax such as `fqn:`. Examples in a description narrow how a model uses the tool, and current models over-apply capitalised rules.
-- `publishScan` says publishing "requires the MCP client to support elicitation" (`GradleArgs.kt:54`), but the init script accepts the terms itself (`scans.init.gradle:34`). It says instead to publish only with the developer's agreement, since the server accepts the terms of service for them and the build's data leaves the machine.
-- `gradle`'s description has an unclosed backtick (`GradleExecutionTools.kt:51`).
-- The server instructions (`DI.kt:251-258`) keep sending Gradle work to the tools but give the reason (structured results, background builds to wait on, sources the shell can't reach) instead of "Route all Gradle operations".
-- Mark read-only (`readOnlyHint`) the six tools that change nothing: `wait_build`, `gradle_docs`, `lookup_maven_versions`, `inspect_dependencies`, `read_dependency_sources` and `search_dependency_sources`. Claude Code then runs their calls in parallel and Codex stops asking approval for each. Not `query_build`, whose `outputFile` writes wherever the agent says (`GradleBuildLookupTools.kt:596-599`). Two `inspect_dependencies` calls at once share no state or fixed-name files in the server (checked 2026-11-30); whether Gradle itself serialises two builds on one project wasn't checked.
-- Leave `kotlin_repl`'s text to the REPL item, which rewrites it. This also works in the builds note that the `gradle` and `query_build` descriptions no longer point at each other. Regenerate `docs/tools/` with `:updateToolsList`.
-
-Nothing left to wait on: the read-only mark on `gradle_docs` needed the docs lock fix, which is built. No story changes, so no approvals beyond the build.
+Changes the maintainer has decided to build and that aren't built yet, in the order to build them. Ideas not yet decided stay under each feature's "where it's heading". The first two came from the 2026-11-30 revisit of the server and its skills against current models, accepted with "ok this looks good, add roadmap items for each of the things we want to do"; the facts behind them are in [mcp-clients](research/mcp-clients.md), [gradle-agent-tooling](research/gradle-agent-tooling.md) and [sources-mcp](research/sources-mcp.md). The last two were on the repository's earlier `roadmap.md` and stay in that order.
 
 ## REPL sessions addressed by ID
 
@@ -28,7 +15,7 @@ The shape agreed, 2026-11-30:
 
 What the code already has: `ReplManager` keeps sessions by ID in a `ConcurrentHashMap` and replaces a session started under an existing ID (`ReplManager.kt:59`, `:101-103`); each worker is its own JVM with no shared port or file. The single session is only `ReplTools`' unsynchronised `currentReplSessionId` (`ReplTools.kt:65`, `:121-123`), which goes. An unknown ID today reaches an uncaught `error(...)` (`ReplManager.kt:275`). Exited workers stay in the map (`:139-156`), which is what lets an idled-out ID restart. To update: the tool and parameter descriptions, `docs/tools/REPL_TOOLS.md`, `interacting-with-project-runtime/SKILL.md:16-19` and the `verifying-compose-ui` examples, with each skill's version bumped; and the tests that run without an ID (`ReplToolTest.kt`, `BaseReplIntegrationTest.kt:127-133`, `ReplStabilityIntegrationTest.kt`). Once built, the agent-config warnings (`ui-verification/references/headless_recipes.md:18`, `compose/references/prototyping.md:40`) go stale.
 
-After the description pass, which leaves `kotlin_repl` to this item. Approval 1 writes the agreed shape into the project-runtime pages (what it does, a story with two agents sharing the server, a decision); no approval 2 or 3 expected.
+The description pass left `kotlin_repl`'s text to this item. Approval 1 writes the agreed shape into the project-runtime pages (what it does, a story with two agents sharing the server, a decision); no approval 2 or 3 expected.
 
 ## Retire the best-practices corpus and the doctor
 

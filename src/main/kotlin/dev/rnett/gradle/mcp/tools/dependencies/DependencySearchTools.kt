@@ -7,6 +7,7 @@ import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.ToolNames
 import dev.rnett.gradle.mcp.tools.paginate
 import io.github.smiley4.schemakenerator.core.annotations.Description
+import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
 
 class DependencySearchTools(
@@ -15,9 +16,9 @@ class DependencySearchTools(
 
     @Serializable
     data class LookupMavenVersionsArgs(
-        @Description("Maven coordinates in 'group:artifact' format, e.g. 'org.jetbrains.kotlinx:kotlinx-coroutines-core'.")
+        @Description("The library as `group:artifact`, such as `org.jetbrains.kotlinx:kotlinx-coroutines-core`.")
         val coordinates: String,
-        @Description("offset = zero-based start index (default 0); limit = max versions to return (default 5).")
+        @Description("`offset` is the zero-based first version and `limit` the number of versions (default 5).")
         val pagination: PaginationInput = PaginationInput(limit = 5)
     )
 
@@ -25,10 +26,10 @@ class DependencySearchTools(
         tool<LookupMavenVersionsArgs, String>(
         ToolNames.LOOKUP_MAVEN_VERSIONS,
         """
-            |Retrieves all released versions for a Maven `group:artifact` from deps.dev, sorted most-recent first with `yyyy-MM-dd` publish dates.
-            |Use to verify exact release history instead of hallucinated version numbers; then use `${ToolNames.INSPECT_DEPENDENCIES}` to check if the project already uses the library.
-            |Covers the full Maven package index including packages published via the new Central Portal (central.sonatype.com).
-        """.trimMargin()
+            |Lists the released versions of a Maven library, newest first with publish dates, from deps.dev's index of Maven Central, so a version is checked rather than guessed.
+            |`${ToolNames.INSPECT_DEPENDENCIES}` shows whether and at which version the project already uses it.
+        """.trimMargin(),
+        toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, _ ->
         val parts = args.coordinates.split(":")
         if (parts.size < 2) {

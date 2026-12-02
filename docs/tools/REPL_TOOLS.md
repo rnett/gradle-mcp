@@ -37,7 +37,7 @@ After modifying project source code, `stop` then `start` to pick up classpath ch
     },
     "projectRoot": {
       "type": "string",
-      "description": "Absolute path to Gradle project root (parent of gradlew and settings.gradle). Defaults to GRADLE_MCP_PROJECT_ROOT when omitted."
+      "description": "Absolute path to the Gradle project root, the directory holding settings.gradle(.kts) and gradlew. Left out, `GRADLE_MCP_PROJECT_ROOT` is used; a value given here wins over it."
     },
     "projectPath": {
       "type": [

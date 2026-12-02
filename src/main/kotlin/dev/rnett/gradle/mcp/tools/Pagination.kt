@@ -75,19 +75,15 @@ fun <T> McpServerComponent.paginate(
     total: Int? = null,
     isAlreadyPaged: Boolean = false,
     hasMore: Boolean? = null,
-    isTail: Boolean = false,
     formatter: (T) -> String = { it.toString() }
 ): String = try {
     val offset = pagination.offset
     val limit = pagination.limit
 
-    PAGINATION_LOGGER.debug("Paginating {}: offset={}, limit={}, total={}, hasMore={}, isTail={}", itemName, offset, limit, total, hasMore, isTail)
+    PAGINATION_LOGGER.debug("Paginating {}: offset={}, limit={}, total={}, hasMore={}", itemName, offset, limit, total, hasMore)
 
     val calculatedTotal = total ?: if (isAlreadyPaged) null else items.size
-    val paged = if (isAlreadyPaged) items else items.let {
-        if (isTail) it.takeLast(offset + limit).take(limit)
-        else it.drop(offset).take(limit)
-    }
+    val paged = if (isAlreadyPaged) items else items.drop(offset).take(limit)
     val end = offset + paged.size
 
     val content = if (paged.isEmpty() && calculatedTotal != null && calculatedTotal > 0 && offset >= calculatedTotal) {
@@ -99,7 +95,7 @@ fun <T> McpServerComponent.paginate(
     }
 
     val actualHasMore = hasMore ?: (calculatedTotal != null && end < calculatedTotal)
-    val metadata = paginationFooter(itemName, offset, limit, paged.size, calculatedTotal, actualHasMore, isTail)
+    val metadata = paginationFooter(itemName, offset, limit, paged.size, calculatedTotal, actualHasMore)
 
     "$content$metadata"
 } catch (e: Throwable) {
@@ -113,28 +109,17 @@ private fun paginationFooter(
     limit: Int,
     shown: Int,
     total: Int?,
-    hasMore: Boolean,
-    isTail: Boolean
+    hasMore: Boolean
 ): String {
-    if (!((hasMore || offset > 0 || isTail) && (offset != 0 || limit != Int.MAX_VALUE))) return ""
+    if (!((hasMore || offset > 0) && (offset != 0 || limit != Int.MAX_VALUE))) return ""
     val end = offset + shown
-    val range = if (isTail && total != null) {
-        val tailStart = (total - offset - shown).coerceAtLeast(0) + 1
-        val tailEnd = (total - offset).coerceAtLeast(0)
-        if (offset == 0) "last $shown $itemName"
-        else "$itemName $tailStart to $tailEnd (from end)"
-    } else if (isTail) {
-        "last $shown $itemName"
-    } else {
-        "$itemName ${offset + 1} to $end"
-    }
-    val suffix = if (!hasMore && !isTail) " (End of list)" else ""
+    val suffix = if (!hasMore) " (End of list)" else ""
     val totalSuffix = if (total != null) " of $total" else ""
     return """
 
 ---
-Pagination: Showing $range$totalSuffix$suffix.
-${if (hasMore || (isTail && end < (total ?: 0))) "To see more results, use: `offset=$end`, `limit=$limit`.\n" else ""}---
+Pagination: Showing $itemName ${offset + 1} to $end$totalSuffix$suffix.
+${if (hasMore) "To see more results, use: `offset=$end`, `limit=$limit`.\n" else ""}---
 """.trimIndent()
 }
 
@@ -181,7 +166,7 @@ fun pageLines(text: String, pagination: PaginationInput): TextPage {
         window.isEmpty() -> "No lines found."
         else -> window.joinToString("\n")
     }
-    return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore, isTail = false))
+    return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore))
 }
 
 /**
@@ -190,60 +175,36 @@ fun pageLines(text: String, pagination: PaginationInput): TextPage {
  * @param text The full text to paginate.
  * @param pagination The [PaginationInput] defining offset and limit.
  * @param unit The [PaginationUnit] (lines or characters) to use for slicing.
- * @param isTail If true, the metadata indicates that the text is the tail of the source.
  * @return A string containing the paginated text segment and LLM-optimized metadata.
  */
 fun McpServerComponent.paginateText(
     text: String,
     pagination: PaginationInput,
-    unit: PaginationUnit = PaginationUnit.LINES,
-    isTail: Boolean = false
+    unit: PaginationUnit = PaginationUnit.LINES
 ): String = try {
     val offset = pagination.offset
     val limit = pagination.limit
 
-    PAGINATION_LOGGER.debug("Paginating text by {}: offset={}, limit={}, length={}, isTail={}", unit, offset, limit, text.length, isTail)
+    PAGINATION_LOGGER.debug("Paginating text by {}: offset={}, limit={}, length={}", unit, offset, limit, text.length)
 
     when (unit) {
-        PaginationUnit.LINES -> if (isTail) {
-            val lines = text.lines()
-            val total = lines.size
-            val start = (total - offset - limit).coerceAtLeast(0)
-            val end = (total - offset).coerceAtLeast(0)
-            val paged = lines.subList(start, end)
-            paginate(paged, pagination, "lines", total = total, isAlreadyPaged = true, isTail = true)
-        } else {
-            pageLines(text, pagination).toString()
-        }
+        PaginationUnit.LINES -> pageLines(text, pagination).toString()
 
         PaginationUnit.CHARACTERS -> {
             val total = text.length
-            val (start, end) = if (isTail) {
-                val start = (total - offset - limit).coerceAtLeast(0)
-                val end = (total - offset).coerceAtLeast(0)
-                start to end
-            } else {
-                val start = offset.coerceAtMost(total)
-                val end = (offset + limit).coerceAtMost(total)
-                start to end
-            }
+            val start = offset.coerceAtMost(total)
+            val end = (offset + limit).coerceAtMost(total)
 
             val paged = if (start < total) text.substring(start, end) else ""
-            val range = if (isTail) {
-                if (offset == 0) "last ${paged.length} characters"
-                else "characters ${start + 1} to $end (from end)"
-            } else {
-                "characters ${start + 1} to $end"
-            }
 
-            val hasMore = if (isTail) start > 0 else end < total
-            val metadata = if (total > 0 && (hasMore || offset > 0 || isTail) && (offset != 0 || limit != Int.MAX_VALUE)) {
-                val suffix = if (!hasMore && !isTail) " (End of text)" else ""
+            val hasMore = end < total
+            val metadata = if (total > 0 && (hasMore || offset > 0) && (offset != 0 || limit != Int.MAX_VALUE)) {
+                val suffix = if (!hasMore) " (End of text)" else ""
                 """
 
 ---
-Pagination: Showing $range of $total$suffix.
-${if (hasMore) "To see more results, use: `offset=${if (isTail) total - start else end}`, `limit=$limit`.\n" else ""}---
+Pagination: Showing characters ${start + 1} to $end of $total$suffix.
+${if (hasMore) "To see more results, use: `offset=$end`, `limit=$limit`.\n" else ""}---
 """.trimIndent()
             } else ""
 

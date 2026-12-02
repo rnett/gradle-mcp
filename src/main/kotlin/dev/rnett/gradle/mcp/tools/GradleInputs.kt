@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 @JvmInline
 @Serializable
-@Description("Absolute path to Gradle project root (parent of gradlew and settings.gradle). Defaults to GRADLE_MCP_PROJECT_ROOT when omitted.")
+@Description("Absolute path to the Gradle project root, the directory holding settings.gradle(.kts) and gradlew. Left out, `GRADLE_MCP_PROJECT_ROOT` is used; a value given here wins over it.")
 value class GradleProjectRootInput(val projectRoot: String? = null) {
     companion object {
         val DEFAULT = GradleProjectRootInput(null)

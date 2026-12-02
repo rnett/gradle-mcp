@@ -25,13 +25,13 @@ class GradleExecutionTools(
     @Serializable
     data class GradleExecuteArgs(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("Gradle CLI args. ':task' (root), 'task' (all projects), ':app:task'. Required if not stopping.")
+        @Description("The Gradle command line, as arguments: `:task` runs it in the root project, `task` in every project, `:app:task` in `:app`. Required unless stopping a build.")
         val commandLine: List<String>? = null,
-        @Description("Start build in background; returns BuildId. Use only for servers or parallel work.")
+        @Description("Returns the Build ID at once and runs the build in the background, for servers and parallel work.")
         val background: Boolean = false,
-        @Description("Stop an active background build by BuildId; all other args are ignored.")
+        @Description("Stops the running background build with this Build ID; every other argument is ignored.")
         val stopBuildId: BuildId? = null,
-        @Description("Isolated output for a specific task path. DO NOT use for tests; use query_build with kind=\"TESTS\" and query=\"FullTestName\".")
+        @Description("Returns one task's own output, by task path, instead of the build summary. Test results come from `${ToolNames.QUERY_BUILD}` with kind `TESTS`.")
         val captureTaskOutput: String? = null,
         @Description("Additional advanced invocation arguments for the Gradle process.")
         val invocationArguments: GradleInvocationArguments = GradleInvocationArguments.DEFAULT
@@ -42,18 +42,11 @@ class GradleExecutionTools(
     tool<GradleExecuteArgs, String>(
         ToolNames.GRADLE,
         """
-            |`./gradlew` replacement for Gradle task execution. Executes Gradle builds and tasks with background orchestration, task output capturing, and progressive feedback.
-            |
-            |### Task Execution
-            |- **Foreground** (default): STRONGLY PREFERRED; provides progressive output.
-            |- **Background** (`background=true`): Use only for persistent tasks (servers) or parallel work.
-            |- **Task Output Capturing** (`captureTaskOutput=\":path:to:task\"`): Returns clean task-specific output.
-            |   - **DO NOT use Task Output Capturing for tests**: Use `${ToolNames.QUERY_BUILD}` with `kind=\"TESTS\"` and `query=\"FullTestName\".
-            |
-            |After starting a build, use `${ToolNames.QUERY_BUILD}` or `${ToolNames.WAIT_BUILD}` with the returned `BuildId` for progress, failures, test results, and task output.
-            |
-            |Not for reading Gradle source code; use `gradleOwnSource`-based source tools instead.
-            |Note: Prefer `--rerun` (single task) over `--rerun-tasks` (all tasks, even included builds). Use `invocationArguments: { envSource: \"SHELL\" }` if env vars (e.g., JDKs) aren't found.
+            |Runs a Gradle command line in the project, in place of `./gradlew`.
+            |A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers and parallel work.
+            |With the Build ID, `${ToolNames.QUERY_BUILD}` reads the build's tasks, tests, failures, problems and console, and `${ToolNames.WAIT_BUILD}` waits on a background build.
+            |Prefer `--rerun`, which reruns the task it follows, to `--rerun-tasks`, which reruns every task, included builds too.
+            |To read Gradle's own source, use `${ToolNames.READ_DEPENDENCY_SOURCES}` or `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` with `gradleOwnSource`.
         """.trimMargin()
     ) { it, progressReporter ->
         if (it.stopBuildId != null) {
