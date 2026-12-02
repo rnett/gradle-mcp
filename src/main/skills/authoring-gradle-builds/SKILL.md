@@ -1,17 +1,17 @@
 ---
 name: authoring-gradle-builds
-description: Writes and changes Gradle build logic, covering build scripts, settings, new modules, convention plugins, version catalogs, toolchains, custom tasks, test setup, publishing, CI, enabling build or configuration caches, wrapper upgrades and deprecation fixes, and the doctor, a build health check or best-practices audit. Use using-gradle to run or diagnose a build without changing it and advanced-gradle-dependencies for resolution rules.
+description: Writes and changes Gradle build logic, covering build scripts, settings, new modules, convention plugins, version catalogs, toolchains, custom tasks, test setup, publishing, CI, enabling build or configuration caches, wrapper upgrades and deprecation fixes. Use using-gradle to run or diagnose a build without changing it and advanced-gradle-dependencies for resolution rules.
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Gradle build authoring
 
 What you write here runs in every build of the project, for every developer and CI job, so a mistake that a small build tolerates (an eager read, a cross-project reach, an undeclared input) costs time on every run and surfaces only when the build grows or turns on the configuration cache. Write build logic that is lazy, keeps projects decoupled and works under the configuration cache.
 
-Read `gradle/wrapper/gradle-wrapper.properties` before anything version-sensitive, and the settings file, `gradle/libs.versions.toml` and the existing convention plugins before adding anything: follow the conventions the build already has. For Gradle behaviour, use `gradle_docs` (`gradle_docs(query="tag:userguide <term>")`, `tag:dsl` for syntax, `tag:upgrading` for deprecations). It answers for the wrapper's version when you pass `projectRoot` or the server is configured for the project (`GRADLE_MCP_PROJECT_ROOT`); otherwise it answers for the latest stable Gradle, so pass `version`.
+Read `gradle/wrapper/gradle-wrapper.properties` before anything version-sensitive, and the settings file, `gradle/libs.versions.toml` and the existing convention plugins before adding anything: follow the conventions the build already has. For Gradle behaviour, use `gradle_docs` (`gradle_docs(query="tag:userguide <term>")`, `tag:dsl` for syntax, `tag:upgrading` for deprecations, `tag:best-practices` for the rationale behind a practice). It answers for the wrapper's version when you pass `projectRoot` or the server is configured for the project (`GRADLE_MCP_PROJECT_ROOT`); otherwise it answers for the latest stable Gradle, so pass `version`.
 
 ## What depends on the Gradle version
 
@@ -41,14 +41,6 @@ Read `gradle/wrapper/gradle-wrapper.properties` before anything version-sensitiv
 - Use public API only. Internal packages change without notice between minor releases, and build scripts can't see `org.gradle.internal.impldep.*` at all.
 - Declare plugins in `plugins {}` with versions in settings `pluginManagement {}` or the catalog; `apply(plugin = ...)` gives no type-safe accessors.
 
-## The doctor
-
-A build health check, best-practices audit or "Gradle doctor" request runs the assessment in [references/build-health-assessment.md](references/build-health-assessment.md). It reads the build against the best-practices corpus, probes only what reading can't settle, and proposes changes without applying any until the developer chooses.
-
-## The best-practices corpus
-
-`references/best-practices/_index.md` is Gradle's best-practices guide for the server's Gradle version, generated into the installed skill. It is the doctor's primary source. For other authoring, open it when a reference points to one of its pages or when you need the rationale for a practice; `gradle_docs(query="tag:best-practices <term>")` has the same guidance for the wrapper's version, under the same `projectRoot` or `version` condition as above.
-
 ## References
 
 | When you are | Read |
@@ -71,7 +63,6 @@ A build health check, best-practices audit or "Gradle doctor" request runs the a
 | Wiring CI or enabling the build or configuration cache | [CI builds](references/ci-cd-builds.md) |
 | Configuring build scan publication | [Build scans](references/build-scans.md) |
 | Upgrading the wrapper or fixing deprecations | [Upgrading and release notes](references/upgrading-and-release-notes.md) |
-| Running a health check | [Build health assessment](references/build-health-assessment.md) |
 | Using Kotlin DSL specifics | `gradle_docs(path="userguide/kotlin_dsl.md")` |
 | Reasoning about build phases or lifecycle callbacks | `gradle_docs(path="userguide/build_lifecycle.md")`; dataflow actions (`FlowAction`): `gradle_docs(path="userguide/dataflow_actions.md")` |
 | Choosing task input and output annotations | `gradle_docs(path="userguide/incremental_build.md")` |

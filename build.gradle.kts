@@ -59,42 +59,10 @@ tasks.check {
     dependsOn(verifyToolsList)
 }
 
-val generatedSkillsDir = layout.buildDirectory.dir("generated/skills/authoring-gradle-builds/references")
-
 val zipSkills = tasks.register<Zip>("zipSkills") {
-    dependsOn(generateBestPracticesDoc)
     from("src/main/skills")
-    from(generatedSkillsDir) {
-        into("authoring-gradle-builds/references")
-    }
     archiveFileName.set("skills.zip")
     destinationDirectory.set(layout.buildDirectory.dir("generated/resources/skills"))
-}
-
-val bestPracticesGeneratorClasspath = configurations.create("bestPracticesGeneratorClasspath") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-
-dependencies {
-    add(bestPracticesGeneratorClasspath.name, project(":best-practices-generator"))
-}
-
-val generateBestPracticesDoc = tasks.register<JavaExec>("generateBestPracticesDoc") {
-    val generatorProject = project(":best-practices-generator")
-    val gradleDocsVersion = providers.gradleProperty("gradleDocsVersion").orElse(gradle.gradleVersion)
-
-    classpath(bestPracticesGeneratorClasspath)
-    dependsOn(generatorProject.tasks.named("classes"))
-    mainClass.set("dev.rnett.gradle.mcp.bestpractices.GenerateBestPracticesDoc")
-    args(
-        generatedSkillsDir.get().asFile.absolutePath,
-        gradleDocsVersion.get(),
-    )
-    inputs.property("gradleDocsVersion", gradleDocsVersion)
-    inputs.dir(generatorProject.layout.projectDirectory.dir("src/main/kotlin"))
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.dir(generatedSkillsDir.map { it.dir("best-practices") })
 }
 
 
@@ -114,7 +82,6 @@ val verifySkillsList = tasks.register<JavaExec>("verifySkillsList") {
     classpath = sourceSets.main.get().output.classesDirs + files(configurations.named("compileClasspath"))
     mainClass.set("dev.rnett.gradle.mcp.UpdateSkills")
     args = listOf(project.rootDir.absolutePath, "--verify")
-    dependsOn(generateBestPracticesDoc)
 }
 
 

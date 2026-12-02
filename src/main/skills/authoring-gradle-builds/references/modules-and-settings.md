@@ -6,9 +6,9 @@ Adding projects to a build, what belongs in `settings.gradle.kts`, and keeping p
 
 `settings.gradle.kts` owns the build's identity and shape: `rootProject.name`, `include(...)`, `pluginManagement` (plugin repositories and `includeBuild("build-logic")`) and `dependencyResolutionManagement` (repositories, catalogs; see [Dependencies and Catalogs](dependencies-and-catalogs.md)). Project configuration stays in project build scripts and convention plugins.
 
-- Set `rootProject.name`. Without it the name comes from the checkout directory and changes between clones, and with it the project identity in metadata and diagnostics ([rationale](best-practices/name-your-root-project.md)).
-- Include only real projects, ones with their own sources, dependencies or publication. `include(":a:b")` also creates `:a` as a project, so a nested path can add an empty one ([rationale](best-practices/avoid-unintentionally-creating-empty-projects.md)).
-- Keep sources out of the root project; it coordinates the build ([rationale](best-practices/do-not-put-source-files-in-the-root-project.md)).
+- Set `rootProject.name`. Without it the name comes from the checkout directory and changes between clones, and with it the project identity in metadata and diagnostics (rationale: `gradle_docs(path="userguide/best_practices_general.md#name_your_root_project", version="current")`).
+- Include only real projects, ones with their own sources, dependencies or publication. `include(":a:b")` also creates `:a` as a project, so a nested path can add an empty one (rationale: `gradle_docs(path="userguide/best_practices_structuring_builds.md#avoid_empty_projects", version="current")`).
+- Keep sources out of the root project; it coordinates the build (rationale: `gradle_docs(path="userguide/best_practices_structuring_builds.md#no_source_in_root", version="current")`).
 - Apply plugins through `plugins {}`, not `buildscript {}` with `apply(plugin = ...)`, whenever the plugin is published with a marker.
 - Gradle 9.0 and later fail when an included project or build directory is missing or read-only.
 

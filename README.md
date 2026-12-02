@@ -96,4 +96,6 @@ Included skills:
 - `interacting-with-project-runtime`: Execute and verify project logic in real-time using a persistent Kotlin REPL with full classpath access.
 - `verifying-compose-ui`: Visually audit Compose UI components by rendering them to images from the project runtime.
 
+Gradle publishes its own skills at [gradle/gradle-skills](https://github.com/gradle/gradle-skills); install them from there. Its `gradle-best-practices` skill audits a build against Gradle's best practices, which these skills leave to it. Its `gradle-wrapper-upgrade` skill acts only in a POSIX shell, while `authoring-gradle-builds` upgrades the wrapper through the `gradle` tool on any OS.
+
 For instructions on how to use these skills, see the [Agent Skills](https://gradle-mcp.rnett.dev/latest/skills/) documentation.

@@ -74,8 +74,6 @@ class SkillToolsTest : BaseMcpServerTest() {
     @Test
     fun `skills zip contains exactly the five-name inventory`() {
         val zipEntries = mutableSetOf<String>()
-        var hasBestPracticesIndex = false
-        var hasBestPracticesCorpus = false
         var hasIncludedBuildsRef = false
         var hasCompositeBuildsRef = false
         javaClass.classLoader.getResourceAsStream("skills.zip")!!.use { stream ->
@@ -84,15 +82,6 @@ class SkillToolsTest : BaseMcpServerTest() {
                 while (entry != null) {
                     if (!entry.isDirectory) {
                         zipEntries.add(entry.name.substringBefore("/"))
-                        if (entry.name == "authoring-gradle-builds/references/best-practices/_index.md") {
-                            hasBestPracticesIndex = true
-                        }
-                        if (entry.name.startsWith("authoring-gradle-builds/references/best-practices/") &&
-                            entry.name.endsWith(".md") &&
-                            entry.name != "authoring-gradle-builds/references/best-practices/_index.md"
-                        ) {
-                            hasBestPracticesCorpus = true
-                        }
                         if (entry.name == "using-gradle/references/included-builds.md") {
                             hasIncludedBuildsRef = true
                         }
@@ -106,14 +95,6 @@ class SkillToolsTest : BaseMcpServerTest() {
         }
 
         assertEquals(expectedInventory, zipEntries, "skills.zip entries must exactly equal the five-name inventory")
-        assertTrue(
-            hasBestPracticesIndex,
-            "skills.zip must contain the generated best-practices index (authoring-gradle-builds/references/best-practices/_index.md)"
-        )
-        assertTrue(
-            hasBestPracticesCorpus,
-            "skills.zip must contain generated best-practices corpus files under authoring-gradle-builds/references/best-practices/"
-        )
         assertTrue(
             hasIncludedBuildsRef,
             "skills.zip must contain using-gradle/references/included-builds.md"

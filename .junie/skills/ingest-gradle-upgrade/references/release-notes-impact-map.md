@@ -43,7 +43,6 @@ Compatibility tables (update rows to NEW):
 
 Upgrade-guide / release-notes pointers (validate page names and links per delta):
 - `authoring-gradle-builds/references/upgrading-and-release-notes.md:7-12` — this reference is itself an upgrade artifact: its page pointers and gotchas move with every delta
-- `authoring-gradle-builds/references/build-health-assessment.md:11`
 
 `afterEvaluate` hunks (safety rule applies to any edit near them — see the shipped-skills checklist):
 - `authoring-gradle-builds/SKILL.md:31`
@@ -65,7 +64,6 @@ Low-churn skills: `interacting-with-project-runtime` and `verifying-compose-ui` 
 - Docs ingestion: `src/main/kotlin/dev/rnett/gradle/mcp/dependencies/gradle/docs/{ContentExtractorService,GradleDocsIndexService,GradleDocsService,HtmlConverter,MarkdownService}.kt`
 - REPL stack (embedded Kotlin/Groovy version changes): `src/main/kotlin/dev/rnett/gradle/mcp/repl/{ReplManager,ReplEnvironmentService}.kt`; `repl-worker/` (`GlobalResponder`, `KotlinScriptEvaluator`, `Logger`, `ReplOutputStream`, `ReplWorker`, `Responder`, `ResultRenderer` + tests); `repl-shared/` (`ReplProtocol.kt`)
 - Build scripts: `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`
-- Best-practices generator: `best-practices-generator/` (`build.gradle.kts`, `src/main/kotlin/dev/rnett/gradle/mcp/bestpractices/GenerateBestPracticesDoc.kt`, test + fixtures)
 - Version-pinned tests (review, don't blindly bump — some pin OLD versions deliberately):
   - `src/test/kotlin/dev/rnett/gradle/mcp/GradleVersionServiceTest.kt` (8.7/8.6)
   - `src/test/kotlin/dev/rnett/gradle/mcp/tools/GradleDocsVersionDetectionTest.kt` (8.5/7.6.3)

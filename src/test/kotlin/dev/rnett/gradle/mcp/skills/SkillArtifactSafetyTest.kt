@@ -19,7 +19,6 @@ class SkillArtifactSafetyTest {
     private val negativeContextMarkers = listOf(
         "prohibited",
         "Avoid `afterEvaluate`",
-        "avoid-afterevaluate",
         "Don't Do This",
         "removes `afterEvaluate`",
     )

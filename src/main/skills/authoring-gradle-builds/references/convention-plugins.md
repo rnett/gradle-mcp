@@ -16,6 +16,5 @@ Shared build policy lives in precompiled script plugins in a `build-logic` inclu
 ## More info
 
 - Convention plugins: `gradle_docs(path="userguide/implementing_gradle_plugins_convention.md")`
-- Structuring builds: `gradle_docs(path="userguide/best_practices_structuring_builds.md")`
+- Structuring builds: `gradle_docs(path="userguide/best_practices_structuring_builds.md")`, whose rationale for this page is in Favor `build-logic` composite builds: `gradle_docs(path="userguide/best_practices_structuring_builds.md#favor_composite_builds", version="current")` and Use convention plugins: `gradle_docs(path="userguide/best_practices_structuring_builds.md#use_convention_plugins", version="current")`
 - Kotlin DSL and precompiled script plugins: `gradle_docs(path="userguide/kotlin_dsl.md")`
-- Rationale: [Favor `build-logic` composite builds](best-practices/favor-build-logic-composite-builds-for-build-logic.md), [Use convention plugins](best-practices/use-convention-plugins-for-common-build-logic.md)

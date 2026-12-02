@@ -14,7 +14,7 @@ Lazy properties, managed objects and containers: the model that keeps configurat
 
 ## Reading values
 
-Wire properties to each other with `set(provider)`, `map`, `flatMap`, `zip` and `orElse`, and call `get()` only where the value is consumed: a task action, a work action, a value source's `obtain()`. A `get()` during configuration freezes the value at that moment, so a later `set` by the user or another plugin is silently lost, and it drops the task dependency a provider from a task output would have carried ([rationale](best-practices/do-not-call-get-on-a-provider-outside-a-task-action.md)).
+Wire properties to each other with `set(provider)`, `map`, `flatMap`, `zip` and `orElse`, and call `get()` only where the value is consumed: a task action, a work action, a value source's `obtain()`. A `get()` during configuration freezes the value at that moment, so a later `set` by the user or another plugin is silently lost, and it drops the task dependency a provider from a task output would have carried (rationale: `gradle_docs(path="userguide/best_practices_tasks.md#avoid_provider_get_outside_task_action", version="current")`).
 
 `providers.provider { ... }` is not a way to defer work to execution. Gradle may evaluate the lambda during configuration, for example when the configuration cache stores the graph, so file, network or process work inside it still runs at configuration time. Put that work in a task action, or in a value source when configuration really needs the result.
 
@@ -61,7 +61,7 @@ Declare properties abstract and let Gradle create the object (`objects.newInstan
 - `File("relative/path")` resolves against the process's working directory, which is the daemon's, not the project's; use `layout.projectDirectory` and `layout.buildDirectory`.
 - Keep paths as providers until a task action resolves them. A `File` captured in a task field or extension freezes a path that should have followed `buildDirectory` and other configuration.
 - `zipTree` and `tarTree` don't unpack anything until the tree is read, so pass them as inputs instead of expanding archives during configuration. As task inputs they are hashed by content, so a changed entry invalidates the task.
-- Iterating or resolving a file collection at configuration time realizes it early ([rationale](best-practices/avoid-using-eager-apis-on-file-collections.md)). `Copy`, `Sync` and `Delete` are in `gradle_docs(path="userguide/working_with_files.md")`.
+- Iterating or resolving a file collection at configuration time realizes it early (rationale: `gradle_docs(path="userguide/best_practices_tasks.md#avoid_eager_file_collection_apis", version="current")`). `Copy`, `Sync` and `Delete` are in `gradle_docs(path="userguide/working_with_files.md")`.
 
 ## Dataflow actions
 

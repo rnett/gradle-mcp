@@ -21,4 +21,4 @@ CI is another environment running the same build, not a second build definition:
 - Build cache: `gradle_docs(path="userguide/build_cache.md")`
 - Configuration cache requirements: `gradle_docs(path="userguide/configuration_cache_requirements.md")`
 - `gradle.properties` and the build environment: `gradle_docs(path="userguide/build_environment.md")`
-- Rationale: [Use the build cache](best-practices/use-the-build-cache.md), [Use the configuration cache](best-practices/use-the-configuration-cache.md), [Set build flags in `gradle.properties`](best-practices/set-build-flags-in-gradle-properties.md)
+- Rationale: Use the build cache: `gradle_docs(path="userguide/best_practices_performance.md#use_build_cache", version="current")`; Use the configuration cache: `gradle_docs(path="userguide/best_practices_performance.md#use_configuration_cache", version="current")`; Set build flags in `gradle.properties`: `gradle_docs(path="userguide/best_practices_general.md#use_the_gradle_properties_file", version="current")`

@@ -6,7 +6,7 @@ description: |
   ## Positive Triggers (when to activate)
   - The Gradle wrapper of this repo was just bumped in `gradle/wrapper/gradle-wrapper.properties` (or the bump is in flight) and the new version's implications must be ingested.
   - Asked to "ingest the Gradle upgrade", "sync the repo/skills with Gradle <version>", or "update our skills/docs for the new Gradle version".
-  - Auditing whether shipped skills, the generated best-practices corpus, or version-sensitive repo code are still accurate after a wrapper upgrade.
+  - Auditing whether shipped skills or version-sensitive repo code are still accurate after a wrapper upgrade.
 
   ## Negative Triggers (when NOT to activate)
   - Performing the wrapper bump itself (make the upgrade, then come here to ingest it).
@@ -16,11 +16,11 @@ description: |
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.3.1"
+  version: "1.4.0"
 ---
 # Ingest Gradle Upgrade
 
-Post-upgrade maintenance process for this repository. After the Gradle wrapper version is bumped, ingest the release notes, upgrade guides, and linked documentation for the new version, then update (a) this repo's code and tooling, (b) the shipped Gradle MCP skills under `src/main/skills/`, and (c) the generated best-practices corpus, so everything stays accurate for the new version.
+Post-upgrade maintenance process for this repository. After the Gradle wrapper version is bumped, ingest the release notes, upgrade guides, and linked documentation for the new version, then update (a) this repo's code and tooling and (b) the shipped Gradle MCP skills under `src/main/skills/`, so everything stays accurate for the new version.
 
 **More info**: Do all documentation research through `gradle_docs` pinned to explicit versions: `gradle_docs(path="release-notes.md", version="<v>")`, `gradle_docs(path="userguide/upgrading_version_<N>.md", version="<v>")`, and `gradle_docs(query="tag:<scope> <term>", version="<v>")` with scopes `userguide`, `dsl`, `release-notes`, `best-practices`, `upgrading`, `javadoc`, `samples`. Version resolution is explicit `version` → wrapper auto-detection via `projectRoot` → latest stable; always pass `version` explicitly here, because old and new behavior must be distinguished. Use `gradle_docs(path=".", version="<v>")` to list a version's doc page tree. Sourcing boundary: release enumeration (which versions exist and must be read) comes from the official versions metadata endpoint `https://services.gradle.org/versions/all` (workflow step 2.1) and supplies version metadata only; all documentation content is read exclusively through `gradle_docs`.
 
@@ -35,8 +35,7 @@ Post-upgrade maintenance process for this repository. After the Gradle wrapper v
 In scope:
 1. This repo's own code and tooling: build scripts, the Tooling API layer, init scripts, docs/version services, tests.
 2. Shipped skills under `src/main/skills/`: SKILL.md bodies, references, compatibility tables, lifecycle language, and `gradle_docs` pointers.
-3. The generated best-practices corpus — regenerated, never hand-edited.
-4. Records: wrapper version line in `.junie/playbook.md`; `Build Verification` record in `AGENTS.md`.
+3. Records: wrapper version line in `.junie/playbook.md`; `Build Verification` record in `AGENTS.md`.
 
 Out of scope: the wrapper bump itself; changes to other projects; new feature work discovered while reading the notes (record as follow-ups, do not implement here).
 
@@ -48,10 +47,9 @@ Out of scope: the wrapper bump itself; changes to other projects; new feature wo
 4. **Canonical enumeration only.** The release-notes reading set comes from the official final-releases list (step 2.1); upgrade-guide block selection comes from the anchor rule `OLD < T <= NEW` applied within every spanned version-family guide (step 3.1). Never derive either set from heading prose or memory.
 5. **Sourcing boundary.** All documentation content — release notes, upgrade guides, and linked documentation pages — is read exclusively through `gradle_docs`, never from web-search paraphrase. The only sanctioned non-`gradle_docs` source is the official versions metadata endpoint `https://services.gradle.org/versions/all` (step 2.1), which is used solely to enumerate which releases exist; it supplies version metadata and nothing else.
 6. **One ledger, one disposition unit.** The ledger's row unit is the material item: every material item in every walked source gets exactly one row. Walked source units that contain zero material items — top-level release-notes sections, in-range upgrade-guide blocks, crossed-major guide sections — each get exactly one sentinel row (`no material items — <reason>`); sentinel rows are coverage evidence, not dispositions. Every change traces to a ledger row.
-7. **Regenerate, don't hand-edit, the best-practices corpus.** `generateBestPracticesDoc` owns that content.
-8. **Shipped-skill edits follow the shipped-skill rules.** Load [Shipped Skills Update Checklist](references/shipped-skills-update-checklist.md) before touching `src/main/skills/`.
-9. **Ingestion ends in verification.** `./gradlew check` green (or green except explicitly named known pre-existing failures), plus an updated `.junie/playbook.md`.
-10. **The ingested version is CURRENT, not future.** Facts about NEW behavior that describe the current state of Gradle are written as plain current-state guidance, with no version label. Version anchors (`**Gradle N:**` / `as of N`) are reserved for version-specific facts — behavior only true under the ingested version (deprecation/removal timelines, incubating or lifecycle status, version numbers, transitional previews) — and for past notes about older versions. Never write `N+`-suffixed future-labelled notes (e.g. `**9.7+:**`): an `N+` suffix claims the fact holds for every later version and becomes wrong as soon as the next version ships, while anchored notes age into past notes naturally as later versions ship.
+7. **Shipped-skill edits follow the shipped-skill rules.** Load [Shipped Skills Update Checklist](references/shipped-skills-update-checklist.md) before touching `src/main/skills/`.
+8. **Ingestion ends in verification.** `./gradlew check` green (or green except explicitly named known pre-existing failures), plus an updated `.junie/playbook.md`.
+9. **The ingested version is CURRENT, not future.** Facts about NEW behavior that describe the current state of Gradle are written as plain current-state guidance, with no version label. Version anchors (`**Gradle N:**` / `as of N`) are reserved for version-specific facts — behavior only true under the ingested version (deprecation/removal timelines, incubating or lifecycle status, version numbers, transitional previews) — and for past notes about older versions. Never write `N+`-suffixed future-labelled notes (e.g. `**9.7+:**`): an `N+` suffix claims the fact holds for every later version and becomes wrong as soon as the next version ships, while anchored notes age into past notes naturally as later versions ship.
 
 ## Materiality and the Ledger Contract
 
@@ -142,17 +140,10 @@ Load [Shipped Skills Update Checklist](references/shipped-skills-update-checklis
 4. Add new known-issue caveats to the relevant troubleshooting content; drop caveats made obsolete by fixes.
 5. Bump frontmatter `metadata.version` for every skill materially changed; keep any new reference linked from its SKILL.md; respect the `afterEvaluate` safety rule.
 
-### 7. Regenerate the Best-Practices Corpus
-
-Run `./gradlew generateBestPracticesDoc`. The task targets `-PgradleDocsVersion=<v>` when passed, otherwise the running Gradle version (`gradle.gradleVersion`) — NEW once the wrapper bump is in effect. **Regenerates cleanly** means:
-1. The task succeeds against NEW. It fails loudly when the new docs structure breaks extraction: the failure message is `No Gradle best-practices pages were extracted for version <v>. Examined entries include: <examined entries>`. If it fails, fix the `:best-practices-generator` module and rerun before proceeding.
-2. Review the regenerated files under `build/generated/skills/authoring-gradle-builds/references/best-practices/` (`_index.md` plus per-section files) for material drift caused by the upgrade — sections appearing/disappearing or guidance contradicting the new release notes.
-Nothing is committed from this step: the output lives under the gitignored `build/` tree and is regenerated on every build; `zipSkills` merges it into `authoring-gradle-builds/references` inside `skills.zip`. Never hand-edit generated corpus files.
-
-### 8. Verify and Record
+### 7. Verify and Record
 
 1. Run `./gradlew check verifySkillsList` — unit tests (including the skill artifact safety test), `verifyToolsList`, the `integrationTest` and `treeSitterTest` suites (both wired into `check`), and the skills-list sync check. `verifySkillsList` is not wired into `check`, so name it explicitly.
-2. If execution-layer code changed, note that `integrationTest` already runs inside `check` (step 8.1); the pre-existing `JavaReplIntegrationTest.initializationError` / `KotlinReplIntegrationTest.basic execution works()` REPL failures are known — name them, don't silently tolerate new ones.
+2. If execution-layer code changed, note that `integrationTest` already runs inside `check` (step 7.1); the pre-existing `JavaReplIntegrationTest.initializationError` / `KotlinReplIntegrationTest.basic execution works()` REPL failures are known — name them, don't silently tolerate new ones.
 3. Run `./gradlew :updateToolsList` only if Kotlin tool metadata changed.
 4. Update the records: the wrapper version line in `.junie/playbook.md`; the `Build Verification` record (date, command, result, context) in `AGENTS.md`.
 5. Report: the version delta and its class, the ledger with dispositions, skills changed with version bumps, and verification results.
@@ -163,11 +154,10 @@ Nothing is committed from this step: the output lives under the gitignored `buil
 2. Enumeration complete: every final release in `(OLD, NEW]` read; every material item in every walked source has a ledger row, and every walked source unit with zero material items — every top-level section of every release-notes document read, every in-range `changes_T` block across all spanned version-family guides, every crossed-major guide section walked — has exactly one sentinel row.
 3. All material items with project-code impact implemented and covered by tests; deprecations from in-range blocks resolved.
 4. All material items with shipped-skill impact applied per the shipped-skills checklist; `metadata.version` bumped where material; `SkillArtifactSafetyTest` and `verifySkillsList` pass.
-5. Best-practices corpus regenerates cleanly against NEW (task success + drift review; generator fixed if it failed).
-6. `./gradlew check` green (or green except explicitly named known pre-existing failures).
-7. Records updated: wrapper version line in `.junie/playbook.md`; `Build Verification` record in `AGENTS.md`.
+5. `./gradlew check` green (or green except explicitly named known pre-existing failures).
+6. Records updated: wrapper version line in `.junie/playbook.md`; `Build Verification` record in `AGENTS.md`.
 
 ## Reference Discovery
 
 - Load [Release Notes Impact Map](references/release-notes-impact-map.md) at step 4 (triage): release-notes domain → repo code surfaces and shipped-skill surfaces, hotspot inventories with file:line evidence, discovery grep patterns, and lifecycle-language rules.
-- Load [Shipped Skills Update Checklist](references/shipped-skills-update-checklist.md) at step 6, and before any edit under `src/main/skills/`: shipping pipeline, edit rules, inventory-change procedure, corpus regeneration, and verification commands.
+- Load [Shipped Skills Update Checklist](references/shipped-skills-update-checklist.md) at step 6, and before any edit under `src/main/skills/`: shipping pipeline, edit rules, inventory-change procedure, and verification commands.
