@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.0.18-SNAPSHOT",
+    "title": "0.0.18-SNAPSHOT",
+    "aliases": [
+      "snapshot"
+    ]
+  },
+  {
     "version": "0.0.18",
     "title": "0.0.18",
     "aliases": [
