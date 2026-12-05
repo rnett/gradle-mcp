@@ -6,7 +6,6 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.fir.extensions.FirReplHistoryProvider
 import org.jetbrains.kotlin.fir.symbols.impl.FirReplSnippetSymbol
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplCompiler
-import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplEvaluator
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.ScriptDiagnosticsMessageCollector
 import org.jetbrains.kotlin.scripting.compiler.plugin.services.firReplHistoryProvider
 import org.jetbrains.kotlin.scripting.compiler.plugin.services.isReplSnippetSource
@@ -29,6 +28,7 @@ import kotlin.script.experimental.api.defaultImports
 import kotlin.script.experimental.api.implicitReceivers
 import kotlin.script.experimental.api.repl
 import kotlin.script.experimental.host.ScriptingHostConfiguration
+import kotlin.script.experimental.jvm.K2ReplEvaluator
 import kotlin.script.experimental.jvm.baseClassLoader
 import kotlin.script.experimental.jvm.defaultJvmScriptingHostConfiguration
 import kotlin.script.experimental.jvm.jvm
@@ -121,7 +121,7 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         val snippet = object : SourceCode {
             override val text: String = code
             override val name: String = "_$snippetId"
-            override val locationId: String? = null
+            override val locationId: String? = "$name.kts"
         }
 
         // Kotlin's REPL adds a snippet to its history while resolving it and never removes it, so a snippet that
@@ -237,6 +237,10 @@ private class ReplSnippetHistory : FirReplHistoryProvider() {
     override fun isFirstSnippet(symbol: FirReplSnippetSymbol): Boolean = snippets.firstOrNull() == symbol
 
     override fun getSnippetCount(): Int = snippets.size
+
+    override fun removeSnippets(symbols: Collection<FirReplSnippetSymbol>) {
+        snippets.removeAll(symbols)
+    }
 
     /** Removes every snippet added after the history held [count]. */
     fun truncateTo(count: Int) {

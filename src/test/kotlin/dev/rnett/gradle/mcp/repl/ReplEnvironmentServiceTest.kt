@@ -58,9 +58,19 @@ class ReplEnvironmentServiceTest {
             """.trimIndent()
             )
 
+            buildScript(
+                """
+                plugins {
+                    kotlin("jvm") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" apply false
+                    kotlin("multiplatform") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" apply false
+                    kotlin("plugin.serialization") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" apply false
+                }
+            """.trimIndent()
+            )
+
             subproject(
                 "kotlin-jvm", buildScript = """
-                plugins { kotlin("jvm") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" }
+                plugins { kotlin("jvm") }
                 repositories { mavenCentral() }
                 kotlin { jvmToolchain(17) }
                 dependencies { implementation(kotlin("stdlib")) }
@@ -89,7 +99,7 @@ class ReplEnvironmentServiceTest {
 
             subproject(
                 "kmp-project", buildScript = """
-                plugins { kotlin("multiplatform") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" }
+                plugins { kotlin("multiplatform") }
                 repositories { mavenCentral() }
                 kotlin { jvm() }
                 tasks.register("createSource") {
@@ -106,7 +116,7 @@ class ReplEnvironmentServiceTest {
             subproject(
                 "kotlin-java-mixed", buildScript = """
                 plugins { 
-                    kotlin("jvm") version "${TestFixturesBuildConfig.KOTLIN_VERSION}"
+                    kotlin("jvm")
                     java
                 }
                 repositories { mavenCentral() }
@@ -115,7 +125,7 @@ class ReplEnvironmentServiceTest {
 
             subproject(
                 "clean-test", buildScript = """
-                plugins { kotlin("jvm") version "${TestFixturesBuildConfig.KOTLIN_VERSION}" }
+                plugins { kotlin("jvm") }
                 repositories { mavenCentral() }
                 tasks.register("createSource") {
                     doLast {
@@ -131,8 +141,8 @@ class ReplEnvironmentServiceTest {
             subproject(
                 "compiler-args", buildScript = """
                 plugins {
-                    kotlin("jvm") version "${TestFixturesBuildConfig.KOTLIN_VERSION}"
-                    kotlin("plugin.serialization") version "${TestFixturesBuildConfig.KOTLIN_VERSION}"
+                    kotlin("jvm")
+                    kotlin("plugin.serialization")
                 }
                 repositories { mavenCentral() }
                 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
