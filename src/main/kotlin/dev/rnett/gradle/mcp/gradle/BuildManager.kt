@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.gradle.build.freeze
+import dev.rnett.gradle.mcp.shortRandomId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,8 +22,7 @@ import kotlin.time.Instant
 
 @OptIn(ExperimentalAtomicApi::class)
 class BuildManager : AutoCloseable {
-    // Random rather than counted, so an ID held from before a restart names no build instead of a newer one.
-    fun newId() = BuildId("b-" + (1..ID_LENGTH).map { ID_CHARS.random() }.joinToString(""))
+    fun newId() = BuildId(shortRandomId("b-"))
 
     private val builds = ConcurrentHashMap<BuildId, Build>()
     private val lastAccess = ConcurrentHashMap<BuildId, Instant>()
@@ -123,10 +123,5 @@ class BuildManager : AutoCloseable {
         if (!closed.compareAndSet(false, true)) return
         builds.values.filterIsInstance<RunningBuild>().forEach { it.stop() }
         scope.cancel()
-    }
-
-    private companion object {
-        const val ID_LENGTH = 8
-        const val ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
     }
 }

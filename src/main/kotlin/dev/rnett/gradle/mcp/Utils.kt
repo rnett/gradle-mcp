@@ -37,6 +37,14 @@ inline fun <T, R> Collection<T>.mapToSet(block: (T) -> R): Set<R> = buildSet(thi
     this@mapToSet.mapTo(this, block)
 }
 
+private const val SHORT_ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+/**
+ * [prefix] and eight random lowercase letters and digits, such as `b-t2kelt7i`: the IDs the server hands agents,
+ * short so they copy cheaply and reliably, and random so one held from before a restart names nothing instead of something newer.
+ */
+fun shortRandomId(prefix: String): String = prefix + (1..8).map { SHORT_ID_CHARS.random() }.joinToString("")
+
 fun String.expandPath(): String {
     val path = if (this.startsWith("~")) {
         val home = System.getProperty("user.home")

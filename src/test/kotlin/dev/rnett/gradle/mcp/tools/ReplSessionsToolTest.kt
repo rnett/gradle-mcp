@@ -23,6 +23,7 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -119,6 +120,15 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
     private fun assertUnknownSession(result: CallToolResult, sessionId: String) {
         assertTrue(result.isError == true, "Expected an error, but got: ${result.text}")
         assertEquals("No REPL session has ID $sessionId. Call `start` without a `sessionId` to begin a new session.", result.text)
+    }
+
+    @Test
+    fun `start mints short, distinct session IDs`() = runTest {
+        val ids = listOf(startNew(), startNew())
+
+        val pattern = Regex("s-[0-9a-z]{8}")
+        assertTrue(ids.all { pattern.matches(it) }, "IDs not matching $pattern: $ids")
+        assertNotEquals(ids[0], ids[1])
     }
 
     @Test

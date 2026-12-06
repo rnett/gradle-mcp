@@ -3,9 +3,8 @@ package dev.rnett.gradle.mcp.gradle.build
 import dev.rnett.gradle.mcp.gradle.ProblemAggregation
 import dev.rnett.gradle.mcp.gradle.ProblemSeverity
 import dev.rnett.gradle.mcp.mapToSet
+import dev.rnett.gradle.mcp.shortRandomId
 import org.gradle.tooling.Failure
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 data class FailureContent(
     val message: String?,
@@ -17,14 +16,12 @@ data class FailureContent(
 class FailureIndexer {
     private val indexes = java.util.concurrent.ConcurrentHashMap<FailureContent, dev.rnett.gradle.mcp.gradle.build.FailureId>()
 
-    @OptIn(ExperimentalUuidApi::class)
-    fun index(content: FailureContent): dev.rnett.gradle.mcp.gradle.build.FailureId = indexes.computeIfAbsent(content) { dev.rnett.gradle.mcp.gradle.build.FailureId(Uuid.random().toString()) }
+    fun index(content: FailureContent): dev.rnett.gradle.mcp.gradle.build.FailureId = indexes.computeIfAbsent(content) { dev.rnett.gradle.mcp.gradle.build.FailureId(shortRandomId("f-")) }
 
     fun withIndex(content: FailureContent): dev.rnett.gradle.mcp.gradle.build.Failure =
         dev.rnett.gradle.mcp.gradle.build.Failure(index(content), content.message, content.description, content.causes.map { withIndex(it) }, content.problemAggregations)
 }
 
-@OptIn(ExperimentalUuidApi::class)
 internal fun Failure.toContent(): FailureContent {
     val accumulator = ProblemsAccumulator()
 

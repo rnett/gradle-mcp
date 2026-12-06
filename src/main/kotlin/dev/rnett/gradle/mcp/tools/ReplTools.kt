@@ -10,6 +10,7 @@ import dev.rnett.gradle.mcp.repl.ReplManager
 import dev.rnett.gradle.mcp.repl.ReplRequest
 import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplStartException
+import dev.rnett.gradle.mcp.shortRandomId
 import dev.rnett.gradle.mcp.utils.EnvProvider
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
@@ -18,7 +19,6 @@ import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
-import java.util.UUID
 import kotlin.time.ExperimentalTime
 
 class ReplTools(
@@ -120,7 +120,7 @@ class ReplTools(
             return CallToolResult(listOf(TextContent(e.message ?: "Failed to resolve REPL environment")), isError = true)
         }
 
-        val sessionId = args.sessionId ?: UUID.randomUUID().toString()
+        val sessionId = args.sessionId ?: shortRandomId("s-")
 
         val baseEnv = when (args.envSource) {
             EnvSource.NONE -> emptyMap()
