@@ -14,7 +14,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -26,7 +25,6 @@ class BuildManager : AutoCloseable {
 
     private val builds = ConcurrentHashMap<BuildId, Build>()
     private val lastAccess = ConcurrentHashMap<BuildId, Instant>()
-    private val latestFinished = AtomicReference<FinishedBuild?>(null)
     private val closed = AtomicBoolean(false)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -71,7 +69,6 @@ class BuildManager : AutoCloseable {
     fun storeResult(result: FinishedBuild) {
         val frozen = result.freeze()
         builds[frozen.id] = frozen
-        latestFinished.store(frozen)
         updateAccess(frozen.id)
     }
 
@@ -90,22 +87,9 @@ class BuildManager : AutoCloseable {
     fun stopAndRemove(id: BuildId) {
         val build = builds.remove(id)
         lastAccess.remove(id)
-        // Use CAS to avoid wiping a concurrently-stored newer build.
-        val current = latestFinished.load()
-        if (current?.id == id) {
-            latestFinished.compareAndSet(current, null)
-        }
         if (build is RunningBuild && build.isRunning) {
             build.stop()
         }
-    }
-
-    fun require(buildId: BuildId?): Build {
-        if (buildId == null)
-            return latestFinished.load()
-                ?: latestFinished(1).firstOrNull()
-                ?: error("No latest result - this MCP server has not ran any builds that completed in the last 60m or that have been evicted")
-        return getBuild(buildId) ?: throw IllegalArgumentException("Unknown or expired build ID: $buildId")
     }
 
     fun latestFinished(limit: Int = 1): List<FinishedBuild> {
