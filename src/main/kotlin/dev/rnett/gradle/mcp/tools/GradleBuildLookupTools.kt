@@ -591,7 +591,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             getLatestBuildsOutput(args, false)
         } else {
             val build = buildResults.getBuild(args.buildId)
-                ?: throw IllegalArgumentException("Unknown or expired build ID: ${args.buildId}")
+                ?: throw unknownBuildIdError(args.buildId)
 
             val rawOutput = when (args.kind) {
                 QueryKind.DASHBOARD -> getDashboardOutput(build, args)
@@ -655,7 +655,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, progressReporter ->
         var build = buildResults.getBuild(args.buildId)
-            ?: throw IllegalArgumentException("Unknown or expired build ID: ${args.buildId}")
+            ?: throw unknownBuildIdError(args.buildId)
 
         val waitForRegex = args.waitFor?.toRegex()
         val waitForTask = args.waitForTask

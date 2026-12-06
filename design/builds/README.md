@@ -65,6 +65,8 @@ The agent controls the build's environment: whether it inherits the server's env
 
 A name or prefix that matches exactly one item expands it; an exact name wins over longer names it is a prefix of. A finished build that wrote a configuration-cache report gives the report's path for the agent to open.
 
+A Build ID is short and random, so one held from before the server restarted, or a mistyped one, names no build; `query_build`, `wait_build` and stopping a build then say that no build has that ID and how to carry on.
+
 ## Not this
 
 - Not for reading Gradle's source code. That's [dependency sources](../dependency-sources/README.md).

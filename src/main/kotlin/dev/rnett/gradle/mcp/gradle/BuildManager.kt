@@ -13,7 +13,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
@@ -22,8 +21,8 @@ import kotlin.time.Instant
 
 @OptIn(ExperimentalAtomicApi::class)
 class BuildManager : AutoCloseable {
-    private val counter = AtomicInt(1)
-    fun newId() = BuildId("b-${counter.fetchAndAdd(1)}")
+    // Random rather than counted, so an ID held from before a restart names no build instead of a newer one.
+    fun newId() = BuildId("b-" + (1..ID_LENGTH).map { ID_CHARS.random() }.joinToString(""))
 
     private val builds = ConcurrentHashMap<BuildId, Build>()
     private val lastAccess = ConcurrentHashMap<BuildId, Instant>()
@@ -124,5 +123,10 @@ class BuildManager : AutoCloseable {
         if (!closed.compareAndSet(false, true)) return
         builds.values.filterIsInstance<RunningBuild>().forEach { it.stop() }
         scope.cancel()
+    }
+
+    private companion object {
+        const val ID_LENGTH = 8
+        const val ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
     }
 }

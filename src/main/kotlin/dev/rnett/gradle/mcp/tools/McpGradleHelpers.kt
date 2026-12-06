@@ -1,6 +1,7 @@
 package dev.rnett.gradle.mcp.tools
 
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
@@ -23,3 +24,8 @@ suspend inline fun GradleProvider.doBuild(
     )
     return running.awaitFinished()
 }
+
+fun unknownBuildIdError(id: BuildId) = IllegalArgumentException(
+    "No build has the ID $id. A finished build is dropped an hour after it was last read, and no build survives a restart of the server. " +
+        "Run the build again, or call `${ToolNames.QUERY_BUILD}` without a `buildId` to list the builds this server has."
+)

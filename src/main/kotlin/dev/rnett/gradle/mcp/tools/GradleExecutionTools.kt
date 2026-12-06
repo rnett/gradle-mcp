@@ -50,8 +50,11 @@ class GradleExecutionTools(
         """.trimMargin()
     ) { it, progressReporter ->
         if (it.stopBuildId != null) {
-            val build = gradleProvider.buildManager.getBuild(it.stopBuildId) as? RunningBuild
-                ?: throw IllegalArgumentException("Build ${it.stopBuildId} is not running or not found")
+            val build = when (val found = gradleProvider.buildManager.getBuild(it.stopBuildId)) {
+                null -> throw unknownBuildIdError(it.stopBuildId)
+                is RunningBuild -> found
+                else -> throw IllegalArgumentException("Build ${it.stopBuildId} has already finished, so there is nothing to stop.")
+            }
             build.stop()
             return@tool ToolCallResult("Build ${it.stopBuildId} stopped")
         }
