@@ -52,8 +52,6 @@ bin/
 /.playwright-mcp/
 
 /.worktrees/
-/.junie/temp
-/.junie/plans
 /reports/
 /design/plans/
 /design/references/

@@ -59,7 +59,7 @@ Upgrading the wrapper stays in the authoring skill, through the `wrapper` task i
 
 `install_gradle_skills` extracts the bundled skills into the directory the agent names, first removing older copies of these skills (found by the author marker in their front matter) unless told not to. Developers can also copy them by hand or install them from the Context7 registry. The docs site lists the skills from the same descriptions the build checks.
 
-For the maintainer, each Gradle release is ingested with a repository-local skill (`.junie/skills/ingest-gradle-upgrade`): upgrade the wrapper, review what changed, update the shipped skills and bump their versions.
+For the maintainer, each Gradle release is ingested by hand: upgrade the wrapper, review what changed, update the shipped skills and bump their versions.
 
 ## Not this
 
