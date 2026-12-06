@@ -1,6 +1,6 @@
 # Dependency sources
 
-Reading and searching the source code of a project's dependencies, its plugins, the JDK it builds against, and Gradle itself, so an agent learns an API from its source instead of guessing it. Shell tools can't do this because the sources aren't on disk until something downloads them. The tools are `read_dependency_sources` and `search_dependency_sources`.
+Reading and searching the source code of a project's dependencies, its plugins, the JDK it builds against, and Gradle itself, so an agent learns an API from its source instead of guessing it. Shell tools can't do this because the sources aren't on disk until something downloads them. The tools are `read_dependency_sources` and `search_dependency_sources`. The feature is frozen (where it's heading).
 
 ## What it does
 
@@ -27,7 +27,7 @@ The first call on a scope asks Gradle for the dependencies and downloads, extrac
 
 ## Where it's heading
 
-Source reading, indexing and search move to sources-mcp, a separate server being built to take them over. These tools retire once it does what they do, and nothing new is built here meanwhile. The README already tells users the move is coming. What sources-mcp covers so far, against these tools, is in [research](../research/sources-mcp.md).
+Source reading, indexing and search move to sources-mcp, a separate server being built to take them over, whose own design now plans the takeover. Until then these tools are frozen: they are no longer developed here, fixes included, and stay as they are. They retire once an agent can learn through sources-mcp everything they let it learn, using its own search and file reading on sources-mcp's tree wherever those serve, rather than once sources-mcp has a tool matching each of these. The README already tells users the move is coming. What sources-mcp covers so far, against these tools, is in [research](../research/sources-mcp.md).
 
 These ideas for the source tools go with the move for sources-mcp to weigh, the first four in the order they were planned:
 
@@ -42,7 +42,10 @@ These ideas for the source tools go with the move for sources-mcp to weigh, the 
 
 ## Notes
 
-- Cache cleanup is only half built. Old scope trees are pruned after 24 hours, but only when a call misses the in-process cache. Unreferenced artifacts are never removed, except when the cache format version changes, and stale lock files are never pruned.
+- Cache cleanup is only half built. Old scope trees are pruned after 24 hours, but only when a call misses the in-process cache. Unreferenced artifacts are never removed, except when the cache format version changes, and stale lock files are never pruned. Neither is Gradle's own source for a version no project uses any more. On the maintainer's machine on 2026-12-05 the artifact cache held about 5.2 GB in some 2,100 entries, and Gradle's source another 600 MB for five versions.
+- A library with no published sources, or whose sources fail to download or extract, is left out of the scope tree with nothing in the output saying so, and the cached tree keeps the gap until `fresh`. When Gradle fails to resolve the sources at all, its error reaches only the build's console. Found 2026-12-05.
+- In real use from 2026-11-29 to 12-04, a repeat search took about a second at the median, but one in ten took 25 seconds or more. The cause isn't known.
+- `fresh` on Gradle's own source deletes and re-downloads that version, though nothing about it changes between calls.
 - Each new server process asks Gradle again for a scope's dependencies, though the artifacts are reused. Two processes resolving the same scope at once can both run Gradle.
 - In declaration search, `*` in a qualified name crosses dots, as a Lucene wildcard does. The old spec wanted it to match one segment, with `**` for many.
 - Declaration results have no symbol kind, and there's no way to search for only interfaces, say. The parser captures the kind but it isn't stored.

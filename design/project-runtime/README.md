@@ -2,6 +2,35 @@
 
 Running Kotlin against the project's own classes and dependencies, for when an agent needs to see what code actually does rather than read it: check a utility's output, probe state, try an API, or render a Compose UI and look at it. The tool is `kotlin_repl`, with the `interacting-with-project-runtime` and `verifying-compose-ui` [skills](../skills/README.md) as its guides.
 
+## Who uses it
+
+**Agents** run snippets and read what comes back. The **developer** whose project it is runs the sessions' JVMs on their machine, decides whether a snippet may reach outside its session, and often looks at the renders an agent made for them. Agents use it in two modes:
+
+- **A probe.** A few snippets to see what one piece of code does with some inputs, or how an API really behaves, in a session started for the purpose and stopped minutes later.
+- **A UI check.** A session on a test source set with Compose's UI-test libraries, held for a sitting. The agent renders each state of a screen at the sizes it cares about, crops details, dumps semantics, drives keys, pointer and clock, measures what it sees, and restarts the session after each fix to the sources. The renders often go in front of the developer for review.
+
+## Principles
+
+- **It runs the project's real code, not a sandbox.** A snippet has the project's classes and dependencies, its JVM and the developer's environment, so what it shows is what the code really does. The price is that a snippet can write files, call services or change databases the code is wired to, so the agent asks the developer before running anything with effects outside the session.
+
+## User requirements
+
+- An agent can run Kotlin against any source set of the project, test source sets included, with dependencies the source set lacks added for the session, without touching build files.
+- An agent can write snippet code that relies on the project's compiler plugins, such as a `@Serializable` class or a composable, and where it's possible on its annotation processors, as it would in the project's sources.
+- An agent can build up state over a run of snippets, and a snippet that fails leaves that state as it was before the snippet ran.
+- An agent can pick up its own changes to the sources in the session it holds, in one call.
+- An agent can see a composable, a whole screen or one part of it, as an image at the size and density it picks, after driving it with keys, pointer and clock as a UI test would, and can keep that image to show the developer.
+- An agent learns from a failed snippet what failed and where, in terms of its own code rather than the REPL's internals.
+- An agent learns when its session has ended, by idling out or by crashing, with what the session printed last, and can bring it back under the same ID.
+- The developer decides whether a snippet may do anything outside its session, such as writing files or calling services.
+
+## Non-functional requirements
+
+- **Faithful to the project.** A snippet compiles and behaves as the same code would in the project's sources: on its classpath and JVM, with its compiler plugins and its build settings. Where it can't, the agent is told why.
+- **Whatever versions the project is on.** It works on every Kotlin, Gradle and JVM version that Kotlin and Gradle themselves still support, as broadly as they allow, and ideally uses the project's own Kotlin and JVM rather than versions of its own.
+- **Quick once started.** A snippet comes back as fast as its code runs, renders included. Starting a session, or restarting it to pick up a change to the sources, may cost a Gradle build of the source set; the less a restart costs, the better.
+- **Apart from the server.** The project's classes and dependencies never meet the server's own, so neither can break the other.
+
 ## What it does
 
 `kotlin_repl` starts a session on one project and source set: Gradle builds that source set's classpath, optionally with extra dependencies, environment and opt-ins, and a separate JVM starts a Kotlin REPL on it. Snippets the agent runs keep their state between calls. A snippet that doesn't compile leaves no trace in later snippets, and neither does one that throws while it runs, apart from what it did before it threw, such as output or changes to earlier snippets' values. None of its declarations or imports stay: a name it redeclared keeps its earlier value, and a new name is an unresolved-reference error, never a leftover default like `0`. A snippet can return rich output through the injected `responder`: images (a rendered Compose `ImageBitmap` comes back as a PNG the agent can see), Markdown and HTML.
@@ -14,12 +43,12 @@ Compose UI renders on the JVM through the same session, for desktop and multipla
 
 - Not for learning an API's shape. Reading its source with [dependency sources](../dependency-sources/README.md) is cheaper.
 - Not a way to change project files. The skill tells agents never to without the developer's approval.
-- No Android or other platform-specific rendering.
+- No rendering of Android-only or other platform-specific UI today.
 - No dedicated tool for rendering a Compose preview from a file and function name. Agents write the render snippet themselves, as the `verifying-compose-ui` skill shows.
 - No listing of running sessions. An agent keeps the ID `start` gave it, and a list would show it other agents' sessions, which are the ones it must not use.
 
 ## Where it's heading
 
-Nothing recorded beyond the product's direction.
+Nothing firm. Maybe rendering Compose UI from Android modules, though that may not be possible yet; perhaps Compose for JS and Wasm too; and perhaps a REPL that runs Kotlin compiled to Wasm, or something like it.
 
 ## Notes

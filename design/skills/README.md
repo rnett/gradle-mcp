@@ -2,6 +2,45 @@
 
 The agent skills the server ships: guides that teach an agent how to do Gradle work well with these tools, loaded by the agent when its task matches. They carry the judgment the tools can't, such as which tool to use first, what never to do to a build, and how current Gradle wants things written. The tool is `install_gradle_skills`.
 
+## Who uses it
+
+The **agent** meets the skills in two ways. At the start of every session it sees only each skill's name and description, in a listing shared with every other skill the developer has installed, and decides from that alone whether one fits its task. Once it loads a skill, mid-task, it reads the body and then only the references for the problem in hand: a failing build to triage, a module to add, a variant conflict to untangle.
+
+The **developer** installs the skills once, usually by asking their agent to right after setting up the server, and rarely thinks about them again. Some copy them by hand or install them from Context7 instead, and some install Gradle's own skills beside them.
+
+The **maintainer** keeps the skills right as Gradle moves on. Renovate bumps the wrapper on its own, and the skills catch up when the maintainer runs an ingest over the releases since the last one. Between ingests, the maintainer corrects a passage when an agent is seen following it into a mistake.
+
+## Principles
+
+- **Only what an agent would get wrong.** A capable model already knows most of Gradle, so a skill carries the judgment it lacks (which tool first, what never to do to a build, what changed in recent releases) and sends it to the docs for the rest. That keeps a skill short enough to read mid-task, at the cost of leaving out topics an agent already handles well.
+- **Progressive discovery of the Gradle docs.** The skills are a path into the docs that narrows as the task does: the listing leads to a skill, the skill to a reference, and each topic to the docs page that covers it, read through the server for the project's version. An agent reaches the right page without searching for it, at the cost of a call for each page it reads.
+
+## User requirements
+
+- From the skill listing alone, an agent can tell which skill fits what it's about to do, and which neighbour to use instead.
+- With a skill loaded, an agent avoids the Gradle mistakes it would otherwise make: reaching for the shell instead of the tools, doing something to a build it can't take back, or writing a build the way an older Gradle wanted.
+- What a skill tells an agent holds for the project's own Gradle version, and where an older wrapper changes what to run, the skill says so.
+- Wherever a topic has Gradle docs worth reading, the skill leads the agent to the page, through the server and for the project's Gradle version wherever that version has the page.
+- The developer installs or updates all the skills with one request to their agent and gets the skills that match the server they run. An update removes skills that no longer ship and leaves every skill of the developer's own untouched.
+- An agent can tell whether the skills it has installed are older than the server's, and reinstall them when they are.
+- An installed skill is whole, references included, whichever way the developer installed it.
+- After a Gradle release, the maintainer can find what in the shipped skills that release made wrong.
+- The maintainer learns from the build or CI, not from memory, when a Gradle minor release is still waiting for its ingest.
+
+## Non-functional requirements
+
+- **Any agent that loads skills.** The skills work in every coding agent that loads Agent Skills from a directory, and rely on nothing in the format that only some of them read.
+- **A small share of the listing.** All five descriptions together take a small share of the skill listing, so in agents that cap it the developer's own skills keep their descriptions too ([research](../research/agent-skills-clients.md)).
+- **Any operating system.** Every step a skill asks for works the same on Windows as on Linux and macOS.
+- **Current with Gradle.** The shipped skills catch up with each Gradle minor release before the next server release. Patch releases need no ingest.
+
+## Things and words
+
+- **Skill listing**: the name and description of every installed skill, which an agent sees before it loads any of them. Until a skill is loaded, its description is all the agent knows of it.
+- **Reference**: a file beside a skill's body that the agent reads only when its topic comes up.
+- **Author marker**: the line in each skill's front matter naming this repository, by which an install recognises our copies.
+- **Ingest**: the maintainer's pass over a Gradle release, bringing the shipped skills in line with it.
+
 ## What it does
 
 Five skills ship with the server, split by what the agent is doing:
@@ -29,9 +68,12 @@ For the maintainer, each Gradle release is ingested with a repository-local skil
 - Skills don't duplicate tool reference. Exact parameters live in the tool descriptions.
 - Not a Gradle textbook. What a capable model already knows about Gradle stays out; a skill carries what an agent gets wrong and points at the docs for the rest.
 - No build audits. Auditing a build against Gradle's best practices is Gradle's `gradle-best-practices` skill, which we suggest rather than ship, vendor or fetch at install.
+- Not for keeping a developer's own edits to installed copies. An update replaces our copies as shipped.
 
 ## Where it's heading
 
-- Distributing skills through the MCP server itself, which the docs site lists as future work. MCP's skills extension, in beta, now allows it; it waits on the Kotlin SDK supporting the extension ([research](../research/mcp-clients.md)).
+- Skills served through the MCP server itself, replacing installation and its upkeep: an agent gets the skills that match the server it's talking to, with nothing for the developer to install, update or clean up. The docs site lists it as future work. MCP's skills extension, in beta, now allows it; it waits on the Kotlin SDK supporting the extension ([research](../research/mcp-clients.md)).
 
 ## Notes
+
+- When the skills directory can't be written to, `install_gradle_skills` has already removed the old copies before it fails partway through copying, so some skills are left missing; the call does return the error. Read from the code (`SkillTools.kt:52-60,85`), not run.

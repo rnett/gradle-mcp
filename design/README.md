@@ -2,7 +2,7 @@
 
 An MCP server that lets AI agents work with Gradle builds the way a developer at an IDE would: run builds and read their results, see the resolved dependency graph, read and search the source of dependencies, the JDK and Gradle itself, look things up in the Gradle docs for the right Gradle version, and run code against the project's classes. It also ships agent skills that teach agents how to do Gradle work well with these tools.
 
-It isn't a CI system, a build-file editor, or a general code search engine. It works on a project on the same machine as the agent, and it is never meant to be reachable from the internet.
+It isn't a CI system, a build-file editor, or a general code search engine.
 
 ## Who uses it
 
@@ -22,6 +22,24 @@ An agent meets the server in a few modes:
 - **Right for this project over generally right.** Docs follow the project's Gradle version, sources follow the project's resolved dependencies and JDK, and builds run on the JVM the project asks for.
 - **Fail loudly over degrading quietly.** A cancelled dependency report, an unresolvable doc fragment or a lock that can't be taken returns an error the agent can act on, never a silently partial result or a hang.
 - **Trust the local caller.** Inputs such as regexes are trusted; the server runs on the developer's machine for their agent.
+
+## User requirements
+
+- An agent can tell from a tool's description when to use it rather than the shell or a web search, and from each result what to call next, without trial calls.
+- An agent gets what it asked for and no more, and can always reach the rest: a narrower filter, the next page, one item expanded, or the whole text in a file.
+- An agent's answers are for the project in front of it: its Gradle version, its resolved dependencies and the JVM it builds on.
+- When a call can't do what was asked, the agent is told so and what to try instead, rather than getting a partial answer passed off as whole or waiting with no end.
+- An agent can cancel a call it no longer needs and run calls side by side.
+- Agents sharing one server, or one machine, never stop or change each other's builds and sessions.
+
+## Non-functional requirements
+
+- **Where it runs.** On the developer's own machine, Windows, macOS or Linux, beside the agent and the project, on JDK 21 or newer. The client launches it, or several clients connect to one running server. It is never reachable from beyond that machine, and has no authentication.
+- **Every client alike.** It behaves the same in the agents it's built for, Claude Code, Codex, opencode, pi and Antigravity, and relies on nothing only some of them support. Other clients get no work of their own.
+- **Results arrive whole.** Each result fits inside what those clients show the agent without cutting it or moving it to a file.
+- **Quick after the first call.** A call that needs Gradle to run, or the first on a project, may wait while Gradle resolves, downloads or indexes; reads, searches and queries over what's already there come back at once.
+- **No hangs.** Anything waiting on a lock, the network or another process gives up with an error, and long work reports progress while it runs.
+- **Light on the machine.** Downloads and indexes are shared across projects and server processes rather than repeated. Builds and REPL sessions the server starts for an agent end with the server at the latest, and a REPL session sooner once it sits idle; Gradle's daemons follow Gradle's own rules.
 
 ## Things and words
 

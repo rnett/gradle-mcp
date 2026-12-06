@@ -2,6 +2,41 @@
 
 How the developer installs and connects the server, what they can configure, and the behaviour every tool shares. The developer sets this up once; after that, agents see only the tools and the server's instructions.
 
+## Who uses it
+
+The **developer** sets it up: one entry in their MCP client's config, a default project, perhaps one server shared by several clients. Which of those it is depends on the agent's harness, so a server launched by its client and one shared server are both everyday use. After that they come back to it only when something changes or goes wrong: a new client or machine, a build that needs something from their environment, a call that failed and sent them to the log, a disk filling up. **Agents** never call it as such, but meet it in every session: the server's instructions when they connect, and the conventions every tool follows for the project root, progress, paging, cancellation and errors. The **maintainer** releases it, and a release reaches developers the next time their client starts the server.
+
+## Principles
+
+- **Every start runs the newest release, by default.** The documented install line asks jbang for the latest release each time the server starts, so developers have no upgrade step and agents always get the tools and skills as they are now, which the product's decision against backward compatibility relies on. The price is that each start checks Maven Central first, and a bad release reaches everyone at their next restart; a developer who can't take that names a release instead.
+- **Configured once, chosen per call.** The server takes only what has to be settled before the first call: the default project root, where it keeps its files, and how clients reach it. Everything else, such as the project, the JVM or a build's environment, the agent chooses on the call, so the same call means the same thing in every client and on every machine. In exchange, an agent repeats those choices on each call.
+
+## User requirements
+
+- The developer can add the server to their MCP client with one config entry, without cloning or building anything, and the agent's next session uses it.
+- The developer can run one server that several clients and agents use at once, each on its own project.
+- A developer who needs to stay on one release can name it in the install line.
+- The developer can find the server's log when a call goes wrong, and choose where the log and the caches live.
+- An agent learns as it connects to use these tools for Gradle work rather than the shell, and which Gradle release is current, and is told when the server couldn't check and is using its own version instead.
+- An agent that leaves out the project root works on the developer's default project, and is told plainly when there is none.
+- An agent holding a Build ID or session from before the server restarted is told it no longer exists, and is never handed another build or session in its place.
+- The maintainer can ship a release that reaches developers at their next client restart, with no edit to the catalog or the install line.
+
+## Non-functional requirements
+
+These are beyond the product's own.
+
+- **Windows, macOS and Linux alike.** It installs and behaves the same on each, including how it links, locks and deletes files.
+- **Starts without the network.** Starting waits only seconds on the network, and with none it starts from the release already downloaded, with its own Gradle version standing in for the latest ([research](../research/jbang.md)).
+- **Bounded on disk.** What it keeps, caches and logs alike, stays in check without the developer clearing it by hand: what no call has used for about a month goes.
+- **No secrets in the log, ideally.** The developer should be able to attach the log to an issue, so the server doesn't write the values of their environment, their tokens or their credentials into it.
+
+## Things and words
+
+- **Server instructions**: what a client hands the agent when it connects, before any tool is loaded: why to use these tools over the shell, and the latest stable Gradle release.
+- **Client-launched** and **shared server**: the server a client starts for itself over stdio, which ends when the client closes, and one started with `server` that several clients reach over Streamable HTTP.
+- **Working directory**: `~/.mcps/rnett-gradle-mcp`, where the server keeps its caches, locks and logs.
+
 ## What it does
 
 The server needs JDK 21 or newer and is run with jbang, either from the `gradle-mcp@rnett` catalog alias (`gradle-mcp-snapshot@rnett` for snapshots) or by its Maven Central coordinates. With no arguments it speaks MCP over stdio, which is what MCP clients launch by default. With `server` or `streamable-http` it serves Streamable HTTP on port 47813 instead, for clients that connect to a running server.

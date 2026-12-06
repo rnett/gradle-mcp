@@ -6,7 +6,15 @@ The app's tests fail with `NoSuchMethodError` from Jackson. The agent calls `ins
 
 ## The upgrade pass story
 
-The developer asks the agent to bring dependencies up to date before a release. The agent asks for updates only, stable versions only, across the build. It gets a list of fourteen dependencies, each with current and latest version and the projects that use it, two marked as skipped because their repository was unreachable. It updates the version catalog, runs the build (the [red test story](../builds/stories.md#the-red-test-story) when a test breaks), and reports the two it couldn't check.
+The developer asks the agent to bring dependencies up to date before a release. The agent asks for updates only, stable versions only, across the build. It gets about twenty dependencies and plugins, each with its current and newest version and the projects that use it, and two marked as skipped because their check failed. Eight of the twenty are Jackson modules, and a report filtered to `com\.fasterxml\.jackson.*` shows each selected by a constraint from the Jackson BOM the build imports, so the agent moves the BOM once rather than eight versions. It updates the version catalog, asks for updates again to see that nothing it meant to move was left behind, runs the build (the [red test story](../builds/stories.md#the-red-test-story) when a test breaks), and tells the developer which two it couldn't check, so they can look at that repository.
+
+## The major upgrade story
+
+The developer asks to move the app to Ktor 3. The agent lists Ktor's released versions and picks the newest stable 3.x, then asks for the consumers of `io\.ktor:.*` across the build. Besides the app's own declarations, a third-party API client brings in Ktor 2. After bumping the catalog it runs the report again and sees every Ktor module at 3.x, the client's request for 2.x having lost a conflict. Compile errors send it to Ktor 3's source to rewrite the calls (the [after a dependency bump story](../dependency-sources/stories.md#the-after-a-dependency-bump-story)). Since the client was built against Ktor 2, the agent runs the tests that go through it and tells the developer the client is now running on a version it wasn't built for.
+
+## The security fix story
+
+A scanner flags the version of an XML library deep in the app's runtime classpath as vulnerable, fixed in a later release. The agent asks for the consumers of that library across the build and finds two libraries that pull it in. An update check filtered to those two finds no newer release of either. So the agent adds a constraint at the fixed version, runs the report again straight away, and sees the fixed version selected by the constraint in every configuration that had the old one. It runs the tests, and tells the developer that the two libraries now run on a newer version than they asked for.
 
 ## The adding a library story
 

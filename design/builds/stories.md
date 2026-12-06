@@ -18,4 +18,8 @@ A project pins its daemon to Java 21 in `gradle/gradle-daemon-jvm.properties`, w
 
 ## The afternoon of iterating story
 
-Over an afternoon, an agent working through a feature runs about forty builds: quick foreground compiles after each edit, the module's tests a dozen times, a full `check` in the background while it writes docs, and one build with a scan the developer asked to see. When the background `check` fails, it goes back to that Build ID an hour later, reads the failed tasks and the skip reasons of the tasks that didn't run, and checks which plugin registered the failing one. Each call returns a few dozen lines, so the whole afternoon's builds cost less context than one raw console would have.
+Over an afternoon, an agent working through a feature runs dozens of builds: a quick foreground compile after each edit, the module's tests again and again, and a full `check` in the background while it writes docs. Plenty of them fail. A compile error shows in the summary with its file and line. A failing test is read by name in the tests view. Once, an edit to a build file breaks configuration, and the agent reads the problems report before opening the file.
+
+Halfway through, the background `check` ends as failed with Gradle's message that its daemon disappeared, most often a sign it ran out of memory. The agent tells the developer, and the next build starts a fresh daemon. The rerun of `check` fails on a task, and forty minutes after it finished the agent goes back to that Build ID, reads the failed task and the skip reasons of the tasks that didn't run, and checks which plugin registered the failing one. The developer wants to see one build in a scan, so the agent runs that one with a scan and hands over the link.
+
+Each call returns a few dozen lines, so the whole afternoon's builds cost less context than one raw console would have.

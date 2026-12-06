@@ -2,6 +2,34 @@
 
 The resolved dependency graph as Gradle sees it, so an agent can answer "which version is on the classpath and why", "who pulls this in", and "what can I upgrade" without reading build files, which miss transitive and dynamic versions. The tools are `inspect_dependencies` and `lookup_maven_versions`.
 
+## Who uses it
+
+Agents use it on the developer's behalf, at four kinds of moment:
+
+- **A classpath surprise mid-task.** A `NoSuchMethodError`, a test classpath that differs from main, a plugin dragging in an old library. One library in one configuration, answered quickly so the fix can follow.
+- **Before adding a library.** The newest release, and whether the project already has it, in a call or two.
+- **Upgrades.** A pass over every declared dependency and plugin when the developer asks for one, often before a release; moving one library to a new major version; or forcing a fixed version of a vulnerable library the project gets transitively. A pass is occasional, needs the network and can take a while, and its result is a list the agent works through; each upgrade ends with the agent checking which version now wins everywhere it's used.
+- **Planning a change to the graph.** Who would be affected by dropping or moving a dependency, traced edge by edge across the build.
+
+The developer asks for these, reviews the edits the agent makes from them, and owns what update checks go through: the repositories the build declares, their credentials and any proxy.
+
+## User requirements
+
+- An agent can find out which version of a library a project's configuration actually uses, transitive dependencies and plugins included, without reading build files.
+- An agent can see why that version won: it was the one asked for, it won a conflict, or a constraint or platform chose it.
+- An agent can see what pulls a dependency in directly, and follow those links back to the declaration that brings it.
+- An agent can check whether the project already has a library, at any depth, before adding it.
+- An agent can list in one call every declared dependency and plugin across the build that has a newer release, with its current and newest version and where it's used, and can limit that to stable releases or to versions matching a pattern.
+- An agent can tell which dependencies couldn't be checked for updates, so a missing update is never read as "up to date".
+- An agent can confirm that a version of a library or plugin has been released, and when, before writing it into a build, for anything published to Maven Central, Google's Maven repository or the Gradle Plugin Portal.
+
+## Non-functional requirements
+
+- **Exactly what Gradle resolved.** Versions, reasons and links are Gradle's own resolution of that configuration on this machine at the time of the call, never inferred from build files.
+- **Current, without running the same build twice.** Every answer reflects the build files as they stand, even straight after an edit. A slightly different question about a build Gradle has already resolved, such as the same report narrowed another way or with consumers, shouldn't need Gradle to run again, and when Gradle does run, configuring the build should stay short. Today every report runs Gradle again; answering from one run is on the [roadmap](../roadmap.md).
+- **The network only when asked.** A report needs only what resolving the build already needs, so it works offline or behind a proxy wherever the build does. Update checks and version lookups go out to the network, and only when the agent asks for them.
+- **Release data is current.** An update check asks the repositories at the time of the call rather than trusting a cached answer. A version lookup sees a release once deps.dev has it, which for a widely used library is usually within the hour ([research](../research/deps-dev.md)).
+
 ## What it does
 
 `inspect_dependencies` runs a dependency report on a project, or narrows it to one configuration or source set. It shows each dependency with the version Gradle selected, why (a conflict, a constraint, the requested version), whether it's direct, and the configuration it came from. Plugins on the build classpath are included by default under `buildscript:` configurations and can be left out. Configurations Kotlin Multiplatform uses internally are hidden.
@@ -21,9 +49,8 @@ Update checks are opt-in, because they go to the project's repositories over the
 
 ## Where it's heading
 
-Nothing recorded beyond the product's direction. Giving each dependency in a source view a file of its dependencies and consumers is under [dependency sources](../dependency-sources/README.md).
+Nothing recorded beyond the product's direction and the [roadmap](../roadmap.md), where answering questions about one build from one Gradle run waits to be designed across the questions agents ask of a build. Giving each dependency in a source view a file of its dependencies and consumers is under [dependency sources](../dependency-sources/README.md).
 
 ## Notes
 
 - Progress for a source download during a dependency report counts configurations, twice each, not artifacts, and shows no line per artifact.
-- `lookup_maven_versions` turns any failure, network errors included, into "no versions found".
