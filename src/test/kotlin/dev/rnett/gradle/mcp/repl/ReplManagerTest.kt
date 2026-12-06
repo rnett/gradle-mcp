@@ -1,6 +1,8 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.TestFixturesBuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
+import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.delay
@@ -9,8 +11,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ReplManagerTest {
 
@@ -20,40 +24,21 @@ class ReplManagerTest {
     private val config1 = ReplConfig(classpath = listOf("a.jar"))
     private val config2 = ReplConfig(classpath = listOf("b.jar"))
 
-    private fun createDummyJar(path: Path) {
-        val javaCode = """
-            public class DummyMain {
-                public static void main(String[] args) throws InterruptedException {
-                    System.out.println("Hello from stdout");
-                    System.err.println("Hello from stderr");
-                    Thread.sleep(2000);
-                }
+    /** A worker that reports ready and then runs until its stdin closes. */
+    private val runningWorker = """
+        public class ReplWorker {
+            public static void main(String[] args) throws Exception {
+                System.out.println("Hello from stdout");
+                System.err.println("Hello from stderr");
+                $READY_JAVA
+                while (System.in.read() != -1) { }
             }
-        """.trimIndent()
-        compileAndJar(path, "DummyMain", javaCode)
-    }
+        }
+    """.trimIndent()
 
-    private fun createExitDummyJar(path: Path) {
-        val javaCode = """
-            public class ExitDummyMain {
-                public static void main(String[] args) {
-                    System.out.println("Hello from stdout");
-                    System.err.println("Hello from stderr");
-                }
-            }
-        """.trimIndent()
-        compileAndJar(path, "ExitDummyMain", javaCode)
-    }
-
-    private fun compileAndJar(path: Path, className: String, javaCode: String) =
-        compileWorkerJar(tempDir, path, className, javaCode)
-
-    private fun createManager(
-        timeout: kotlin.time.Duration = 15.minutes,
-        checkInterval: kotlin.time.Duration = 1.minutes
-    ): DefaultReplManager {
-        val jarPath = tempDir.resolve("repl-worker.jar")
-        createDummyJar(jarPath)
+    private fun managerWithWorker(javaCode: String, name: String = "repl-worker"): DefaultReplManager {
+        val jarPath = tempDir.resolve("$name.jar")
+        compileWorkerJar(tempDir, jarPath, javaCode)
 
         val provider = mockk<BundledJarProvider>()
         every { provider.extractJar(any()) } returns jarPath
@@ -61,13 +46,15 @@ class ReplManagerTest {
         return DefaultReplManager(provider)
     }
 
+    private fun createManager(): DefaultReplManager = managerWithWorker(runningWorker)
+
     @Test
     fun `startSession creates new process when none exists`() = runTest {
         val manager = createManager()
-        val process = manager.startSession("session1", config1, "java")
-
         try {
-            // No-op, just ensure it didn't throw
+            val started = manager.startSession("session1", config1, "java", emptyList())
+            assertTrue(started.process.isAlive)
+            assertEquals(emptyList(), started.setupDiagnostics)
         } finally {
             manager.closeAll()
         }
@@ -76,7 +63,7 @@ class ReplManagerTest {
     @Test
     fun `getSession returns same process for same session`() = runTest {
         val manager = createManager()
-        val process1 = manager.startSession("session1", config1, "java")
+        val process1 = manager.startSession("session1", config1, "java", emptyList()).process
         val status = manager.getSession("session1")
 
         try {
@@ -91,8 +78,8 @@ class ReplManagerTest {
     fun `startSession replaces existing process`() = runTest {
         val manager = createManager()
         try {
-            val process1 = manager.startSession("session1", config1, "java")
-            val process2 = manager.startSession("session1", config2, "java")
+            val process1 = manager.startSession("session1", config1, "java", emptyList()).process
+            val process2 = manager.startSession("session1", config2, "java", emptyList()).process
 
             kotlin.test.assertNotSame(process1, process2)
             kotlin.test.assertFalse(process1.isAlive)
@@ -112,7 +99,7 @@ class ReplManagerTest {
     @Test
     fun `terminateSession kills the process`() = runTest {
         val manager = createManager()
-        val process = manager.startSession("session1", config1, "java")
+        val process = manager.startSession("session1", config1, "java", emptyList()).process
 
         manager.terminateSession("session1")
         assert(!process.isAlive)
@@ -121,8 +108,8 @@ class ReplManagerTest {
     @Test
     fun `closeAll kills all processes`() = runTest {
         val manager = createManager()
-        val process1 = manager.startSession("session1", config1, "java")
-        val process2 = manager.startSession("session2", config1, "java")
+        val process1 = manager.startSession("session1", config1, "java", emptyList()).process
+        val process2 = manager.startSession("session2", config1, "java", emptyList()).process
 
         manager.closeAll()
 
@@ -131,35 +118,117 @@ class ReplManagerTest {
     }
 
     @Test
-    fun `getSession updates activity timer`() = runTest {
-        val manager = createManager(timeout = 2.seconds) // Longer timeout
-        manager.startSession("session1", config1, "java")
+    fun `startSession returns what the compiler reported while setting up`() = runTest {
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) throws Exception {
+                    System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Ready\",\"diagnostics\":[\"ERROR: plugin x failed to load\"]}");
+                    System.out.flush();
+                    while (System.in.read() != -1) { }
+                }
+            }
+            """.trimIndent()
+        )
+        try {
+            val started = manager.startSession("session1", config1, "java", emptyList())
+            assertEquals(listOf("ERROR: plugin x failed to load"), started.setupDiagnostics)
+        } finally {
+            manager.closeAll()
+        }
+    }
 
-        // Wait a bit, then get session. This should reset the timer.
-        // We use a small wait so the process might still be alive (though it crashes immediately due to dummy jar issues in some environments)
-        // If it returns null, it's because it died.
-        // To truly test this we'd need to mock the process or use a better dummy.
-        // But for now, let's just ensure it's called and we can check the lastActivity if we could access it.
-        // Since ReplSession is private, we can't easily check lastActivity.
+    @Test
+    fun `startSession fails with the worker's message when its setup fails, leaving no worker`() = runTest {
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) {
+                    System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.InternalError\",\"message\":\"no compiler on the classpath\"}");
+                    System.out.flush();
+                    System.exit(2);
+                }
+            }
+            """.trimIndent()
+        )
+        try {
+            val failure = assertFailsWith<ReplStartException> { manager.startSession("session1", config1, "java", emptyList()) }
+            assertEquals("no compiler on the classpath", failure.message)
+            assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
+    }
 
-        val status = manager.getSession("session1")
-        // It might be null if it died already, which is fine for this test's constraints if we can't fix the dummy.
-        // Let's try to make the dummy better or just skip the isAlive check for this test if possible? No, it's in the manager.
+    // The worker's libraries, from this JVM's classpath, without the Kotlin compiler the project's Gradle would resolve.
+    private val workerLibrariesWithoutCompiler = listOf(Unit::class.java, kotlinx.serialization.json.Json::class.java, kotlinx.serialization.KSerializer::class.java, kotlinx.coroutines.CoroutineScope::class.java)
+        .map { java.io.File(it.protectionDomain.codeSource.location.toURI()).absolutePath }
+        .distinct()
 
-        manager.closeAll()
+    @Test
+    fun `the real worker without a compiler on its classpath fails to start with its message, leaving no worker`() = runTest {
+        val java = ProcessHandle.current().info().command().get()
+        val manager = DefaultReplManager(DefaultBundledJarProvider(tempDir))
+        try {
+            val failure = assertFailsWith<ReplStartException> { manager.startSession("session1", config1, java, workerLibrariesWithoutCompiler) }
+            assertTrue(failure.message!!.startsWith("The REPL worker couldn't set up Kotlin's REPL: java.lang.NoClassDefFoundError"), failure.message)
+            assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `the real worker failing to link Kotlin newer than its own says to update gradle-mcp`() = runTest {
+        // The missing compiler classes fail setup with a NoClassDefFoundError, the LinkageError a changed REPL API would throw.
+        val newerKotlin = "99.0.0"
+        val java = ProcessHandle.current().info().command().get()
+        val manager = DefaultReplManager(DefaultBundledJarProvider(tempDir))
+        try {
+            val failure = assertFailsWith<ReplStartException> {
+                manager.startSession("session1", config1.copy(kotlinVersion = newerKotlin), java, workerLibrariesWithoutCompiler)
+            }
+            assertTrue(failure.message!!.startsWith("Kotlin $newerKotlin is newer than this gradle-mcp supports (up to ${TestFixturesBuildConfig.KOTLIN_VERSION})"), failure.message)
+            assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `startSession fails with its exit and output when the worker exits before it's ready`() = runTest {
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) {
+                    System.err.println("Error: could not find or load main class");
+                    System.exit(3);
+                }
+            }
+            """.trimIndent()
+        )
+        try {
+            val failure = assertFailsWith<ReplStartException> { manager.startSession("session1", config1, "java", emptyList()) }
+            assertTrue(failure.message!!.contains("exit code 3"), failure.message)
+            assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
     }
 
     @Test
     fun `getSession returns terminated status for finished process`() = runTest {
-        val manager = createManager()
-        val jarPath = tempDir.resolve("repl-worker-exit.jar")
-        createExitDummyJar(jarPath)
-
-        val provider = mockk<BundledJarProvider>()
-        every { provider.extractJar(any()) } returns jarPath
-
-        val exitManager = DefaultReplManager(provider)
-        exitManager.startSession("session1", config1, "java")
+        val exitManager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) {
+                    System.out.println("Hello from stdout");
+                    $READY_JAVA
+                }
+            }
+            """.trimIndent(), "repl-worker-exit"
+        )
+        exitManager.startSession("session1", config1, "java", emptyList())
 
         // Wait for it to exit
         var status: ReplSession? = null
@@ -184,23 +253,18 @@ class ReplManagerTest {
 
     @Test
     fun `sendRequest on a worker that idled out says it ended after 15 idle minutes`() = runTest {
-        val jarPath = tempDir.resolve("repl-worker-idle.jar")
-        compileAndJar(
-            jarPath, "ReplWorkerIdle", """
-            public class ReplWorkerIdle {
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
                 public static void main(String[] args) {
+                    $READY_JAVA
                     System.exit(${ReplResponse.IDLE_EXIT_CODE});
                 }
             }
-        """.trimIndent()
+            """.trimIndent(), "repl-worker-idle"
         )
-
-        val provider = mockk<BundledJarProvider>()
-        every { provider.extractJar(any()) } returns jarPath
-
-        val manager = DefaultReplManager(provider)
         try {
-            val process = manager.startSession("session1", config1, "java")
+            val process = manager.startSession("session1", config1, "java", emptyList()).process
             process.waitFor()
 
             val responses = manager.sendRequest("session1", ReplRequest("1 + 1")).toList()
@@ -217,17 +281,17 @@ class ReplManagerTest {
 
     @Test
     fun `sendRequest communicates with process via RPC prefix`() = runTest {
-        val jarPath = tempDir.resolve("repl-worker-rpc.jar")
-        compileAndJar(
-            jarPath, "ReplWorkerTest", """
+        val manager = managerWithWorker(
+            """
             import java.util.Scanner;
-            public class ReplWorkerTest {
+            public class ReplWorker {
                 public static void main(String[] args) {
                     System.out.println("Starting ReplWorkerTest");
                     Scanner scanner = new Scanner(System.in);
                     if (scanner.hasNextLine()) {
                         scanner.nextLine(); // read config
                     }
+                    $READY_JAVA
                     while (scanner.hasNextLine()) {
                         String line = scanner.nextLine();
                         System.out.println("Received line: " + line);
@@ -244,14 +308,9 @@ class ReplManagerTest {
                     }
                 }
             }
-        """.trimIndent()
+            """.trimIndent(), "repl-worker-rpc"
         )
-
-        val provider = mockk<BundledJarProvider>()
-        every { provider.extractJar(any()) } returns jarPath
-
-        val manager = DefaultReplManager(provider)
-        manager.startSession("session1", config1, "java")
+        manager.startSession("session1", config1, "java", emptyList())
 
         val responses = manager.sendRequest("session1", ReplRequest("print 1\nresult 2")).toList()
 
@@ -269,26 +328,18 @@ class ReplManagerTest {
 
     @Test
     fun `sendRequest handles broken pipe gracefully when worker crashes`() = runTest {
-        val jarPath = tempDir.resolve("repl-worker-crash.jar")
-        compileAndJar(
-            jarPath, "ReplWorkerCrash", """
-            public class ReplWorkerCrash {
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
                 public static void main(String[] args) {
-                    // Just exit immediately
+                    $READY_JAVA
                     System.exit(1);
                 }
             }
-        """.trimIndent()
+            """.trimIndent(), "repl-worker-crash"
         )
-
-        val provider = mockk<BundledJarProvider>()
-        every { provider.extractJar(any()) } returns jarPath
-
-        val manager = DefaultReplManager(provider)
-        manager.startSession("session1", config1, "java")
-
-        // Wait for it to die
-        delay(500)
+        val process = manager.startSession("session1", config1, "java", emptyList()).process
+        process.waitFor()
 
         val responses = manager.sendRequest("session1", ReplRequest("1 + 1")).toList()
 

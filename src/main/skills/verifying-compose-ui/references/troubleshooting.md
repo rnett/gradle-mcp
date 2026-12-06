@@ -27,7 +27,11 @@ runComposeUiTest {
 
 ## `Unresolved reference: runComposeUiTest`
 
-Import it from `androidx.compose.ui.test` and opt in with `@OptIn(ExperimentalTestApi::class)`. Older Compose Desktop versions name it differently; check the version on the classpath with `read_dependency_sources` before guessing an import.
+Import it from `androidx.compose.ui.test` and opt in to `androidx.compose.ui.test.ExperimentalTestApi` through `start`'s `optIn`. Older Compose Desktop versions name it differently; check the version on the classpath with `read_dependency_sources` before guessing an import.
+
+## `The compiler failed on this snippet: java.util.NoSuchElementException: List is empty`
+
+Kotlin 2.2's REPL compiler, which projects older than Kotlin 2.3 run on, crashes on an annotation on a snippet's top-level expression, such as `@OptIn(ExperimentalTestApi::class) runComposeUiTest { ... }`. Pass the opt-in through `start`'s `optIn` instead, or put the annotation on a function the snippet declares and calls.
 
 ## `Unresolved reference: responder`
 

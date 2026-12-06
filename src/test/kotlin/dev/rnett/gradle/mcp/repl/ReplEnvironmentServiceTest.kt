@@ -146,7 +146,13 @@ class ReplEnvironmentServiceTest {
                 }
                 repositories { mavenCentral() }
                 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-                    compilerOptions { freeCompilerArgs.add("-Xjvm-default=all") }
+                    compilerOptions {
+                        freeCompilerArgs.add("-Xjvm-default=all")
+                        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3)
+                        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3)
+                        optIn.add("kotlin.RequiresOptIn")
+                        progressiveMode.set(true)
+                    }
                 }
                 tasks.register("createSource") {
                     doLast {
@@ -221,6 +227,28 @@ class ReplEnvironmentServiceTest {
 
         val args = env.config.compilerArgs
         println("[DEBUG_LOG] Java-only Compiler Args: ${args}")
+    }
+
+    @Test
+    fun `a source set with no Kotlin compiles with the floor's Kotlin and gets its kotlin-stdlib`() = runTest(timeout = 300.seconds) {
+        val env = resolveEnv(complexProject, projectPath = ":java-only")
+        val floor = TestFixturesBuildConfig.KOTLIN_2_2_VERSION
+        kotlin.test.assertEquals(floor, env.config.kotlinVersion)
+        val stdlib = env.config.classpath.map { File(it).name }.filter { it.startsWith("kotlin-stdlib-") }
+        kotlin.test.assertEquals(listOf("kotlin-stdlib-$floor.jar"), stdlib, "Classpath: ${env.config.classpath}")
+        assertTrue(env.workerClasspath.any { File(it).name == "kotlin-compiler-embeddable-$floor.jar" }, "Worker classpath: ${env.workerClasspath}")
+    }
+
+    @Test
+    fun `a project on a supported Kotlin compiles with its own`() = runTest(timeout = 300.seconds) {
+        val env = resolveEnv(complexProject, projectPath = ":kotlin-jvm")
+        val version = TestFixturesBuildConfig.KOTLIN_VERSION
+        kotlin.test.assertEquals(version, env.config.kotlinVersion)
+        val workerJars = env.workerClasspath.map { File(it).name }
+        for (artifact in listOf("kotlin-compiler-embeddable", "kotlin-scripting-compiler-embeddable", "kotlin-scripting-jvm")) {
+            assertTrue("$artifact-$version.jar" in workerJars, "Worker classpath: $workerJars")
+        }
+        assertTrue(workerJars.any { it.startsWith("kotlinx-serialization-json") } && workerJars.any { it.startsWith("kotlinx-coroutines-core") }, "Worker classpath: $workerJars")
     }
 
     @Test
@@ -325,6 +353,8 @@ class ReplEnvironmentServiceTest {
         val args = env.config.compilerArgs
         println("[DEBUG_LOG] Compiler Args: $args")
         assert(args.contains("-Xjvm-default=all"))
+        val languageSettings = args.dropWhile { it != "-language-version" }
+        kotlin.test.assertEquals(listOf("-language-version", "2.3", "-api-version", "2.3", "-opt-in=kotlin.RequiresOptIn", "-progressive"), languageSettings)
 
         val cp = env.config.pluginsClasspath
         println("[DEBUG_LOG] Compiler Classpath: $cp")

@@ -13,11 +13,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.PrintStream
 import java.util.*
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.minutes
 
 class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
-
-    private val evaluator: KotlinScriptEvaluator = KotlinScriptEvaluator(config, ::sendResponse)
 
     fun run() = runBlocking {
         // Redirect stdout/stderr to capture them during evaluation
@@ -29,6 +28,17 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
         System.setErr(PrintStream(ReplOutputStream {
             sendResponse(ReplResponse.Output.Stderr(it))
         }, true))
+
+        // `start` waits for one of these two messages, so a worker that can't set up fails `start` rather than the first snippet.
+        val evaluator = try {
+            KotlinScriptEvaluator(config, ::sendResponse)
+        } catch (e: Throwable) {
+            Logger.error(ReplWorker::class, "Setting up Kotlin's REPL failed", e)
+            val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion) ?: "The REPL worker couldn't set up Kotlin's REPL: $e"
+            sendResponse(InternalError(message, e.stackTraceToString()))
+            exitProcess(SETUP_FAILED_EXIT_CODE)
+        }
+        sendResponse(ReplResponse.Ready(evaluator.setupDiagnostics))
 
         var lastActivity = System.currentTimeMillis()
 
@@ -91,6 +101,7 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
     }
 
     companion object {
+        private const val SETUP_FAILED_EXIT_CODE = 2
         private val json = Json { ignoreUnknownKeys = true }
         private val stdout = System.`out`
 

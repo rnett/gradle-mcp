@@ -1,5 +1,6 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
@@ -21,14 +22,15 @@ interface ReplEnvironmentService {
 
 data class ReplConfigWithJava(
     val config: ReplConfig,
-    val javaExecutable: String
+    val javaExecutable: String,
+    /** The worker's libraries and the session's Kotlin compiler, which the project's Gradle resolved. */
+    val workerClasspath: List<String>
 )
 
 class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEnvironmentService {
 
     companion object {
         private val LOGGER = LoggerFactory.getLogger(DefaultReplEnvironmentService::class.java)
-        private const val ENV_MARKER = "[gradle-mcp] [repl-env]"
     }
 
     context(progress: ProgressReporter)
@@ -48,7 +50,9 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
                     taskPath,
                     "-Pgradle-mcp.repl.project=$projectPath",
                     "-Pgradle-mcp.repl.sourceSet=$sourceSet",
-                    "-Pgradle-mcp.repl.additionalDependencies=${additionalDependencies.joinToString(";|;")}"
+                    "-Pgradle-mcp.repl.additionalDependencies=${additionalDependencies.joinToString(";|;")}",
+                    "-Pgradle-mcp.repl.fallbackKotlinVersion=${BuildConfig.REPL_FALLBACK_KOTLIN_VERSION}",
+                    "-Pgradle-mcp.repl.workerDependencies=${BuildConfig.REPL_WORKER_DEPENDENCIES}"
                 ),
                 requestedInitScripts = listOf(InitScriptNames.REPL_ENV)
             ),
@@ -60,41 +64,62 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
             throw RuntimeException("Failed to resolve REPL environment because Gradle task failed:\n${finished.toOutputString()}")
         }
 
-        val output = finished.consoleOutput.toString()
-        val envLines = output.lines().filter { it.contains(ENV_MARKER) }
-
-        val classpath = envLines.find { it.contains("classpath=") }?.substringAfter("classpath=")?.split(";")?.filter { it.isNotBlank() } ?: emptyList()
-        val javaExecutable = envLines.find { it.contains("javaExecutable=") }?.substringAfter("javaExecutable=")
-        val pluginsClasspath = envLines.find { it.contains("pluginsClasspath=") }?.substringAfter("pluginsClasspath=")?.split(";")?.filter { it.isNotBlank() } ?: emptyList()
-        val compilerPluginOptionsString = envLines.find { it.contains("compilerPluginOptions=") }?.substringAfter("compilerPluginOptions=")
-        val compilerPluginOptionsList = compilerPluginOptionsString?.split(";")?.filter { it.isNotBlank() } ?: emptyList()
-        val compilerArgs = envLines.find { it.contains("compilerArgs=") }?.substringAfter("compilerArgs=")?.split(";")?.filter { it.isNotBlank() } ?: emptyList()
-
-        if (javaExecutable == null) {
-            throw RuntimeException(
+        val environment = ReplEnvironmentOutput(finished.consoleOutput.toString())
+        val javaExecutable = environment.javaExecutable
+            ?: throw RuntimeException(
                 "No JVM target available for source set '$sourceSet' in project '$projectPath'. " +
                         "Ensure that the project has a JVM target (e.g., via the `kotlin(\"jvm\")` or `java` plugin) " +
                         "and that the source set exists."
             )
-        }
 
-        val config = ReplConfig(
-            classpath = classpath,
-            pluginsClasspath = pluginsClasspath,
-            compilerPluginOptions = compilerPluginOptionsList.mapNotNull {
-                // Expected format: pluginId:optionName=value
-                val parts = it.split(":", limit = 2)
-                if (parts.size == 2) {
-                    val pluginId = parts[0]
-                    val optionParts = parts[1].split("=", limit = 2)
-                    if (optionParts.size == 2) {
-                        KotlinCompilerPluginOption(pluginId, optionParts[0], optionParts[1])
-                    } else null
-                } else null
-            },
-            compilerArgs = compilerArgs
-        )
+        return ReplConfigWithJava(environment.toConfig(), javaExecutable, environment.workerClasspath)
+    }
+}
 
-        return ReplConfigWithJava(config, javaExecutable)
+/**
+ * The `[gradle-mcp] [repl-env] key=value` lines the REPL environment init script prints.
+ */
+internal class ReplEnvironmentOutput(output: String) {
+    private val entries: List<Pair<String, String>> = output.lines()
+        .filter { it.contains(ENV_MARKER) }
+        .map { it.substringAfter(ENV_MARKER).trimStart() }
+        .map { it.substringBefore('=') to it.substringAfter('=', "") }
+
+    private fun single(key: String): String? = entries.firstOrNull { it.first == key }?.second
+    private fun list(key: String): List<String> = single(key)?.split(";")?.filter { it.isNotBlank() }.orEmpty()
+
+    val javaExecutable: String? get() = single("javaExecutable")
+    val workerClasspath: List<String> get() = list("workerClasspath")
+
+    fun toConfig() = ReplConfig(
+        classpath = list("classpath"),
+        pluginsClasspath = list("pluginsClasspath"),
+        compilerPluginOptions = entries.filter { it.first == "compilerPluginOption" }.mapNotNull { parsePluginOption(it.second) },
+        compilerArgs = list("compilerArgs") + languageSettingArgs(),
+        kotlinVersion = single("kotlinVersion")
+    )
+
+    // Expected format: pluginId:optionName=value. Older KGPs give it with the `plugin:` prefix the worker adds.
+    private fun parsePluginOption(option: String): KotlinCompilerPluginOption? {
+        val pluginId = option.removePrefix("plugin:").substringBefore(':', "")
+        val nameAndValue = option.removePrefix("plugin:").substringAfter(':', "")
+        if (pluginId.isEmpty() || '=' !in nameAndValue) return null
+        return KotlinCompilerPluginOption(pluginId, nameAndValue.substringBefore('='), nameAndValue.substringAfter('='))
+    }
+
+    private fun languageSettingArgs(): List<String> = buildList {
+        single("languageVersion")?.let { addAll(listOf("-language-version", atLeastKotlin2(it))) }
+        single("apiVersion")?.let { addAll(listOf("-api-version", it)) }
+        list("optIn").forEach { add("-opt-in=$it") }
+        if (single("progressiveMode") == "true") add("-progressive")
+    }
+
+    // Below 2.0, Kotlin's K2 REPL runs with every language feature since 2.0 turned off, a mode Kotlin's own REPL tests skip
+    // (design/research/kotlin-version-compat.md, "Language and API versions").
+    private fun atLeastKotlin2(languageVersion: String): String =
+        if ((languageVersion.substringBefore('.').toIntOrNull() ?: 2) < 2) "2.0" else languageVersion
+
+    companion object {
+        private const val ENV_MARKER = "[gradle-mcp] [repl-env]"
     }
 }

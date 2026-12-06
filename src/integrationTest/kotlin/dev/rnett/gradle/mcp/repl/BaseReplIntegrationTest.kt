@@ -1,11 +1,14 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.PRINTLN
+import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.fixtures.gradle.GradleProjectFixture
 import dev.rnett.gradle.mcp.fixtures.gradle.withTestGradleDefaults
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.gradle.BuildManager
 import dev.rnett.gradle.mcp.gradle.DefaultGradleProvider
 import dev.rnett.gradle.mcp.gradle.GradleConnectionService
+import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.BuildExecutionService
 import dev.rnett.gradle.mcp.tools.ToolNames
@@ -123,6 +126,12 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
     ) {
         sessionId = startSession(projectPath, sourceSet, additionalDependencies, sessionId, optIn)
     }
+
+    /** What `start` resolves for [project]'s source set, without starting a session. */
+    protected suspend fun resolveEnvironment(projectPath: String = ":", sourceSet: String = "main"): ReplConfigWithJava =
+        with(ProgressReporter.PRINTLN) {
+            server.koin.get<ReplEnvironmentService>().resolveReplEnvironment(GradleProjectRoot(project.pathString()), projectPath, sourceSet, emptyList())
+        }
 
     protected suspend fun callRun(code: String, sessionId: String = this.sessionId!!): CallToolResult =
         server.client.callTool(

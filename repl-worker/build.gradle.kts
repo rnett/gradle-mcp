@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.power.assert)
     alias(libs.plugins.shadow)
+    alias(libs.plugins.buildconfig)
 }
 
 kotlin {
@@ -20,16 +21,28 @@ java {
 
 dependencies {
     implementation(project(":repl-shared"))
-    implementation(libs.kotlin.scripting.jvm)
-    implementation(libs.kotlin.scripting.jvm.host)
-    implementation(libs.kotlin.scripting.compiler.embeddable)
-    implementation(libs.kotlin.compiler.embeddable)
+    implementation(project(":repl-api"))
+    // At run time the compiler is the session's, which the project's Gradle resolves, so the worker is compiled against the
+    // catalog's and ships none. The rest of the runtime classpath is the libraries the server has the project's Gradle resolve with it.
+    compileOnly(libs.kotlin.scripting.jvm)
+    compileOnly(libs.kotlin.scripting.compiler.embeddable)
+    compileOnly(libs.kotlin.compiler.embeddable)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(kotlin("reflect"))
 
+    testImplementation(libs.kotlin.scripting.jvm)
+    testImplementation(libs.kotlin.scripting.compiler.embeddable)
+    testImplementation(libs.kotlin.compiler.embeddable)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+buildConfig {
+    packageName("dev.rnett.gradle.mcp.repl")
+    className("WorkerBuildConfig")
+    // The Kotlin the worker is compiled against, the newest it supports.
+    buildConfigField("KOTLIN_VERSION", libs.versions.kotlin.get())
 }
 
 val testKotlinStdlib2 by configurations.creating
@@ -51,6 +64,11 @@ tasks.test {
 
 tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
     archiveClassifier.set("all")
+    // Only the worker's and repl-shared's classes: the API ships as a jar of its own, which snippets compile against, and the
+    // libraries come from the project's Gradle with the session's compiler.
+    dependencies {
+        exclude { it.moduleName != "repl-shared" }
+    }
     manifest {
         attributes["Main-Class"] = "dev.rnett.gradle.mcp.repl.ReplWorker"
     }

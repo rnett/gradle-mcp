@@ -62,7 +62,7 @@ Low-churn skills: `interacting-with-project-runtime` and `verifying-compose-ui` 
 - Init scripts: `src/main/resources/init-scripts/{dependencies-report.init.gradle.kts,repl-env.init.gradle.kts,scans.init.gradle,task-out.init.gradle.kts}`
 - Dependency reporting: `src/main/kotlin/dev/rnett/gradle/mcp/dependencies/GradleDependencyService.kt`
 - Docs ingestion: `src/main/kotlin/dev/rnett/gradle/mcp/dependencies/gradle/docs/{ContentExtractorService,GradleDocsIndexService,GradleDocsService,HtmlConverter,MarkdownService}.kt`
-- REPL stack (embedded Kotlin/Groovy version changes): `src/main/kotlin/dev/rnett/gradle/mcp/repl/{ReplManager,ReplEnvironmentService}.kt`; `repl-worker/` (`GlobalResponder`, `KotlinScriptEvaluator`, `Logger`, `ReplOutputStream`, `ReplWorker`, `Responder`, `ResultRenderer` + tests); `repl-shared/` (`ReplProtocol.kt`)
+- REPL stack (embedded Kotlin/Groovy version changes): `src/main/kotlin/dev/rnett/gradle/mcp/repl/{ReplManager,ReplEnvironmentService}.kt`; `repl-worker/` (`KotlinScriptEvaluator`, `Logger`, `ReplOutputStream`, `ReplWorker`, `ReplResponder`, `ResultRenderer` + tests); `repl-api/` (`Responder`, `GlobalResponder`); `repl-shared/` (`ReplProtocol.kt`)
 - Build scripts: `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`
 - Version-pinned tests (review, don't blindly bump — some pin OLD versions deliberately):
   - `src/test/kotlin/dev/rnett/gradle/mcp/GradleVersionServiceTest.kt` (8.7/8.6)

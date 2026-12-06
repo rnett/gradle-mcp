@@ -30,17 +30,17 @@ class ResultRenderer(val classLoader: ClassLoader) {
         info("Rendering result with ${value?.let { it::class }} type with mime $mime")
         if (mime != null) {
             info("Mime set to $mime")
-            val stringValue = when (value) {
-                null -> "null"
-                is Unit -> "Unit"
-                is ByteArray -> Base64.getEncoder().encodeToString(value)
+            val stringValue = when {
+                value == null -> "null"
+                value.isUnit() -> "Unit"
+                value is ByteArray -> Base64.getEncoder().encodeToString(value)
                 else -> value.toString()
             }
             return ReplResponse.Data(stringValue, mime)
         }
 
         if (value == null) return ReplResponse.Data("null", "text/plain")
-        if (value is Unit) return ReplResponse.Data("Unit", "text/plain")
+        if (value.isUnit()) return ReplResponse.Data("Unit", "text/plain")
 
         if (value is ReplResponse.Data) return value
 
@@ -136,6 +136,9 @@ class ResultRenderer(val classLoader: ClassLoader) {
 
         return ReplResponse.Data(value.toString(), "text/plain")
     }
+
+    // A snippet's Unit is the project's stdlib's, not the worker's.
+    private fun Any.isUnit() = javaClass.name == "kotlin.Unit"
 
     fun renderBufferedImage(value: BufferedImage, mime: String? = null): ReplResponse.Data {
         val baos = java.io.ByteArrayOutputStream()

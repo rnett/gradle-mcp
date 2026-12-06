@@ -4,7 +4,7 @@ description: Renders Compose UI from a project's JVM or desktop source sets to i
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Rendering Compose UI to images
@@ -13,14 +13,15 @@ There is no dedicated preview tool and no rendering helper. You render a composa
 
 ## Starting the session
 
-Start on a JVM source set whose runtime classpath has the Compose UI-test library: in a Compose Desktop build that's `compose.desktop.uiTestJUnit4` (`org.jetbrains.compose.ui:ui-test-junit4`), usually on `test` or `jvmTest`/`desktopTest`. In Multiplatform, name the JVM target's source set rather than `commonMain`. If the library is only on another source set, add it through `additionalDependencies` at the project's Compose version:
+Start on a JVM source set whose runtime classpath has the Compose UI-test library: in a Compose Desktop build that's `compose.desktop.uiTestJUnit4` (`org.jetbrains.compose.ui:ui-test-junit4`), usually on `test` or `jvmTest`/`desktopTest`. In Multiplatform, name the JVM target's source set rather than `commonMain`. If the library is only on another source set, add it through `additionalDependencies` at the project's Compose version. Opt in to the UI-test API here rather than with `@OptIn` on the call in a snippet: Kotlin 2.2's REPL compiler crashes on an annotation on a snippet's top-level expression.
 
 ```json
 {
   "command": "start",
   "projectPath": ":ui",
   "sourceSet": "jvmTest",
-  "additionalDependencies": ["org.jetbrains.compose.ui:ui-test-junit4:<the project's Compose version>"]
+  "additionalDependencies": ["org.jetbrains.compose.ui:ui-test-junit4:<the project's Compose version>"],
+  "optIn": ["androidx.compose.ui.test.ExperimentalTestApi"]
 }
 ```
 
@@ -34,7 +35,6 @@ Send this with `run`; it's the flow the server's own integration test runs:
 import androidx.compose.ui.test.*
 import com.example.App
 
-@OptIn(ExperimentalTestApi::class)
 runComposeUiTest {
     setContent {
         App()

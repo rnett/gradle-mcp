@@ -1,5 +1,7 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.repl.api.GlobalResponder
+import dev.rnett.gradle.mcp.repl.api.Responder
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
@@ -12,15 +14,16 @@ import org.jetbrains.kotlin.scripting.compiler.plugin.services.isReplSnippetSour
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
-import java.util.Enumeration
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.script.experimental.api.CompiledSnippet
 import kotlin.script.experimental.api.ReplCompiler
 import kotlin.script.experimental.api.ReplEvaluator
 import kotlin.script.experimental.api.ResultValue
 import kotlin.script.experimental.api.ResultWithDiagnostics
 import kotlin.script.experimental.api.ScriptCompilationConfiguration
+import kotlin.script.experimental.api.ScriptDiagnostic
 import kotlin.script.experimental.api.ScriptEvaluationConfiguration
 import kotlin.script.experimental.api.SourceCode
 import kotlin.script.experimental.api.compilerOptions
@@ -28,7 +31,6 @@ import kotlin.script.experimental.api.defaultImports
 import kotlin.script.experimental.api.implicitReceivers
 import kotlin.script.experimental.api.repl
 import kotlin.script.experimental.host.ScriptingHostConfiguration
-import kotlin.script.experimental.jvm.K2ReplEvaluator
 import kotlin.script.experimental.jvm.baseClassLoader
 import kotlin.script.experimental.jvm.defaultJvmScriptingHostConfiguration
 import kotlin.script.experimental.jvm.jvm
@@ -38,34 +40,36 @@ import kotlin.script.experimental.jvm.updateClasspath
 class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplResponse) -> Unit) {
     companion object {
         private val excludedPluginArtifacts = setOf("kotlin-scripting-compiler", "kotlin-scripting-compiler-impl", "kotlin-compiler")
+
+        // Kotlin's report that its compiler wants JDK 17, which the REPL runs without (design/research/kotlin-version-compat.md, "JDK").
+        private const val JDK_17_REPORT_MARKER = "kotlin-compiler-jdk-17-migration"
+
+        private val reportedSeverities = setOf(ScriptDiagnostic.Severity.WARNING, ScriptDiagnostic.Severity.ERROR, ScriptDiagnostic.Severity.FATAL)
+
+        // Frames shown for each exception when the compiler crashes on a snippet; the worker's log has the whole trace.
+        private const val COMPILER_CRASH_FRAMES = 10
+
+        // Frames shown for a trace that reaches neither the snippet nor the renderer, such as a stack overflow's, which the JVM cuts off at 1,024 frames.
+        private const val UNANCHORED_TRACE_FRAMES = 30
     }
 
-    val hostClassLoader = this@KotlinScriptEvaluator::class.java.classLoader
+    val executionClassLoader = SnippetClassLoader(config.classpath.map { File(it).toURI().toURL() })
 
-    val executionClassLoader = HostLastClassLoader(
-        config.classpath.map { File(it).toURI().toURL() },
-        hostClassLoader
-    )
-
-    val responderClass = executionClassLoader.loadClass(Responder::class.qualifiedName!!)
-    val resultRenderer = executionClassLoader.loadClass(ResultRenderer::class.qualifiedName!!).constructors.single().newInstance(executionClassLoader) as ResultRenderer
-    val responder = responderClass.constructors.single().newInstance(responseSender, executionClassLoader)
+    private val resultRenderer = ResultRenderer(executionClassLoader)
+    private val responder = ReplResponder(responseSender, resultRenderer)
 
     init {
-        // Workaround for lack of providedProperties in K2 REPL
-        // Define a global 'responder' variable that can be accessed from scripts
-        val globalClass = executionClassLoader.loadClass("dev.rnett.gradle.mcp.repl.GlobalResponder")
-        val method = globalClass.getDeclaredMethod("setInstance", Any::class.java)
-        method.invoke(null, responder)
+        // Kotlin's K2 REPL has no provided properties, so snippets reach the responder through a global they import.
+        GlobalResponder.setInstance(responder)
     }
 
     private val compilationConfiguration = ScriptCompilationConfiguration {
         jvm {
             updateClasspath(config.classpath.map { File(it).absoluteFile })
-            // not sure this will always work, may need to pass the jar location as an arg
-            val responderLocation = Responder::class.java.protectionDomain.codeSource.location.toURI().let { File(it) }
-            updateClasspath(listOf(responderLocation))
+            updateClasspath(listOf(File(Responder::class.java.protectionDomain.codeSource.location.toURI())))
         }
+        // Otherwise the scripting compiler puts its own stdlib and kotlin-reflect on the classpath after the project's.
+        compilerOptions.append("-no-stdlib", "-no-reflect")
         compilerOptions.append(
             config.pluginsClasspath.distinct()
                 .map { File(it).absoluteFile }
@@ -77,8 +81,8 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         compilerOptions.append(config.compilerPluginOptions.distinct().map { "plugin:${it.pluginId}:${it.optionName}=${it.value}" }.flatMap { listOf("-P", it) })
         compilerOptions.append(config.compilerArgs)
 
-        defaultImports("dev.rnett.gradle.mcp.repl.GlobalResponder.responder")
-        implicitReceivers(responderClass.kotlin)
+        defaultImports("${GlobalResponder::class.java.name}.responder")
+        implicitReceivers(Responder::class)
     }
 
     private val evaluationConfiguration = ScriptEvaluationConfiguration {
@@ -101,7 +105,7 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         }
     }
 
-    private val compiler: ReplCompiler<CompiledSnippet> = K2ReplCompiler(
+    private val compiler: ReplCompiler<CompiledSnippet> = KotlinReplApi.createCompiler(
         K2ReplCompiler.createCompilationState(
             messageCollector,
             rootDisposable,
@@ -109,7 +113,14 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
             hostConfiguration
         )
     )
-    private val evaluator: ReplEvaluator<CompiledSnippet, *> = K2ReplEvaluator()
+    private val evaluator: ReplEvaluator<CompiledSnippet, *> = KotlinReplApi.createEvaluator()
+
+    /**
+     * What the compiler reported while setting up, such as a plugin that didn't load. Read here because compiling a snippet clears the collector.
+     */
+    val setupDiagnostics: List<String> = messageCollector.diagnostics
+        .filter { it.severity in reportedSeverities && JDK_17_REPORT_MARKER !in it.message }
+        .map { "${it.severity}: ${it.message}" }
 
     @OptIn(ExperimentalAtomicApi::class)
     private val lastSnippetId = AtomicInt(0)
@@ -129,21 +140,38 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         val historySize = snippetHistory.getSnippetCount()
         var ranToEnd = false
         try {
-            return when (val compileResult = compiler.compile(snippet, compilationConfiguration)) {
+            // Whatever a snippet makes the compiler or its own code throw, Errors included, is that snippet's failure, not the session's.
+            val compileResult = try {
+                compiler.compile(snippet, compilationConfiguration)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Logger.error(KotlinScriptEvaluator::class, "The compiler failed on snippet ${snippet.name}", e)
+                val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion) ?: "The compiler failed on this snippet: ${compilerCrashTrace(e)}"
+                return EvalResult.CompilationError(message, null)
+            }
+            return when (compileResult) {
                 is ResultWithDiagnostics.Success -> {
                     val compiledSnippet = compileResult.value
-                    when (val evalResult = evaluator.eval(compiledSnippet, evaluationConfiguration)) {
+                    val evalResult = try {
+                        evaluator.eval(compiledSnippet, evaluationConfiguration)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        return EvalResult.RuntimeError(e.message ?: e.toString(), cleanStackTrace(e))
+                    }
+                    when (evalResult) {
                         is ResultWithDiagnostics.Success -> {
                             val evaluatedSnippet = evalResult.value.get()
                             when (val resultValue = evaluatedSnippet.result) {
                                 is ResultValue.Value -> {
                                     ranToEnd = true
-                                    EvalResult.Success(resultRenderer.renderResult(resultValue.value))
+                                    renderValue(resultValue.value)
                                 }
 
                                 is ResultValue.Unit -> {
                                     ranToEnd = true
-                                    EvalResult.Success(resultRenderer.renderResult(Unit))
+                                    renderValue(Unit)
                                 }
 
                                 is ResultValue.Error -> {
@@ -183,21 +211,48 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         }
     }
 
+    /**
+     * The result of a snippet that ran to its end. Whatever showing its value throws, such as its `toString()`, fails only
+     * the result: the snippet's declarations are kept, so the error says so.
+     */
+    private fun renderValue(value: Any?): EvalResult = try {
+        EvalResult.Success(resultRenderer.renderResult(value))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        EvalResult.RuntimeError("The snippet ran and its declarations are kept, but its value couldn't be shown: $e", cleanStackTrace(e))
+    }
+
+    /** Each exception in [throwable]'s cause chain with its top frames, which say which plugin or compiler phase crashed. */
+    private fun compilerCrashTrace(throwable: Throwable): String = generateSequence(throwable) { it.cause }.joinToString("\nCaused by: ") { e ->
+        val frames = e.stackTrace
+        buildString {
+            append(e)
+            frames.take(COMPILER_CRASH_FRAMES).forEach { append("\n\tat ").append(it) }
+            if (frames.size > COMPILER_CRASH_FRAMES) append("\n\t... ${frames.size - COMPILER_CRASH_FRAMES} more")
+        }
+    }
+
     private fun cleanStackTrace(throwable: Throwable): String {
         val stackTrace = throwable.stackTrace
 
-        // In K2, script frames have names like _$ID.$$eval
+        // In K2, script frames have names like _$ID.$$eval. A value that failed to render was called by the renderer instead.
         val lastScriptIndex = stackTrace.indexOfLast { it.methodName == "\$\$eval" }
-        val relevantFrames = if (lastScriptIndex != -1) {
-            stackTrace.take(lastScriptIndex + 1)
-        } else {
-            stackTrace.toList()
+        val rendererIndex = stackTrace.indexOfFirst { it.className == ResultRenderer::class.java.name }
+        val isAnchored = lastScriptIndex != -1 || rendererIndex != -1
+        val relevantFrames = when {
+            lastScriptIndex != -1 -> stackTrace.take(lastScriptIndex + 1)
+            rendererIndex != -1 -> stackTrace.take(rendererIndex)
+            else -> stackTrace.take(UNANCHORED_TRACE_FRAMES)
         }
 
         val sb = StringBuilder()
         sb.append(throwable.toString()).append("\n")
         for (element in relevantFrames) {
             sb.append("\tat ").append(element).append("\n")
+        }
+        if (!isAnchored && stackTrace.size > relevantFrames.size) {
+            sb.append("\t... ${stackTrace.size - relevantFrames.size} more\n")
         }
 
         val cause = throwable.cause
@@ -248,32 +303,15 @@ private class ReplSnippetHistory : FirReplHistoryProvider() {
     }
 }
 
-class HostLastClassLoader(classpath: List<URL>, private val hostClassLoader: ClassLoader) :
-    URLClassLoader(classpath.toTypedArray(), null) {
+/**
+ * Loads snippets and the project's classpath. Only the REPL's API package comes from the worker; anything else of the worker's
+ * (its stdlib, coroutines, serialization, reflect) would let snippets compile against what the project lacks and fail at run time.
+ * Its parent is the JDK's platform loader (the extension loader on Java 8): the bootstrap loader alone lacks `java.sql` and the other platform modules.
+ */
+class SnippetClassLoader(classpath: List<URL>) : URLClassLoader(classpath.toTypedArray(), ClassLoader.getSystemClassLoader().parent) {
+    private val apiClassLoader = Responder::class.java.classLoader
+    private val apiPackagePrefix = Responder::class.java.name.substringBeforeLast('.') + "."
 
-    private val hostFirstPackages = listOf(
-        "dev.rnett.gradle.mcp.repl."
-    )
-
-    override fun loadClass(name: String, resolve: Boolean): Class<*> {
-        if (hostFirstPackages.any { name.startsWith(it) }) {
-            return hostClassLoader.loadClass(name)
-        }
-        return try {
-            super.loadClass(name, resolve)
-        } catch (e: ClassNotFoundException) {
-            hostClassLoader.loadClass(name)
-        }
-    }
-
-    override fun getResource(name: String): URL? {
-        return super.getResource(name) ?: hostClassLoader.getResource(name)
-    }
-
-    override fun getResources(name: String): Enumeration<URL> {
-        val urls = mutableListOf<URL>()
-        urls.addAll(super.getResources(name).asSequence())
-        urls.addAll(hostClassLoader.getResources(name).asSequence())
-        return java.util.Collections.enumeration(urls.distinct())
-    }
+    override fun loadClass(name: String, resolve: Boolean): Class<*> =
+        if (name.startsWith(apiPackagePrefix)) apiClassLoader.loadClass(name) else super.loadClass(name, resolve)
 }

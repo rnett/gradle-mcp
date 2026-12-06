@@ -303,8 +303,9 @@ private object ThrowingReplManager : dev.rnett.gradle.mcp.repl.ReplManager {
     override suspend fun startSession(
         sessionId: String,
         config: ReplConfig,
-        javaExecutable: String
-    ): Process {
+        javaExecutable: String,
+        workerClasspath: List<String>
+    ): dev.rnett.gradle.mcp.repl.StartedReplSession {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 

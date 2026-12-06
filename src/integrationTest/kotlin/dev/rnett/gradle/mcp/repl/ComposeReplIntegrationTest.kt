@@ -71,7 +71,7 @@ class ComposeReplIntegrationTest : BaseReplIntegrationTest() {
                     import androidx.compose.ui.graphics.*
                     import androidx.compose.ui.Modifier
                     import com.example.App
-                    import dev.rnett.gradle.mcp.repl.Responder
+                    import dev.rnett.gradle.mcp.repl.api.Responder
                     
                     @OptIn(ExperimentalTestApi::class)
                     runComposeUiTest {

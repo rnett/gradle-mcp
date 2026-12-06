@@ -4,28 +4,27 @@ import java.nio.file.Path
 import java.util.zip.ZipOutputStream
 
 /**
- * Compiles [javaCode], a single class named [className] with a `main` method, into an executable jar at [jar], to stand in for the REPL worker.
+ * Java statements that send the worker's ready message, for a stand-in worker to run once it has read its config.
  */
-fun compileWorkerJar(workDir: Path, jar: Path, className: String, javaCode: String) {
-    val sourceFile = workDir.resolve("$className.java")
-    sourceFile.toFile().writeText(javaCode)
+const val READY_JAVA = """System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Ready\"}"); System.out.flush();"""
 
+/**
+ * Compiles [javaCode], a class named `ReplWorker` with a `main` method, into a jar at [jar] that stands in for the REPL
+ * worker's jars, which the server launches by the worker's main class, `dev.rnett.gradle.mcp.repl.ReplWorker`.
+ */
+fun compileWorkerJar(workDir: Path, jar: Path, javaCode: String) {
+    val sourceFile = workDir.resolve("ReplWorker.java")
+    sourceFile.toFile().writeText("package dev.rnett.gradle.mcp.repl;\n$javaCode")
+
+    val classesDir = workDir.resolve("worker-classes")
     val compiler = javax.tools.ToolProvider.getSystemJavaCompiler()
-    compiler.run(null, null, null, sourceFile.toString())
+    compiler.run(null, null, null, "-d", classesDir.toString(), sourceFile.toString())
 
-    val classFile = workDir.resolve("$className.class")
+    val classEntry = "dev/rnett/gradle/mcp/repl/ReplWorker.class"
 
     ZipOutputStream(jar.toFile().outputStream()).use {
-        val manifest = java.util.jar.Manifest()
-        manifest.mainAttributes[java.util.jar.Attributes.Name.MANIFEST_VERSION] = "1.0"
-        manifest.mainAttributes[java.util.jar.Attributes.Name.MAIN_CLASS] = className
-
-        it.putNextEntry(java.util.zip.ZipEntry("META-INF/MANIFEST.MF"))
-        manifest.write(it)
-        it.closeEntry()
-
-        it.putNextEntry(java.util.zip.ZipEntry("$className.class"))
-        it.write(classFile.toFile().readBytes())
+        it.putNextEntry(java.util.zip.ZipEntry(classEntry))
+        it.write(classesDir.resolve(classEntry).toFile().readBytes())
         it.closeEntry()
     }
 }

@@ -3,6 +3,11 @@
 
 kotlin = "2.5.0"
 kotlin2 = "2.0.21"
+# The newest patch of each older Kotlin line the REPL supports, which its tests run on (design/invariants.md, "Project
+# runtime"). Renovate takes only patch updates for them (.github/renovate.json). The first is the REPL's floor.
+kotlinLine22 = "2.2.21"
+kotlinLine23 = "2.3.21"
+kotlinLine24 = "2.4.21"
 ktor = "3.6.3"
 logback = "1.6.10"
 caffeine = "3.3.1"
@@ -74,7 +79,6 @@ koin-test-junit5 = { module = "io.insert-koin:koin-test-junit5", version.ref = "
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
 kotlin-scripting-jvm = { module = "org.jetbrains.kotlin:kotlin-scripting-jvm", version.ref = "kotlin" }
-kotlin-scripting-jvm-host = { module = "org.jetbrains.kotlin:kotlin-scripting-jvm-host", version.ref = "kotlin" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-scripting-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable", version.ref = "kotlin" }
 # renovate: ignore
@@ -100,5 +104,11 @@ compose-graphics = { module = "org.jetbrains.compose.ui:ui-graphics", version.re
 androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "androidxCompose" }
 #noinspection UnusedVersionCatalogEntry
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivityCompose" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line22 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine22" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line23 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine23" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line24 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine24" }
 #noinspection UnusedVersionCatalogEntry
 android-gradle-plugin-nine-dummy = { module = "com.android.tools.build:gradle", version.ref = "agp9" }

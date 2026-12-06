@@ -5,6 +5,7 @@ import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.repl.DefaultReplManager
+import dev.rnett.gradle.mcp.repl.READY_JAVA
 import dev.rnett.gradle.mcp.repl.ReplConfig
 import dev.rnett.gradle.mcp.repl.ReplConfigWithJava
 import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
@@ -44,7 +45,7 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
         ): ReplConfigWithJava {
             resolveCount++
             failure?.let { throw RuntimeException(it) }
-            return ReplConfigWithJava(ReplConfig(), "java")
+            return ReplConfigWithJava(ReplConfig(), "java", emptyList())
         }
     }
 
@@ -57,12 +58,23 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
         single<ReplManager> {
             val jar = tempDir.resolve("stand-in-worker.jar")
             compileWorkerJar(
-                tempDir, jar, "StandInWorker", """
+                tempDir, jar, """
                 import java.util.Scanner;
-                public class StandInWorker {
+                public class ReplWorker {
                     public static void main(String[] args) {
                         Scanner scanner = new Scanner(System.in);
                         if (scanner.hasNextLine()) scanner.nextLine(); // config
+                        if (System.getenv("$SETUP_FAILURE_ENV") != null) {
+                            System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.InternalError\",\"message\":\"setup failed\"}");
+                            System.out.flush();
+                            System.exit(2);
+                        }
+                        if (System.getenv("$DIAGNOSTIC_ENV") != null) {
+                            System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Ready\",\"diagnostics\":[\"ERROR: plugin x failed to load\"]}");
+                            System.out.flush();
+                        } else {
+                            $READY_JAVA
+                        }
                         if (System.getenv("$IDLE_ENV") != null) System.exit(${ReplResponse.IDLE_EXIT_CODE});
                         while (scanner.hasNextLine()) {
                             if (scanner.nextLine().startsWith("${ReplResponse.RPC_PREFIX}")) {
@@ -188,7 +200,24 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
         assertEquals("ok", call("command" to "run", "sessionId" to id, "code" to "1").text)
     }
 
+    @Test
+    fun `start shows what the compiler reported while setting up`() = runTest {
+        val result = start(env = mapOf(DIAGNOSTIC_ENV to "1"))
+        assertTrue(result.isError != true, "Expected the session to start, but got: ${result.text}")
+        assertTrue(result.text.startsWith("REPL session started with ID: "), result.text)
+        assertTrue(result.text.endsWith("Kotlin's compiler reported while setting up:\nERROR: plugin x failed to load"), result.text)
+    }
+
+    @Test
+    fun `start fails with the worker's message when its setup fails`() = runTest {
+        val result = start(env = mapOf(SETUP_FAILURE_ENV to "1"))
+        assertTrue(result.isError == true, "Expected an error, but got: ${result.text}")
+        assertEquals("setup failed", result.text)
+    }
+
     companion object {
         private const val IDLE_ENV = "STAND_IN_IDLE_EXIT"
+        private const val DIAGNOSTIC_ENV = "STAND_IN_DIAGNOSTIC"
+        private const val SETUP_FAILURE_ENV = "STAND_IN_SETUP_FAILURE"
     }
 }

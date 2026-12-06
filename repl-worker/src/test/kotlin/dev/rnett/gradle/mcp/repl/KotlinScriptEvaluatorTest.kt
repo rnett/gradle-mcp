@@ -1,8 +1,15 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.repl.testplugin.ThrowingIrExtension
+import dev.rnett.gradle.mcp.repl.testplugin.ThrowingPluginRegistrar
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class KotlinScriptEvaluatorTest {
 
@@ -199,11 +206,161 @@ class KotlinScriptEvaluatorTest {
     }
 
     @Test
-    fun `test access to worker classes via host classloader`() = runTest {
+    fun `snippets compile against neither the worker's classes nor its libraries`() = runTest {
+        // The classpath is only the stdlib: no coroutines, serialization or kotlin-reflect, which the worker itself has.
         val evaluator = newEvaluator()
-        val result = evaluator.evaluate("dev.rnett.gradle.mcp.repl.ReplWorker::class.java.name")
-        assert(result is KotlinScriptEvaluator.EvalResult.Success)
-        assert((result as KotlinScriptEvaluator.EvalResult.Success).data.value == "dev.rnett.gradle.mcp.repl.ReplWorker")
+
+        assertUnresolved(evaluator.evaluate("dev.rnett.gradle.mcp.repl.ReplWorker::class.java.name"), "ReplWorker")
+        assertUnresolved(evaluator.evaluate("kotlinx.coroutines.Dispatchers.Default"), "kotlinx")
+        assertUnresolved(evaluator.evaluate("kotlinx.serialization.json.Json"), "kotlinx")
+        assertUnresolved(evaluator.evaluate("kotlin.reflect.full.IllegalCallableAccessException::class"), "full")
+
+        val next = evaluator.evaluate("1 + 1")
+        assert(next == success("2")) { "$next" }
+    }
+
+    @Test
+    fun `snippets load neither the worker's classes nor its libraries at run time`() = runTest {
+        val evaluator = newEvaluator()
+        for (className in listOf("dev.rnett.gradle.mcp.repl.ReplWorker", "kotlinx.coroutines.Dispatchers")) {
+            val result = evaluator.evaluate("Class.forName(\"$className\")")
+            assert(result is KotlinScriptEvaluator.EvalResult.RuntimeError && "ClassNotFoundException" in result.stackTrace.orEmpty()) { "$className: $result" }
+        }
+    }
+
+    @Test
+    fun `snippets load JDK platform classes`() = runTest {
+        val evaluator = newEvaluator()
+        val result = evaluator.evaluate("java.sql.Types.INTEGER")
+        assert(result == success("4")) { "$result" }
+    }
+
+    @Test
+    fun `a snippet whose value is the project's Unit shows Unit`() = runTest {
+        val evaluator = newEvaluator()
+        val result = evaluator.evaluate("val u: Any = Unit\nu")
+        assert(result == success("Unit")) { "$result" }
+    }
+
+    @Test
+    fun `an Error a snippet throws fails only that snippet`() = runTest {
+        val evaluator = newEvaluator()
+        val failed = evaluator.evaluate("val deep: Int = throw StackOverflowError(\"deep\")")
+        assert(failed is KotlinScriptEvaluator.EvalResult.RuntimeError && failed.message == "deep") { "$failed" }
+
+        assertUnresolved(evaluator.evaluate("deep"), "deep")
+        val next = evaluator.evaluate("1 + 1")
+        assert(next == success("2")) { "$next" }
+    }
+
+    @Test
+    fun `an Error a compiler plugin throws fails only that snippet`() = runTest {
+        val evaluator = newEvaluator(ReplConfig(classpath = stdlibPaths, pluginsClasspath = listOf(pluginJar("throwing", includeClasses = true))))
+        assert(evaluator.evaluate("val a = 1") is KotlinScriptEvaluator.EvalResult.Success)
+
+        val failed = evaluator.evaluate("val boom = 2")
+        assert(
+            failed is KotlinScriptEvaluator.EvalResult.CompilationError &&
+                    "java.lang.AssertionError: the test plugin went boom" in failed.message &&
+                    "\tat ${ThrowingIrExtension::class.java.name}.generate(" in failed.message
+        ) { "$failed" }
+
+        assertUnresolved(evaluator.evaluate("boom"), "boom")
+        val next = evaluator.evaluate("a + 1")
+        assert(next == success("2")) { "$next" }
+    }
+
+    @Test
+    fun `a LinkageError a compiler plugin throws on a Kotlin newer than the worker's says to update gradle-mcp`() = runTest {
+        val newerKotlin = "99.0.0"
+        val evaluator = newEvaluator(
+            ReplConfig(classpath = stdlibPaths, pluginsClasspath = listOf(pluginJar("throwing", includeClasses = true)), kotlinVersion = newerKotlin)
+        )
+
+        val failed = evaluator.evaluate("val linkage = 1")
+        assert(
+            failed is KotlinScriptEvaluator.EvalResult.CompilationError &&
+                    failed.message.startsWith("Kotlin $newerKotlin is newer than this gradle-mcp supports (up to ${WorkerBuildConfig.KOTLIN_VERSION})")
+        ) { "$failed" }
+
+        val next = evaluator.evaluate("1 + 1")
+        assert(next == success("2")) { "$next" }
+    }
+
+    @Test
+    fun `a value that can't be shown fails the snippet but keeps its declarations`() = runTest {
+        val evaluator = newEvaluator()
+        for ((name, thrown) in listOf("Broken" to "IllegalStateException(\"no string\")", "Deep" to "StackOverflowError(\"deep\")")) {
+            val failed = evaluator.evaluate(
+                """
+                class $name { override fun toString(): String = throw $thrown }
+                val kept${name} = 1
+                $name()
+                """.trimIndent()
+            )
+            assert(
+                failed is KotlinScriptEvaluator.EvalResult.RuntimeError &&
+                        failed.message.startsWith("The snippet ran and its declarations are kept, but its value couldn't be shown") &&
+                        "$name.toString(" in failed.stackTrace.orEmpty() &&
+                        ResultRenderer::class.java.name !in failed.stackTrace.orEmpty()
+            ) { "$name: $failed" }
+
+            val kept = evaluator.evaluate("kept$name + 1")
+            assert(kept == success("2")) { "$name: $kept" }
+        }
+    }
+
+    @Test
+    fun `a real stack overflow sends a short trace`() = runTest {
+        val evaluator = newEvaluator()
+        val snippets = listOf(
+            "fun down(n: Int): Int = down(n + 1) + 1\ndown(0)" to "down(",
+            "class Loop { override fun toString(): String = \"\" + this }\nLoop()" to "Loop.toString(",
+        )
+        for ((snippet, frame) in snippets) {
+            val failed = evaluator.evaluate(snippet)
+            val trace = (failed as? KotlinScriptEvaluator.EvalResult.RuntimeError)?.stackTrace.orEmpty()
+            assert(
+                "java.lang.StackOverflowError" in trace && frame in trace &&
+                        trace.lines().count { it.trimStart().startsWith("at ") } <= 30 &&
+                        Regex("""\.\.\. \d+ more""") in trace
+            ) { "$snippet: $failed" }
+        }
+    }
+
+    @Test
+    fun `a compiler plugin that fails to load is reported at setup and the session still works`() = runTest {
+        val evaluator = newEvaluator(ReplConfig(classpath = stdlibPaths, pluginsClasspath = listOf(pluginJar("missing", includeClasses = false))))
+        assert(evaluator.setupDiagnostics.any { "Missing" in it }) { "${evaluator.setupDiagnostics}" }
+
+        val result = evaluator.evaluate("1 + 1")
+        assert(result == success("2")) { "$result" }
+    }
+
+    @TempDir
+    lateinit var tempDir: Path
+
+    /**
+     * A plugin jar registering [ThrowingPluginRegistrar], with its classes when [includeClasses], or one naming a registrar class it lacks.
+     */
+    private fun pluginJar(name: String, includeClasses: Boolean): String {
+        val registrar = if (includeClasses) ThrowingPluginRegistrar::class.java.name else "dev.rnett.gradle.mcp.repl.testplugin.Missing"
+        val jar = tempDir.resolve("$name-plugin.jar").toFile()
+        ZipOutputStream(jar.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"))
+            zip.write(registrar.toByteArray())
+            zip.closeEntry()
+            if (includeClasses) {
+                val classesRoot = File(ThrowingPluginRegistrar::class.java.protectionDomain.codeSource.location.toURI())
+                val packageDir = ThrowingPluginRegistrar::class.java.`package`.name.replace('.', '/')
+                classesRoot.resolve(packageDir).listFiles()!!.forEach { classFile ->
+                    zip.putNextEntry(ZipEntry("$packageDir/${classFile.name}"))
+                    zip.write(classFile.readBytes())
+                    zip.closeEntry()
+                }
+            }
+        }
+        return jar.absolutePath
     }
 
     @Test

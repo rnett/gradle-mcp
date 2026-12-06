@@ -15,7 +15,9 @@ data class ReplConfig(
     val pluginsClasspath: List<String> = emptyList(),
     val compilerPluginOptions: List<KotlinCompilerPluginOption> = emptyList(),
     val compilerArgs: List<String> = emptyList(),
-    val env: Map<String, String> = emptyMap()
+    val env: Map<String, String> = emptyMap(),
+    /** The Kotlin version of the session's compiler, which the project's Gradle put on the worker's classpath. */
+    val kotlinVersion: String? = null
 )
 
 @Serializable
@@ -34,6 +36,13 @@ sealed class ReplResponse {
          */
         const val IDLE_EXIT_CODE = 75
     }
+
+    /**
+     * The worker's first message once its compiler and evaluator are set up, carrying what the compiler reported while setting up.
+     * A worker whose setup fails sends a [Result.InternalError] instead, then exits.
+     */
+    @Serializable
+    data class Ready(val diagnostics: List<String> = emptyList()) : ReplResponse()
 
     @Serializable
     sealed class Output : ReplResponse() {

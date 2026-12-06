@@ -284,9 +284,8 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
             }
         ) as CallToolResult
 
-        // Expected to FAIL under isolated projects: repl-env.init.gradle.kts's
-        // `allprojects { if (path == targetProject) { afterEvaluate { ... } } }` registers the task via
-        // afterEvaluate on the subproject, attributed to ':' as a cross-project access violation.
+        // repl-env.init.gradle.kts registers its task through `gradle.afterProject`, which isolated projects doesn't
+        // report as cross-project access, unlike registering it from `allprojects` or `afterEvaluate`.
         assertFalse(
             result.isError == true,
             "REPL start on ':sub' should not fail. Error: ${(result.content.firstOrNull() as? TextContent)?.text}" +

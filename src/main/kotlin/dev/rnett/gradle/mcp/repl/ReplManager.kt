@@ -1,5 +1,6 @@
 package dev.rnett.gradle.mcp.repl
 
+import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
 import kotlinx.coroutines.CancellationException
@@ -15,18 +16,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.future.asDeferred
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import java.io.File
 import java.util.Scanner
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.io.path.absolutePathString
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 sealed class ReplSession {
@@ -34,8 +39,19 @@ sealed class ReplSession {
     data class Terminated(val exitCode: Int, val output: String) : ReplSession()
 }
 
+/** A worker that has set up Kotlin's REPL, with what the compiler reported while setting up. */
+data class StartedReplSession(val process: Process, val setupDiagnostics: List<String>)
+
+/** A worker that couldn't set up Kotlin's REPL, with the worker's message. */
+class ReplStartException(message: String) : Exception(message)
+
 interface ReplManager : AutoCloseable {
-    suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String): Process
+    /**
+     * Starts a worker for [sessionId], replacing any it had, and waits until it has set up Kotlin's REPL.
+     * The worker runs on its own jars and [workerClasspath], its libraries and the session's Kotlin compiler.
+     * Throws [ReplStartException] when it can't, leaving no worker running for [sessionId].
+     */
+    suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): StartedReplSession
 
     /**
      * The session's state, or null if [sessionId] was never started or was terminated.
@@ -101,12 +117,20 @@ class DefaultReplManager(
         }
     }
 
-    override suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String): Process {
+    override suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): StartedReplSession {
         // Ensure any existing session is fully terminated before starting a new one to avoid races
         if (sessions.containsKey(sessionId)) {
             terminateSession(sessionId)
         }
-        return startProcess(sessionId, config, javaExecutable)
+        val session = startProcess(sessionId, config, javaExecutable, workerClasspath)
+        // The worker sends Ready once set up, or an InternalError when setup fails; the watchdog sends one if it exits first.
+        val first = session.responses.first { it is ReplResponse.Ready || it is ReplResponse.Result.InternalError }
+        if (first is ReplResponse.Ready) {
+            return StartedReplSession(session.process, first.diagnostics)
+        }
+        terminateSession(sessionId)
+        val error = first as ReplResponse.Result.InternalError
+        throw ReplStartException(listOfNotNull(error.message, error.stackTrace).joinToString("\n"))
     }
 
     override fun getSession(sessionId: String): ReplSession? {
@@ -119,14 +143,17 @@ class DefaultReplManager(
         return ReplSession.Running(session.process)
     }
 
-    private fun startProcess(sessionId: String, config: ReplConfig, javaExecutable: String): Process {
+    private fun startProcess(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): ReplSessionState {
         LOGGER.info("Starting REPL worker for session $sessionId with javaExecutable=$javaExecutable and config=$config")
-        val workerJar = bundledJarProvider.extractJar(dev.rnett.gradle.mcp.BuildConfig.REPL_WORKER_JAR)
+        // The API jar stays separate from the worker's, since snippets compile against it without the worker's libraries.
+        val classpath = (listOf(BuildConfig.REPL_WORKER_JAR, BuildConfig.REPL_API_JAR).map { bundledJarProvider.extractJar(it).absolutePathString() } + workerClasspath)
+            .joinToString(File.pathSeparator)
 
         val process = ProcessBuilder(
             javaExecutable,
-            "-jar",
-            workerJar.absolutePathString()
+            "-cp",
+            classpath,
+            WORKER_MAIN_CLASS
         ).apply {
             environment().putAll(config.env)
         }.start()
@@ -136,10 +163,42 @@ class DefaultReplManager(
         val session = ReplSessionState(process, config)
         sessions[sessionId] = session
 
+        val stdoutReader = scope.launch(Dispatchers.IO) {
+            try {
+                val scanner = Scanner(process.inputStream)
+                while (scanner.hasNextLine()) {
+                    val line = scanner.nextLine() ?: break
+                    if (line.startsWith(ReplResponse.RPC_PREFIX)) {
+                        val jsonLine = line.removePrefix(ReplResponse.RPC_PREFIX)
+                        try {
+                            val response = Json.decodeFromString<ReplResponse>(jsonLine)
+                            session.emitResponse(response)
+                            if (response is ReplResponse.Logging) {
+                                logMessage(process, sessionId, response)
+                            }
+                        } catch (e: Exception) {
+                            LOGGER.error("Failed to decode REPL RPC message: $line", e)
+                            session.addOutput("STDOUT: $line")
+                            logStdout(sessionId, line)
+                        }
+                    } else {
+                        session.addOutput("STDOUT: $line")
+                        logStdout(sessionId, line)
+                    }
+                }
+            } catch (e: Exception) {
+                LOGGER.error("Error reading REPL worker output (sessionId={})", sessionId, e)
+            }
+        }
+        session.logJobs.add(stdoutReader)
+
         // Independent watchdog coroutine to catch crashes immediately, even if streams are hung by zombie subprocesses
         session.logJobs.add(
             scope.launch(Dispatchers.IO) {
                 process.onExit().asDeferred().await()
+                // Let the worker's last messages, such as why its setup failed, arrive before reporting the exit.
+                // A child process holding the pipe open keeps the reader going, so the wait is bounded.
+                withTimeoutOrNull(5.seconds) { stdoutReader.join() }
                 if (isActive && session.terminalError == null) {
                     session.emitResponse(
                         ReplResponse.Result.InternalError(exitMessage(process.exitValue(), session.getRecentOutput()))
@@ -148,35 +207,6 @@ class DefaultReplManager(
             }
         )
 
-        session.logJobs.add(
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val scanner = Scanner(process.inputStream)
-                    while (scanner.hasNextLine()) {
-                        val line = scanner.nextLine() ?: break
-                        if (line.startsWith(ReplResponse.RPC_PREFIX)) {
-                            val jsonLine = line.removePrefix(ReplResponse.RPC_PREFIX)
-                            try {
-                                val response = Json.decodeFromString<ReplResponse>(jsonLine)
-                                session.emitResponse(response)
-                                if (response is ReplResponse.Logging) {
-                                    logMessage(process, sessionId, response)
-                                }
-                            } catch (e: Exception) {
-                                LOGGER.error("Failed to decode REPL RPC message: $line", e)
-                                session.addOutput("STDOUT: $line")
-                                logStdout(sessionId, line)
-                            }
-                        } else {
-                            session.addOutput("STDOUT: $line")
-                            logStdout(sessionId, line)
-                        }
-                    }
-                } catch (e: Exception) {
-                    LOGGER.error("Error reading REPL worker output (sessionId={})", sessionId, e)
-                }
-            }
-        )
         session.logJobs.add(
             scope.launch(Dispatchers.IO) {
                 val scanner = Scanner(process.errorStream)
@@ -200,7 +230,7 @@ class DefaultReplManager(
         writer.newLine()
         writer.flush()
 
-        return process
+        return session
     }
 
     private fun logMessage(process: Process, sessionId: String, message: ReplResponse.Logging) {
@@ -364,6 +394,7 @@ class DefaultReplManager(
 
     companion object {
         private val LOGGER = LoggerFactory.getLogger(DefaultReplManager::class.java)
+        private const val WORKER_MAIN_CLASS = "dev.rnett.gradle.mcp.repl.ReplWorker"
     }
 }
 

@@ -17,6 +17,24 @@
       "enabled": false
     },
     {
+      "description": "Without it, a line's newest version is a minor update, which the next rule drops, and its patches never come",
+      "matchPackageNames": [
+        "org.jetbrains.kotlin:kotlin-stdlib"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "kotlin-stdlib in the catalog pins the older Kotlin lines the REPL is tested on, so a line's version takes only patch updates",
+      "matchPackageNames": [
+        "org.jetbrains.kotlin:kotlin-stdlib"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
       "matchPackageNames": [
         "com.android.tools.build:gradle"
       ],

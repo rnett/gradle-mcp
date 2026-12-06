@@ -9,6 +9,7 @@ import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.ReplManager
 import dev.rnett.gradle.mcp.repl.ReplRequest
 import dev.rnett.gradle.mcp.repl.ReplResponse
+import dev.rnett.gradle.mcp.repl.ReplStartException
 import dev.rnett.gradle.mcp.utils.EnvProvider
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
@@ -135,9 +136,17 @@ class ReplTools(
             compilerArgs = envResult.config.compilerArgs + optInArgs
         )
 
-        replManager.startSession(sessionId, config, envResult.javaExecutable)
+        val started = try {
+            replManager.startSession(sessionId, config, envResult.javaExecutable, envResult.workerClasspath)
+        } catch (e: ReplStartException) {
+            return CallToolResult(listOf(TextContent(e.message ?: "The REPL worker failed to start")), isError = true)
+        }
         val verb = if (args.sessionId == null) "started" else "restarted"
-        return CallToolResult(listOf(TextContent("REPL session $verb with ID: $sessionId")))
+        val contents = mutableListOf<ContentBlock>(TextContent("REPL session $verb with ID: $sessionId"))
+        if (started.setupDiagnostics.isNotEmpty()) {
+            contents += TextContent("Kotlin's compiler reported while setting up:\n" + started.setupDiagnostics.joinToString("\n"))
+        }
+        return CallToolResult(contents)
     }
 
     private suspend fun stopRepl(args: ReplArgs): CallToolResult {
@@ -199,7 +208,7 @@ class ReplTools(
 
                 is ReplResponse.Result.CompilationError -> {
                     isError = true
-                    textBuffer.appendLine("\n\nCompilation Error:\n${it.message} at ${it.location ?: "unknown location"}")
+                    textBuffer.appendLine("\n\nCompilation Error:\n${it.message}${it.location?.let { location -> " at $location" } ?: ""}")
                 }
 
                 is ReplResponse.Result.RuntimeError -> {
@@ -214,7 +223,7 @@ class ReplTools(
                     textBuffer.appendLine("\n\nInternal Error: ${it.message}")
                 }
 
-                is ReplResponse.Logging -> {
+                is ReplResponse.Logging, is ReplResponse.Ready -> {
                     // handled in manager
                 }
             }

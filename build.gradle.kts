@@ -8,6 +8,9 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 
@@ -227,6 +230,8 @@ tasks.test {
         systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "10")
     }
     maxHeapSize = "2g"
+    // KotlinLinesCatalogTest reads the catalog's Kotlin lines.
+    inputs.file("gradle/libs.versions.toml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("versionCatalog")
 }
 
 tasks.withType<Test>().configureEach {
@@ -398,6 +403,24 @@ val baselineProbe = tasks.register("baselineProbe") {
     }
 }
 
+// The REPL worker's runtime classpath, read for the coordinates of its libraries (REPL_WORKER_DEPENDENCIES).
+val replWorker = configurations.dependencyScope("replWorker")
+val replWorkerRuntimeClasspath = configurations.resolvable("replWorkerRuntimeClasspath") {
+    extendsFrom(replWorker.get())
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(TargetJvmEnvironment.STANDARD_JVM))
+        attribute(org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.attribute, org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm)
+    }
+}
+
+dependencies {
+    replWorker(project(":repl-worker"))
+}
+
 tasks.named<UpdateDaemonJvm>("updateDaemonJvm") {
     languageVersion = JavaLanguageVersion.of(25)
 }
@@ -406,6 +429,9 @@ buildConfig {
     sourceSets.named("testFixtures") {
         useKotlinOutput { internalVisibility = false }
         buildConfigField("KOTLIN_VERSION", libs.versions.kotlin.get())
+        buildConfigField("KOTLIN_2_2_VERSION", libs.versions.kotlinLine22.get())
+        buildConfigField("KOTLIN_2_3_VERSION", libs.versions.kotlinLine23.get())
+        buildConfigField("KOTLIN_2_4_VERSION", libs.versions.kotlinLine24.get())
         buildConfigField("KOTLINX_SERIALIZATION_VERSION", libs.versions.kotlinxSerializationJson.get())
         buildConfigField("SLF4J_VERSION", libs.versions.slf4j.get())
         buildConfigField("GUAVA_VERSION", libs.versions.guava.get())
@@ -427,7 +453,19 @@ buildConfig {
 
     // need to manage manually
     buildConfigField("REPL_WORKER_JAR", "repl-worker.jar")
-    buildConfigField("BUNDLED_JARS", "repl-worker.jar")
+    buildConfigField("REPL_API_JAR", "repl-api.jar")
+    buildConfigField("BUNDLED_JARS", "repl-worker.jar,repl-api.jar")
+    // The REPL's floor: the Kotlin a session compiles with when the project's is older or its source set has no Kotlin.
+    buildConfigField("REPL_FALLBACK_KOTLIN_VERSION", libs.versions.kotlinLine22.get())
+    // The worker's libraries as `group:module:version`, `;`-separated, which the project's Gradle resolves beside the session's compiler.
+    buildConfigField("REPL_WORKER_DEPENDENCIES", replWorkerRuntimeClasspath.flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
+        val components = mutableSetOf<ResolvedComponentResult>()
+        fun visit(component: ResolvedComponentResult) {
+            if (components.add(component)) component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { visit(it.selected) }
+        }
+        visit(root)
+        components.mapNotNull { (it.id as? ModuleComponentIdentifier)?.displayName }.sorted().joinToString(";")
+    })
     buildConfigField("ALL_INIT_SCRIPTS", provider {
         layout.projectDirectory.dir("src/main/resources/init-scripts")
             .asFile.listFiles().map { it.name }
@@ -443,6 +481,9 @@ buildConfig {
 tasks.processResources {
     from(project(":repl-worker").tasks.named("shadowJar")) {
         rename { "repl-worker.jar" }
+    }
+    from(project(":repl-api").tasks.named("jar")) {
+        rename { "repl-api.jar" }
     }
 }
 

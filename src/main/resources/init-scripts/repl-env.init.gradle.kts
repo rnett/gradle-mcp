@@ -1,6 +1,9 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.Project
 import org.gradle.api.Task
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.provider.Property
@@ -42,22 +45,40 @@ abstract class ResolveReplEnvironmentTask : DefaultTask() {
     abstract val compilerArgs: org.gradle.api.provider.ListProperty<String>
 
     @get:Input
+    @get:Optional
+    abstract val languageSettings: org.gradle.api.provider.MapProperty<String, String>
+
+    @get:Input
     abstract val projectRootPath: Property<String>
+
+    /** The Kotlin version the session compiles with. */
+    @get:Input
+    abstract val kotlinVersion: Property<String>
+
+    /** The REPL worker's libraries and the session's Kotlin compiler, which the worker runs on. */
+    @get:InputFiles
+    abstract val workerClasspath: ConfigurableFileCollection
 
     @TaskAction
     fun resolve() {
-        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: TOTAL: 1")
-        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: 0/1: Resolving runtime classpath")
+        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: TOTAL: 2")
+        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: 0/2: Resolving runtime classpath")
         val currentClasspathFiles = runtimeClasspath.files
-        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: 1/1: Resolved runtime classpath")
+        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: 1/2: Resolving Kotlin ${kotlinVersion.get()} for the REPL")
+        val workerClasspathFiles = workerClasspath.files
+        println("[gradle-mcp] [PROGRESS] [RESOLUTION]: 2/2: Resolved the REPL's classpaths")
 
         // Output format is recognized by the gradle-mcp client
         println("[gradle-mcp] [repl-env] projectRoot=${projectRootPath.get()}")
+        println("[gradle-mcp] [repl-env] kotlinVersion=${kotlinVersion.get()}")
+        println("[gradle-mcp] [repl-env] workerClasspath=${workerClasspathFiles.joinToString(";") { it.absolutePath }}")
         println("[gradle-mcp] [repl-env] classpath=${currentClasspathFiles.joinToString(";") { it.absolutePath }}")
         println("[gradle-mcp] [repl-env] javaExecutable=${javaExecutable.getOrElse(System.getProperty("java.home") + "/bin/java")}")
         println("[gradle-mcp] [repl-env] pluginsClasspath=${pluginsClasspath.getOrElse(emptySet()).joinToString(";")}")
-        println("[gradle-mcp] [repl-env] compilerPluginOptions=${compilerPluginOptions.getOrElse(emptyList()).joinToString(";")}")
+        // One line per option, since a value may hold any separator.
+        compilerPluginOptions.getOrElse(emptyList()).forEach { println("[gradle-mcp] [repl-env] compilerPluginOption=$it") }
         println("[gradle-mcp] [repl-env] compilerArgs=${compilerArgs.getOrElse(emptyList()).joinToString(";")}")
+        languageSettings.getOrElse(emptyMap()).forEach { (key, value) -> println("[gradle-mcp] [repl-env] $key=$value") }
     }
 }
 
@@ -196,6 +217,36 @@ fun resolveKotlinCompilerOptions(task: Task): List<String> {
 }
 
 /**
+ * Reads the compile task's language and API versions, opt-ins and progressive mode, those the project set, as
+ * `languageVersion`, `apiVersion`, `optIn` (`;`-separated) and `progressiveMode`.
+ */
+fun resolveKotlinLanguageSettings(task: Task): Map<String, String> {
+    val settings = mutableMapOf<String, String>()
+    try {
+        fun Any?.providedValue(): Any? = if (this is Provider<*>) orNull else this
+        fun Any.versionString(): String = callMethod(this, "getVersion", throwIfNotFound = false)?.toString() ?: toString()
+
+        val compilerOptions = callMethod(task, "getCompilerOptions", throwIfNotFound = false)
+        if (compilerOptions != null) {
+            getProperty(compilerOptions, "languageVersion").providedValue()?.let { settings["languageVersion"] = it.versionString() }
+            getProperty(compilerOptions, "apiVersion").providedValue()?.let { settings["apiVersion"] = it.versionString() }
+            (getProperty(compilerOptions, "optIn").providedValue() as? List<*>)?.takeIf { it.isNotEmpty() }?.let { settings["optIn"] = it.joinToString(";") }
+            (getProperty(compilerOptions, "progressiveMode").providedValue() as? Boolean)?.let { settings["progressiveMode"] = it.toString() }
+        } else {
+            // Older KGP
+            val kotlinOptions = callMethod(task, "getKotlinOptions", throwIfNotFound = false)
+            if (kotlinOptions != null) {
+                getProperty(kotlinOptions, "languageVersion")?.let { settings["languageVersion"] = it.toString() }
+                getProperty(kotlinOptions, "apiVersion")?.let { settings["apiVersion"] = it.toString() }
+            }
+        }
+    } catch (e: Throwable) {
+        // ignore
+    }
+    return settings
+}
+
+/**
  * Resolves Kotlin compiler plugins classpath from a Kotlin compilation or task.
  */
 fun resolveKotlinCompilerPlugins(task: Task): Set<String> {
@@ -259,6 +310,76 @@ fun resolveKotlinCompilerPluginOptions(task: Task): List<String> {
         emptyList()
     }
 }
+
+private fun isA(type: Class<*>?, name: String): Boolean =
+    type != null && (type.name == name || isA(type.superclass, name) || type.interfaces.any { isA(it, name) })
+
+/**
+ * The version of the Kotlin compiler the project's Kotlin compilations use: the Build Tools API's `compilerVersion`, which
+ * defaults to the Kotlin Gradle plugin's version, or the plugin's version on KGPs without it. Null when neither can be read,
+ * which only a KGP far below the REPL's floor gives.
+ */
+fun projectKotlinCompilerVersion(project: Project, kotlinExt: Any?): String? {
+    (kotlinExt?.let { getProperty(it, "compilerVersion") } as? Provider<*>)?.orNull?.toString()?.let { return it }
+    return project.plugins.firstNotNullOfOrNull { plugin ->
+        if (isA(plugin.javaClass, "org.jetbrains.kotlin.gradle.plugin.KotlinBasePlugin")) callMethod(plugin, "getPluginVersion", throwIfNotFound = false)?.toString() else null
+    }
+}
+
+/**
+ * The Kotlin a session compiles with: the project's own when it's on the floor's release line or later, since Kotlin's K2 REPL
+ * before it is too broken to use, and otherwise the floor release.
+ */
+fun sessionKotlinVersion(projectVersion: String?, floor: String): String {
+    fun line(version: String) = version.split('.', '-').map { it.toIntOrNull() ?: 0 }.let { it.getOrElse(0) { 0 } to it.getOrElse(1) { 0 } }
+    if (projectVersion == null) return floor
+    val (projectMajor, projectMinor) = line(projectVersion)
+    val (floorMajor, floorMinor) = line(floor)
+    return if (projectMajor > floorMajor || (projectMajor == floorMajor && projectMinor >= floorMinor)) projectVersion else floor
+}
+
+fun copyAttributes(from: Configuration, to: Configuration) {
+    from.attributes.keySet().forEach { key ->
+        @Suppress("UNCHECKED_CAST")
+        to.attributes.attribute(key as Attribute<Any>, from.attributes.getAttribute(key)!!)
+    }
+}
+
+/**
+ * The worker's classpath: Kotlin's compiler and scripting jars at [kotlinVersion] with the worker's own [libraries], in one
+ * configuration so each library gets the newest version either side needs. It resolves with [attributesFrom]'s attributes,
+ * so multiplatform libraries pick their JVM variants.
+ */
+fun workerClasspath(project: Project, kotlinVersion: String, libraries: List<String>, attributesFrom: Configuration?): Configuration {
+    val compiler = listOf("kotlin-compiler-embeddable", "kotlin-scripting-compiler-embeddable", "kotlin-scripting-jvm")
+        .map { "org.jetbrains.kotlin:$it:$kotlinVersion" }
+    return project.configurations.detachedConfiguration(*(compiler + libraries).map { project.dependencies.create(it) }.toTypedArray()).apply {
+        if (attributesFrom != null) copyAttributes(attributesFrom, this)
+        // A project's verification metadata doesn't list the REPL's tooling, and every session would fail on it.
+        resolutionStrategy.disableDependencyVerification()
+    }
+}
+
+/**
+ * The compilation's compiler plugins with every Kotlin artifact moved to [kotlinVersion], for a session that compiles with
+ * another Kotlin than the project's: KGP's documented way to align plugins with another compiler. It extends KGP's plugin
+ * classpath configuration for the compilation, named [kgpConfigurationName], and never changes it, since the project's own
+ * compile in this build resolves it. Null when KGP has no configuration of that name.
+ */
+fun compilerPluginClasspathAt(project: Project, kgpConfigurationName: String, kotlinVersion: String): Configuration? {
+    val kgpConfiguration = project.configurations.findByName(kgpConfigurationName) ?: return null
+    return project.configurations.create("gradleMcpReplCompilerPluginClasspath") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+        isTransitive = kgpConfiguration.isTransitive
+        extendsFrom(kgpConfiguration)
+        copyAttributes(kgpConfiguration, this)
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.jetbrains.kotlin") useVersion(kotlinVersion)
+        }
+        resolutionStrategy.disableDependencyVerification()
+    }
+}
 }
 
 run {
@@ -268,8 +389,16 @@ run {
         ?.split(";|;")
         ?.filter { it.isNotBlank() }
         ?: listOf()
+    // The REPL's floor: the Kotlin a session compiles with when the project's is older or its source set has no Kotlin.
+    val replFallbackKotlinVersion = gradle.startParameter.projectProperties["gradle-mcp.repl.fallbackKotlinVersion"]
+    val replWorkerDependencies = gradle.startParameter.projectProperties["gradle-mcp.repl.workerDependencies"]
+        ?.split(";")
+        ?.filter { it.isNotBlank() }
+        ?: listOf()
 
-gradle.lifecycle.afterProject {
+// Not gradle.lifecycle.afterProject, which Gradle before 8.8 lacks. From an init script this registers on the build
+// directly, so isolated projects doesn't report it as cross-project access.
+gradle.afterProject {
     if (path == replTargetProject) {
         tasks.register<ResolveReplEnvironmentTask>("resolveReplEnvironment") {
                 outputs.upToDateWhen { false }
@@ -318,6 +447,39 @@ gradle.lifecycle.afterProject {
                 }
 
                 // 2. Resolve Environment (Classpath, compiler args/plugins)
+
+                /**
+                 * Picks the session's Kotlin and resolves the worker's classpath at it. When that isn't the project's own
+                 * Kotlin, the compilation's plugins, from KGP's configuration [pluginConfigurationName], are resolved again at
+                 * it, and the language and API versions the project leaves unset default to its own Kotlin's, so snippets
+                 * can't use what the project's compiler and stdlib lack. Call this after setting
+                 * [ResolveReplEnvironmentTask.pluginsClasspath] from the compile task.
+                 */
+                fun configureSessionKotlin(
+                    hasKotlinCompilation: Boolean,
+                    runtimeConfiguration: Configuration?,
+                    pluginConfigurationName: String,
+                    projectLanguageSettings: Provider<Map<String, String>>?
+                ): String {
+                    val projectVersion = if (hasKotlinCompilation) ReplEnvHelpers.projectKotlinCompilerVersion(project, kotlinExt) else null
+                    val floor = replFallbackKotlinVersion ?: throw GradleException("gradle-mcp.repl.fallbackKotlinVersion is not set")
+                    val version = ReplEnvHelpers.sessionKotlinVersion(projectVersion, floor)
+                    kotlinVersion.set(version)
+                    workerClasspath.from(ReplEnvHelpers.workerClasspath(project, version, replWorkerDependencies, runtimeConfiguration))
+
+                    val projectLine = projectVersion?.takeIf { it != version }?.split('.')?.take(2)?.joinToString(".")
+                    val languageDefaults = projectLine?.let { mapOf("languageVersion" to it, "apiVersion" to it) }.orEmpty()
+                    if (projectLanguageSettings != null) languageSettings.set(projectLanguageSettings.map { languageDefaults + it })
+
+                    if (hasKotlinCompilation && version != projectVersion) {
+                        ReplEnvHelpers.compilerPluginClasspathAt(project, pluginConfigurationName, version)?.let { plugins ->
+                            pluginsClasspath.set(project.provider { plugins.files.map { it.absolutePath }.toSet() })
+                        }
+                    }
+                    return version
+                }
+
+                fun String.capitalized() = replaceFirstChar { it.uppercase() }
 
                 // Helper to configure from a compilation
                 fun configureFromCompilation(compilation: Any) {
@@ -368,6 +530,17 @@ gradle.lifecycle.afterProject {
                         compilerPluginOptions.set(compileTaskProvider.map { ReplEnvHelpers.resolveKotlinCompilerPluginOptions(it) })
                     }
 
+                    // KGP names each compilation's plugin classpath configuration by this rule, from 1.8.22 to 2.5.0.
+                    val classifier = ReplEnvHelpers.getProperty(compilation, "target")?.let { ReplEnvHelpers.getProperty(it, "disambiguationClassifier") }?.toString()
+                    val compilationName = (ReplEnvHelpers.getProperty(compilation, "compilationName") ?: ReplEnvHelpers.getProperty(compilation, "name")).toString()
+                    val pluginConfigurationName = "kotlinCompilerPluginClasspath" + listOfNotNull(classifier, compilationName).joinToString("") { it.capitalized() }
+                    configureSessionKotlin(
+                        hasKotlinCompilation = true,
+                        runtimeConfiguration = conf ?: ReplEnvHelpers.getProperty(compilation, "compileDependencyConfigurationName")?.let { project.configurations.findByName(it.toString()) },
+                        pluginConfigurationName = pluginConfigurationName,
+                        projectLanguageSettings = compileTaskProvider?.map { ReplEnvHelpers.resolveKotlinLanguageSettings(it) }
+                    )
+
                     targetSourceSet.set(replTargetSourceSet)
                 }
 
@@ -375,32 +548,12 @@ gradle.lifecycle.afterProject {
                 fun configureFromJavaSourceSet(sourceSet: SourceSet) {
                     targetSourceSet.set(replTargetSourceSet)
 
-                    if (replAdditionalDependencies.isNotEmpty()) {
-                        val replClasspath = project.configurations.create("gradleMcpReplClasspath")
-                        replClasspath.isCanBeResolved = true
-                        val runtimeConf = project.configurations.findByName(sourceSet.runtimeClasspathConfigurationName)
-                        if (runtimeConf != null) {
-                            replClasspath.extendsFrom(runtimeConf)
-                        } else {
-                            // sourceSet.runtimeClasspath is a FileCollection, so we use from()
-                            replClasspath.dependencies.add(project.dependencies.create(sourceSet.runtimeClasspath))
-                        }
-                        replAdditionalDependencies.forEach { dependency ->
-                            replClasspath.dependencies.add(project.dependencies.create(dependency))
-                        }
-                        runtimeClasspath.from(replClasspath)
-                    } else {
-                        runtimeClasspath.from(sourceSet.runtimeClasspath)
-                    }
-
-                    runtimeClasspath.from(sourceSet.output.classesDirs)
-                    runtimeClasspath.from(sourceSet.output.resourcesDir)
-                    dependsOn(sourceSet.classesTaskName)
-
                     // Try to find the corresponding Kotlin compile task to get compiler args/plugins
                     val kotlinTask = project.tasks.findByName("compile${replTargetSourceSet.replaceFirstChar { it.uppercase() }}Kotlin")
                         ?: project.tasks.findByName("compileKotlin")
                         ?: project.tasks.find { it.name.contains("Kotlin") && it.name.contains(replTargetSourceSet, ignoreCase = true) }
+
+                    val runtimeConf = project.configurations.findByName(sourceSet.runtimeClasspathConfigurationName)
 
                     if (kotlinTask != null) {
                         compilerArgs.set(project.provider {
@@ -430,6 +583,39 @@ gradle.lifecycle.afterProject {
                             }
                         })
                     }
+
+                    val sessionKotlinVersion = configureSessionKotlin(
+                        hasKotlinCompilation = kotlinTask != null,
+                        runtimeConfiguration = runtimeConf,
+                        pluginConfigurationName = "kotlinCompilerPluginClasspath${sourceSet.name.capitalized()}",
+                        projectLanguageSettings = kotlinTask?.let { task -> project.provider { ReplEnvHelpers.resolveKotlinLanguageSettings(task) } }
+                    )
+
+                    // Snippets see only the session's classpath, so a source set without Kotlin needs a stdlib added.
+                    val replDependencies = if (kotlinTask != null) replAdditionalDependencies else {
+                        replAdditionalDependencies + "org.jetbrains.kotlin:kotlin-stdlib:$sessionKotlinVersion"
+                    }
+
+                    if (replDependencies.isNotEmpty()) {
+                        val replClasspath = project.configurations.create("gradleMcpReplClasspath")
+                        replClasspath.isCanBeResolved = true
+                        if (runtimeConf != null) {
+                            replClasspath.extendsFrom(runtimeConf)
+                        } else {
+                            // sourceSet.runtimeClasspath is a FileCollection, so we use from()
+                            replClasspath.dependencies.add(project.dependencies.create(sourceSet.runtimeClasspath))
+                        }
+                        replDependencies.forEach { dependency ->
+                            replClasspath.dependencies.add(project.dependencies.create(dependency))
+                        }
+                        runtimeClasspath.from(replClasspath)
+                    } else {
+                        runtimeClasspath.from(sourceSet.runtimeClasspath)
+                    }
+
+                    runtimeClasspath.from(sourceSet.output.classesDirs)
+                    runtimeClasspath.from(sourceSet.output.resourcesDir)
+                    dependsOn(sourceSet.classesTaskName)
                 }
 
                 // Execution logic

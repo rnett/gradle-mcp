@@ -1,12 +1,17 @@
 package dev.rnett.gradle.mcp.tools
 
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
+import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.gradle.build.TestResults
+import dev.rnett.gradle.mcp.repl.DefaultReplManager
+import dev.rnett.gradle.mcp.repl.READY_JAVA
+import dev.rnett.gradle.mcp.repl.ReplManager
+import dev.rnett.gradle.mcp.repl.compileWorkerJar
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -15,10 +20,32 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.koin.core.module.Module
+import org.koin.dsl.module
 import kotlin.time.Clock
 
 class ReplToolTest : BaseMcpServerTest() {
 
+    // The real worker needs the libraries and compiler the project's Gradle resolves, which these mocked builds don't, so a
+    // stand-in that reports ready runs instead.
+    override fun createTestModules(): List<Module> = super.createTestModules() + module {
+        single<ReplManager> {
+            val jar = tempDir.resolve("stand-in-worker.jar")
+            compileWorkerJar(
+                tempDir, jar, """
+                public class ReplWorker {
+                    public static void main(String[] args) throws Exception {
+                        $READY_JAVA
+                        while (System.in.read() != -1) { }
+                    }
+                }
+                """.trimIndent()
+            )
+            val provider = mockk<BundledJarProvider>()
+            every { provider.extractJar(any()) } returns jar
+            DefaultReplManager(provider)
+        }
+    }
 
     @Test
     fun `start command with projectRoot works`() = runTest {

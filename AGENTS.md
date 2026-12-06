@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-01` — `./gradlew check` — BUILD SUCCESSFUL (721 tests: 719 passed, 2 skipped, 0 failed; 30 actionable tasks: 9 executed, 21 up-to-date)
-- **Context**: tool descriptions rewritten to "Tool descriptions steer, briefly"; six tools marked `readOnlyHint`
+- **Last verified**: `2026-12-06` — `./gradlew check` (762 tests: 760 passed, 2 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: the REPL compiles and runs snippets with the project's own Kotlin from 2.2.0 on (older projects and sources with no Kotlin use 2.2.21), tested on every supported Kotlin line
