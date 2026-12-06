@@ -13,7 +13,7 @@ For bugs, please include at least:
 * OS
 * A [Develocity Build Scan](https://docs.gradle.org/current/userguide/build_scans.html) of the failure, if at all possible
 * The exact tool command ran, if applicable
-* Recent/related logs from `~/.mcps/rnett-gradle-mcp/logs` - MAY CONTAIN SECRETS: check them or send them to me confidentially
+* Recent/related logs from `~/.mcps/rnett-gradle-mcp/logs`. From this release on, the log keeps out your environment, the properties, JVM arguments and command lines your agent passes, and what builds and snippets print. It does name paths, projects, tasks and dependencies, and an error can quote something a build printed, so skim it before posting. Log files dated before you upgraded may still hold your environment.
 * Ask your agent to prepare a bug report with all relevant information
 
 If you plan to implement something substantial, please open an issue first to discuss the approach before investing time in a PR.

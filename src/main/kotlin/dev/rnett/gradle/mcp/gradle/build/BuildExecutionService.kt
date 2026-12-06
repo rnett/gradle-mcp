@@ -117,7 +117,7 @@ class DefaultBuildExecutionService(
 
             registerProgressListeners(launcher, runningBuild, additionalProgressListeners)
 
-            val outputRedirection = setupOutputRedirection(launcher, runningBuild, buildId, stdoutLineHandler, stderrLineHandler)
+            val outputRedirection = setupOutputRedirection(launcher, runningBuild, stdoutLineHandler, stderrLineHandler)
 
             // Collect progress from the tracker and report it
             scope.launch {
@@ -127,7 +127,7 @@ class DefaultBuildExecutionService(
             }
 
             val result = scope.async {
-                LOGGER.info("Starting Gradle build (buildId={}, args={})", buildId, args.allAdditionalArguments)
+                LOGGER.info("Starting Gradle build (buildId={})", buildId)
                 withContext(Dispatchers.IO) {
                     try {
                         invoker(launcher)
@@ -317,7 +317,6 @@ class DefaultBuildExecutionService(
     private fun setupOutputRedirection(
         launcher: ConfigurableLauncher<*>,
         runningBuild: RunningBuild,
-        buildId: BuildId,
         stdoutLineHandler: ((String) -> Unit)?,
         stderrLineHandler: ((String) -> Unit)?
     ): OutputRedirection {
@@ -345,7 +344,7 @@ class DefaultBuildExecutionService(
                 if (it.contains("Failed to set up gradle-mcp output capturing", ignoreCase = true)) {
                     runningBuild.taskOutputCapturingFailed = true
                 }
-                processStdoutLine(it, runningBuild, buildId, stdoutLineHandler, ::flushPending, { pendingRawLine }, { pendingRawLine = it })
+                processStdoutLine(it, runningBuild, stdoutLineHandler, ::flushPending, { pendingRawLine }, { pendingRawLine = it })
             }) {
                 override fun onScanPublication(url: String) {
                     runningBuild.publishedScansInternal += GradleBuildScan.fromUrl(url)
@@ -359,7 +358,7 @@ class DefaultBuildExecutionService(
             charset = StandardCharsets.UTF_8
             bufferSize = 8192
             writer = LineEmittingWriter {
-                processStderrLine(it, runningBuild, buildId, stderrLineHandler)
+                processStderrLine(it, runningBuild, stderrLineHandler)
             }
         }.get()
 
@@ -371,7 +370,6 @@ class DefaultBuildExecutionService(
     private fun processStdoutLine(
         line: String,
         runningBuild: RunningBuild,
-        buildId: BuildId,
         lineHandler: ((String) -> Unit)?,
         flushPending: () -> Unit,
         getPending: () -> String?,
@@ -431,25 +429,18 @@ class DefaultBuildExecutionService(
             flushPending()
             setPending(line)
             lineHandler?.invoke(line)
-            LOGGER.makeLoggingEventBuilder(Level.INFO)
-                .addKeyValue("buildId", buildId)
-                .log("Build stdout: $line")
         }
     }
 
     private fun processStderrLine(
         line: String,
         runningBuild: RunningBuild,
-        buildId: BuildId,
         lineHandler: ((String) -> Unit)?
     ) {
         captureConfigCacheReportDiscoveredLine(line, runningBuild)
         val logLine = "STDERR: $line"
         runningBuild.addLogLine(logLine)
         lineHandler?.invoke(line)
-        LOGGER.makeLoggingEventBuilder(Level.INFO)
-            .addKeyValue("buildId", buildId)
-            .log("Build stderr: $line")
     }
 
     /**

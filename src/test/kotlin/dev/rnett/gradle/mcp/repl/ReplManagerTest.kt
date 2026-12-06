@@ -1,5 +1,9 @@
 package dev.rnett.gradle.mcp.repl
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
+import ch.qos.logback.core.read.ListAppender
 import dev.rnett.gradle.mcp.TestFixturesBuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
@@ -10,6 +14,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -212,6 +217,35 @@ class ReplManagerTest {
             assertTrue(failure.message!!.contains("exit code 3"), failure.message)
             assertNull(manager.getSession("session1"))
         } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `an undecodable worker line is logged without its content`() = runTest {
+        val sentinel = "GMCP-LOG-SENTINEL"
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) throws Exception {
+                    System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Ready\",\"diagnostics\":[\"$sentinel\"],}");
+                    $READY_JAVA
+                    while (System.in.read() != -1) { }
+                }
+            }
+            """.trimIndent()
+        )
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(DefaultReplManager::class.java) as Logger
+        logger.addAppender(appender)
+        try {
+            // The worker's lines are read in order, so the bad one is handled before the session is ready.
+            manager.startSession("session1", config1, "java", emptyList())
+            val logged = appender.list.map { event -> event.formattedMessage + event.throwableProxy?.let { "\n" + ThrowableProxyUtil.asString(it) }.orEmpty() }
+            assertTrue(logged.any { it.startsWith("Failed to decode REPL RPC message") }, logged.joinToString("\n"))
+            assertTrue(logged.none { sentinel in it }, logged.joinToString("\n"))
+        } finally {
+            logger.detachAppender(appender)
             manager.closeAll()
         }
     }

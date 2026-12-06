@@ -406,7 +406,6 @@ class DefaultGradleDependencyService(
         // Wait for build to complete so console output is finalized
         val finished = running.awaitFinished()
         if (finished.outcome is BuildOutcome.Failed) {
-            LOGGER.info("RAW OUTPUT ON FAILURE:\n${running.consoleOutput}")
             val failure = (finished.outcome as BuildOutcome.Failed).failures.firstOrNull()
             val allMessages = failure?.flatten()?.mapNotNull { it.message }?.joinToString("; ") ?: "Unknown error"
             throw IllegalStateException("Gradle build failed: $allMessages")
@@ -416,7 +415,6 @@ class DefaultGradleDependencyService(
         // Placed once in this funnel so every entry point (source-set/configuration plus the
         // download*Sources family) inherits the same explicit cancellation error.
         if (finished.outcome is BuildOutcome.Canceled) {
-            LOGGER.info("RAW OUTPUT ON CANCELLATION:\n${running.consoleOutput}")
             throw IllegalStateException(
                 "The dependency-report build was canceled, so its output cannot be trusted. " +
                     "Re-run the dependency inspection; pass checkUpdates=true when an authoritative newer-version check is needed."

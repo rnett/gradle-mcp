@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Keep secrets out of the server log
-
-[Server](server/README.md). The server's log should ideally hold none of the developer's secrets, so a developer can attach it to an issue; the user put this on the roadmap on 2026-12-05. Known: starting a REPL session logs its whole config at INFO, including the session's environment, which by default is the server's whole environment (`ReplManager.kt:123`, `ReplTools.kt:124-136`), and `CONTRIBUTING.md` warns that logs may contain secrets. Open: whether anything else writes environment values, tokens or credentials into the log, such as build arguments, system properties or the logback status log. It waits on nothing. Likely only the build, since nothing an agent sees changes.
-
 ## Random Build IDs
 
 [Builds](builds/README.md). A Build ID from before the server restarted should come back as unknown, never as a later build ([server requirements](server/README.md)); the user put this on the roadmap on 2026-12-05. Known: Build IDs are counted from `b-1` on each start (`BuildManager.kt:25-26`), so an old ID can name a newer build, possibly another agent's, and `query_build`, `wait_build` and stopping a build all accept it. It happens when the conversation outlives the server, as when a harness restarts and resumes its sessions. REPL session IDs are already random for this reason (the project runtime's decision on IDs the server mints). Open: an ID short enough for agents to copy reliably. It waits on nothing. Likely only the build.

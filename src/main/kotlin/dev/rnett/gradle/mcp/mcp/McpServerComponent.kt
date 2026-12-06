@@ -51,7 +51,9 @@ abstract class McpServerComponent(val name: String, val description: String) {
             )
 
             server.addTool(tool) { request ->
-                MCP_TOOL_LOGGER.info("Executing tool call {} (request={})", tool.name, request)
+                // Argument values can hold environment maps, properties and command lines, so only their names are logged.
+                val argumentNames = request.arguments?.keys.orEmpty()
+                MCP_TOOL_LOGGER.info("Executing tool call {} (arguments={})", tool.name, argumentNames)
                 val extra = currentRequestHandlerExtra()
                 val progress = ProgressNotificationPipeline(this, request.meta?.progressToken, extra)
                 try {
@@ -63,14 +65,14 @@ abstract class McpServerComponent(val name: String, val description: String) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    MCP_TOOL_LOGGER.error("Error while executing tool call $request", e)
+                    MCP_TOOL_LOGGER.error("Error while executing tool call {} (arguments={})", tool.name, argumentNames, e)
                     CallToolResult(
                         listOf(TextContent("Error executing tool ${tool.name}: ${e.message ?: "Unknown error"}")),
                         isError = true
                     )
                 } finally {
                     progress.close()
-                    MCP_TOOL_LOGGER.info("Finished tool call {} (request={})", tool.name, request)
+                    MCP_TOOL_LOGGER.info("Finished tool call {} (arguments={})", tool.name, argumentNames)
                 }
             }
         }

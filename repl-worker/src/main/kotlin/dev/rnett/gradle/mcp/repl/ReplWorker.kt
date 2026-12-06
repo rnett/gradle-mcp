@@ -64,7 +64,7 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
                 continue
             }
 
-            Logger.info(ReplWorker::class, "Repl request received $line")
+            Logger.info(ReplWorker::class, "Repl request received")
 
             try {
                 val jsonLine = line.removePrefix(ReplResponse.RPC_PREFIX)
@@ -80,7 +80,7 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
     }
 
     private fun handleResult(result: KotlinScriptEvaluator.EvalResult) {
-        Logger.info(ReplWorker::class, "Repl request finished with result $result")
+        Logger.info(ReplWorker::class, "Repl request finished with result ${result::class.simpleName}")
         when (result) {
             is KotlinScriptEvaluator.EvalResult.Success -> {
                 sendResponse(Success(result.data))

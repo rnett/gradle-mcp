@@ -6,18 +6,18 @@ import java.util.*
 class ReplResponder(val send: (ReplResponse) -> Unit, val resultRenderer: ResultRenderer) : Responder() {
 
     override fun render(value: Any?, mime: String?) {
-        Logger.info(ReplResponder::class, "Responding with $value with mime $mime")
+        Logger.info(ReplResponder::class, "Responding with a rendered value with mime $mime")
         val data = resultRenderer.renderResult(value, mime)
         send(data)
     }
 
     override fun markdown(md: String) {
-        Logger.info(ReplResponder::class, "Responding with markdown: $md")
+        Logger.info(ReplResponder::class, "Responding with markdown with mime text/markdown")
         send(ReplResponse.Data(md, "text/markdown"))
     }
 
     override fun html(fragment: String) {
-        Logger.info(ReplResponder::class, "Responding with html: $fragment")
+        Logger.info(ReplResponder::class, "Responding with html with mime text/html")
         send(ReplResponse.Data(fragment, "text/html"))
     }
 

@@ -23,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
@@ -144,7 +145,10 @@ class DefaultReplManager(
     }
 
     private fun startProcess(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): ReplSessionState {
-        LOGGER.info("Starting REPL worker for session $sessionId with javaExecutable=$javaExecutable and config=$config")
+        LOGGER.info(
+            "Starting REPL worker for session {} (javaExecutable={}, kotlinVersion={}, classpath={}, pluginsClasspath={}, compilerPluginOptions={}, compilerArgs={}, env={})",
+            sessionId, javaExecutable, config.kotlinVersion, config.classpath, config.pluginsClasspath, config.compilerPluginOptions, config.compilerArgs, config.env.keys
+        )
         // The API jar stays separate from the worker's, since snippets compile against it without the worker's libraries.
         val classpath = (listOf(BuildConfig.REPL_WORKER_JAR, BuildConfig.REPL_API_JAR).map { bundledJarProvider.extractJar(it).absolutePathString() } + workerClasspath)
             .joinToString(File.pathSeparator)
@@ -171,15 +175,14 @@ class DefaultReplManager(
                     if (line.startsWith(ReplResponse.RPC_PREFIX)) {
                         val jsonLine = line.removePrefix(ReplResponse.RPC_PREFIX)
                         try {
-                            val response = Json.decodeFromString<ReplResponse>(jsonLine)
+                            val response = RPC_JSON.decodeFromString<ReplResponse>(jsonLine)
                             session.emitResponse(response)
                             if (response is ReplResponse.Logging) {
                                 logMessage(process, sessionId, response)
                             }
                         } catch (e: Exception) {
-                            LOGGER.error("Failed to decode REPL RPC message: $line", e)
-                            session.addOutput("STDOUT: $line")
-                            logStdout(sessionId, line)
+                            // The line can carry a snippet's output or value, so neither it nor the recent output holds it.
+                            LOGGER.error("Failed to decode REPL RPC message of {} characters (sessionId={})", line.length, sessionId, e)
                         }
                     } else {
                         session.addOutput("STDOUT: $line")
@@ -395,6 +398,10 @@ class DefaultReplManager(
     companion object {
         private val LOGGER = LoggerFactory.getLogger(DefaultReplManager::class.java)
         private const val WORKER_MAIN_CLASS = "dev.rnett.gradle.mcp.repl.ReplWorker"
+
+        // A decode error is logged, and by default its message quotes the line, which can carry a snippet's output or value.
+        @OptIn(ExperimentalSerializationApi::class)
+        private val RPC_JSON = Json { exceptionsWithDebugInfo = false }
     }
 }
 
