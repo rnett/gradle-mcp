@@ -1,7 +1,6 @@
 package dev.rnett.gradle.mcp.dependencies.gradle.docs
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -9,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import java.io.File
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,19 +17,21 @@ class MarkdownServiceTest {
 
     @Test
     fun `downloadAsMarkdown converts real Gradle docs to Markdown`() = runTest {
-        val client = HttpClient(CIO)
-        val service = DefaultMarkdownService(client)
-
-        val url = "https://docs.gradle.org/current/userguide/installation.html"
-        val markdown = try {
-            service.downloadAsMarkdown(url)
-        } catch (e: Exception) {
-            println("Failed to fetch real Gradle docs: ${e.message}")
-            return@runTest
+        val html = File("src/test/resources/docs-html-samples/userguide/command_line_interface.html").readText()
+        val mockEngine = MockEngine { _ ->
+            respond(
+                content = html,
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "text/html")
+            )
         }
+        val service = DefaultMarkdownService(HttpClient(mockEngine))
 
-        assertContains(markdown, "Installing Gradle", ignoreCase = true)
-        assertContains(markdown, "#", false, "Markdown should contain headings")
+        val markdown = service.downloadAsMarkdown("https://docs.gradle.org/current/userguide/command_line_interface.html")
+
+        assertContains(markdown, "# Command-Line Interface")
+        assertContains(markdown, "Common tasks")
+        assertFalse(markdown.contains("Beginner Tutorial"), "Should strip the docs navigation")
     }
 
     @Test
