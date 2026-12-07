@@ -3,7 +3,6 @@ package dev.rnett.gradle.mcp.repl
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
-import dev.rnett.gradle.mcp.utils.mergeEnvironment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -160,9 +159,9 @@ class DefaultReplManager(
             classpath,
             WORKER_MAIN_CLASS
         ).apply {
-            val merged = mergeEnvironment(environment(), config.env)
+            // config.env is the whole environment, already built from the session's envSource, so nothing of the server's is kept.
             environment().clear()
-            environment().putAll(merged)
+            environment().putAll(config.env)
         }.start()
 
         LOGGER.info("Process started: {}", process.pid())

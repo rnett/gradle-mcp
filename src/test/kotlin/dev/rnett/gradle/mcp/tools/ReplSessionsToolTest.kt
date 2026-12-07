@@ -78,6 +78,12 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
                             System.out.flush();
                             System.exit(2);
                         }
+                        if (System.getenv("$ENV_KEYS_ENV") != null) {
+                            String keys = String.join(",", new java.util.TreeSet<>(System.getenv().keySet()));
+                            System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.InternalError\",\"message\":\"" + keys + "\"}");
+                            System.out.flush();
+                            System.exit(2);
+                        }
                         if (System.getenv("$DIAGNOSTIC_ENV") != null) {
                             System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Ready\",\"diagnostics\":[\"ERROR: plugin x failed to load\"]}");
                             System.out.flush();
@@ -106,14 +112,15 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
 
     private val CallToolResult.text get() = content.filterIsInstance<TextContent>().joinToString("\n") { it.text!! }
 
-    private suspend fun start(sessionId: String? = null, env: Map<String, String> = emptyMap()): CallToolResult = call(
+    private suspend fun start(sessionId: String? = null, env: Map<String, String> = emptyMap(), envSource: String? = null): CallToolResult = call(
         *listOfNotNull(
             "command" to "start",
             sessionId?.let { "sessionId" to it },
             "projectRoot" to tempDir.toString(),
             "projectPath" to ":app",
             "sourceSet" to "main",
-            "env" to env
+            "env" to env,
+            envSource?.let { "envSource" to it }
         ).toTypedArray()
     )
 
@@ -246,7 +253,18 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
         assertEquals(expected, result.text)
     }
 
+    @Test
+    fun `envSource NONE starts the worker with only the agent's variables`() = runTest {
+        // The stand-in fails its setup with the names of all the variables it sees.
+        val result = start(env = mapOf(ENV_KEYS_ENV to "1"), envSource = "NONE")
+
+        // Java sets SystemRoot for every process it starts on Windows.
+        val keys = result.text.split(",").filterNot { OS.isWindows && it.equals("SystemRoot", ignoreCase = true) }
+        assertEquals(listOf(ENV_KEYS_ENV), keys)
+    }
+
     companion object {
+        private const val ENV_KEYS_ENV = "STAND_IN_ENV_KEYS"
         private const val PATH_KEYS_ENV = "STAND_IN_PATH_KEYS"
         private const val IDLE_ENV = "STAND_IN_IDLE_EXIT"
         private const val DIAGNOSTIC_ENV = "STAND_IN_DIAGNOSTIC"
