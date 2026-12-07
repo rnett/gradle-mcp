@@ -262,15 +262,12 @@ class DefaultReplManager(
     override suspend fun terminateSession(sessionId: String) {
         sessions.remove(sessionId)?.let {
             LOGGER.info("Terminating REPL worker for session $sessionId")
-            it.process.destroy()
             withContext(Dispatchers.IO) {
-                // Also attempt to kill any child processes to avoid lingering process trees on Windows
-                runCatching {
-                    it.process.toHandle().descendants().forEach { ph ->
-                        runCatching { ph.destroyForcibly() }
-                    }
-                }
+                // Listed before the worker is killed: on Linux and macOS its children are handed to another parent once it exits,
+                // and are no longer its descendants.
+                val descendants = runCatching { it.process.toHandle().descendants().toList() }.getOrDefault(emptyList())
                 it.process.destroyForcibly()
+                descendants.forEach { it.destroyForcibly() }
                 // Ensure the process has actually exited before returning
                 it.process.waitFor()
             }

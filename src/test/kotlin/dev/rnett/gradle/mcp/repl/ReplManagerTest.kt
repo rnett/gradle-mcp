@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -108,6 +109,37 @@ class ReplManagerTest {
 
         manager.terminateSession("session1")
         assert(!process.isAlive)
+    }
+
+    @Test
+    fun `terminateSession kills the worker's child processes`() = runTest {
+        val childPidFile = tempDir.resolve("child.pid")
+        val manager = managerWithWorker(
+            """
+            import java.nio.file.*;
+            public class ReplWorker {
+                public static void main(String[] args) throws Exception {
+                    if (args.length > 0) { Thread.sleep(60_000); return; }
+                    Process child = new ProcessBuilder(ProcessHandle.current().info().command().get(), "-cp", System.getProperty("java.class.path"), "ReplWorker", "child").start();
+                    Files.writeString(Paths.get("${childPidFile.toString().replace("\\", "/")}"), Long.toString(child.pid()));
+                    $READY_JAVA
+                    while (System.in.read() != -1) { }
+                }
+            }
+            """.trimIndent(), "repl-worker-child"
+        )
+        // With -Xrs the worker dies on SIGTERM at once instead of running the JVM's shutdown, so on Linux and macOS
+        // its child is handed to another parent straight away, as it would be after any worker that exits quickly.
+        manager.startSession("session1", config1.copy(env = mapOf("JAVA_TOOL_OPTIONS" to "-Xrs")), "java", emptyList())
+        val child = ProcessHandle.of(childPidFile.toFile().readText().toLong()).orElseThrow()
+        try {
+            manager.terminateSession("session1")
+            child.onExit().completeOnTimeout(child, 10, java.util.concurrent.TimeUnit.SECONDS).get()
+            assertFalse(child.isAlive, "the worker's child process is still running")
+        } finally {
+            child.destroyForcibly()
+            manager.closeAll()
+        }
     }
 
     @Test
