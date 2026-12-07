@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Tell a failed version lookup from an unknown library
-
-[Dependencies](dependencies/README.md). When `lookup_maven_versions` can't reach deps.dev or gets an error, the agent should be told so, rather than read it as a library with no releases ([product requirements](README.md)); the user put this on the roadmap on 2026-12-05. Known: every exception becomes an empty list and "No versions found" (`DependencySearchTools.kt:44-51`), cancellation included. deps.dev answers 404 with `package not found` for an unknown package, and also for a name in the wrong case; 429 when overloaded; other failures are undocumented ([research](research/deps-dev.md)). Open: what a 404 should say, given a wrong-case name gets one too. It waits on nothing. Likely only the build.
-
 ## Stop stable-only skipping stable releases
 
 [Dependencies](dependencies/README.md). An update check limited to stable releases should leave out pre-releases and nothing else; the user put this on the roadmap on 2026-12-05. Known: `m`, meant for milestones such as `-M1`, is among the strings that mark a version as unstable, matched anywhere in the version and in any case (`dependencies-report.init.gradle.kts:1179,1185`), so any version with an `m` in it is skipped. Not checked: whether a real stable release has been skipped. Open: how to recognise a milestone without catching other versions. It waits on nothing. Likely only the build.

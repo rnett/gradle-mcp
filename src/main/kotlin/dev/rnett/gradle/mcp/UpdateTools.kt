@@ -423,7 +423,7 @@ private object ThrowingGradleDependencyService : GradleDependencyService {
 }
 
 private object ThrowingDepsDevService : DepsDevService {
-    override suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion> {
+    override suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion>? {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 }

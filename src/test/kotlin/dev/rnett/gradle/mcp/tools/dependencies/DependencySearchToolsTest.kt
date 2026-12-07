@@ -2,19 +2,27 @@ package dev.rnett.gradle.mcp.tools.dependencies
 
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.maven.DepsDevService
+import dev.rnett.gradle.mcp.maven.DepsDevStatusException
 import dev.rnett.gradle.mcp.maven.DepsDevVersion
 import dev.rnett.gradle.mcp.tools.ToolNames
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
+import io.modelcontextprotocol.kotlin.sdk.types.McpException
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.nio.channels.UnresolvedAddressException
 import java.time.LocalDate
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 
 class DependencySearchToolsTest : BaseMcpServerTest() {
 
@@ -25,12 +33,13 @@ class DependencySearchToolsTest : BaseMcpServerTest() {
         depsDevService = server.koin.get()
     }
 
-    private suspend fun callTool(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String {
-        val response = server.client.callTool(
-            ToolNames.LOOKUP_MAVEN_VERSIONS, buildJsonObject(block)
-        ) as CallToolResult
-        return (response.content.first() as TextContent).text!!
-    }
+    private suspend fun callToolResult(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): CallToolResult =
+        server.client.callTool(ToolNames.LOOKUP_MAVEN_VERSIONS, buildJsonObject(block))
+
+    private suspend fun callTool(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): String =
+        callToolResult(block).text
+
+    private val CallToolResult.text: String get() = (content.first() as TextContent).text
 
     @Test
     fun `returns versions sorted most-recent first with publish dates`() = runTest {
@@ -97,12 +106,61 @@ class DependencySearchToolsTest : BaseMcpServerTest() {
     }
 
     @Test
-    fun `returns error message for missing artifact`() = runTest {
+    fun `a known library with no versions says none were found`() = runTest {
         coEvery { depsDevService.getMavenVersions("ai.koog", "koog-agents") } returns emptyList()
 
         val result = callTool { put("coordinates", "ai.koog:koog-agents") }
 
         assertContains(result, "No versions found for ai.koog:koog-agents")
+    }
+
+    @Test
+    fun `an unknown library is an answer that points at case, coverage and inspect_dependencies`() = runTest {
+        coEvery { depsDevService.getMavenVersions("com.squareup.okhttp3", "OkHttp") } returns null
+
+        val result = callToolResult { put("coordinates", "com.squareup.okhttp3:OkHttp") }
+
+        assertNotEquals(true, result.isError, "An unknown library is an answer, not an error: ${result.text}")
+        assertContains(result.text, "deps.dev has no library com.squareup.okhttp3:OkHttp")
+        assertContains(result.text, "case-sensitive")
+        assertContains(result.text, "Maven Central, Google's Maven repository and the Gradle Plugin Portal")
+        assertContains(result.text, ToolNames.INSPECT_DEPENDENCIES)
+        assertFalse(result.text.contains("No versions found"), result.text)
+    }
+
+    @Test
+    fun `a status failure is an error that says the lookup failed`() = runTest {
+        coEvery { depsDevService.getMavenVersions("com.example", "library") } throws
+                DepsDevStatusException(HttpStatusCode.ServiceUnavailable)
+
+        val result = callToolResult { put("coordinates", "com.example:library") }
+
+        assertEquals(true, result.isError, result.text)
+        assertContains(result.text, "The lookup of com.example:library on deps.dev failed: deps.dev answered 503 Service Unavailable")
+        assertContains(result.text, "says nothing about whether the library has releases")
+        assertFalse(result.text.contains("No versions found"), result.text)
+    }
+
+    @Test
+    fun `a failure without a message names the exception type`() = runTest {
+        coEvery { depsDevService.getMavenVersions("com.example", "library") } throws UnresolvedAddressException()
+
+        val result = callToolResult { put("coordinates", "com.example:library") }
+
+        assertEquals(true, result.isError, result.text)
+        assertContains(result.text, "on deps.dev failed: UnresolvedAddressException")
+        assertContains(result.text, "says nothing about whether the library has releases")
+        assertFalse(result.text.contains("Unknown error"), result.text)
+        assertFalse(result.text.contains("No versions found"), result.text)
+    }
+
+    @Test
+    fun `a cancelled lookup produces no result`() = runTest {
+        coEvery { depsDevService.getMavenVersions("com.example", "library") } throws CancellationException("cancelled")
+
+        // The SDK answers a cancelled handler with a protocol error rather than a tool result.
+        val error = assertFailsWith<McpException> { callToolResult { put("coordinates", "com.example:library") } }
+        assertContains(error.message.orEmpty(), "cancelled")
     }
 
     @Test

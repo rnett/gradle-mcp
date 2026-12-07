@@ -3,13 +3,19 @@ package dev.rnett.gradle.mcp.maven
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 interface DepsDevService {
-    suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion>
+    /**
+     * The package's versions, newest first, or `null` when deps.dev has no such package.
+     * Throws [DepsDevStatusException] for any other non-success status.
+     */
+    suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion>?
 }
 
 data class DepsDevVersion(
@@ -17,10 +23,20 @@ data class DepsDevVersion(
     val publishedAt: LocalDate
 )
 
+class DepsDevStatusException(val status: HttpStatusCode) : Exception(
+    if (status == HttpStatusCode.TooManyRequests)
+        "deps.dev answered $status: it is turning requests away because it's busy, so wait a little before retrying"
+    else
+        "deps.dev answered $status"
+)
+
 class DefaultDepsDevService(private val client: HttpClient) : DepsDevService {
-    override suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion> {
+    override suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion>? {
         val url = "https://api.deps.dev/v3/systems/maven/packages/$group%3A$artifact"
-        return client.get(url)
+        val response = client.get(url)
+        if (response.status == HttpStatusCode.NotFound) return null
+        if (!response.status.isSuccess()) throw DepsDevStatusException(response.status)
+        return response
             .body<DepsDevPackageResponse>()
             .versions
             .mapNotNull { v ->

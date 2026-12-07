@@ -1,6 +1,7 @@
 package dev.rnett.gradle.mcp.tools.dependencies
 
 import dev.rnett.gradle.mcp.maven.DepsDevService
+import dev.rnett.gradle.mcp.runCatchingExceptCancellation
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.tools.PaginationInput
@@ -41,10 +42,25 @@ class DependencySearchTools(
         val group = parts[0]
         val artifact = parts[1]
 
-        val allVersions = try {
+        // Rethrown so the failure is logged and reported as an error like any other failed call.
+        val allVersions = runCatchingExceptCancellation {
             depsDevService.getMavenVersions(group, artifact)
-        } catch (e: Exception) {
-            emptyList()
+        }.getOrElse { e ->
+            throw IllegalStateException(
+                "The lookup of $group:$artifact on deps.dev failed: ${e.message ?: e::class.simpleName}. " +
+                        "This says nothing about whether the library has releases. " +
+                        "Try again shortly, or for a library the project already uses, `${ToolNames.INSPECT_DEPENDENCIES}` with `checkUpdates` asks the project's own repositories.",
+                e
+            )
+        }
+
+        if (allVersions == null) {
+            return@tool ToolCallResult(
+                "deps.dev has no library $group:$artifact. " +
+                        "Maven names are case-sensitive, so check the group and artifact as published. " +
+                        "deps.dev covers Maven Central, Google's Maven repository and the Gradle Plugin Portal, so a library published only elsewhere (JitPack, a private repository) isn't found. " +
+                        "For a library the project already uses, `${ToolNames.INSPECT_DEPENDENCIES}` with `checkUpdates` asks the project's own repositories."
+            )
         }
 
         if (allVersions.isEmpty()) {
