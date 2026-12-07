@@ -12,6 +12,7 @@ import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplStartException
 import dev.rnett.gradle.mcp.shortRandomId
 import dev.rnett.gradle.mcp.utils.EnvProvider
+import dev.rnett.gradle.mcp.utils.mergeEnvironment
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ContentBlock
@@ -128,7 +129,7 @@ class ReplTools(
             EnvSource.SHELL -> envProvider.getShellEnvironment()
         }
 
-        val mergedEnv = baseEnv + args.env
+        val mergedEnv = mergeEnvironment(baseEnv, args.env)
         val optInArgs = args.optIn.map { "-opt-in=$it" }
 
         val config = envResult.config.copy(

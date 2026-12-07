@@ -3,6 +3,7 @@ package dev.rnett.gradle.mcp.repl
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
+import dev.rnett.gradle.mcp.utils.mergeEnvironment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +160,9 @@ class DefaultReplManager(
             classpath,
             WORKER_MAIN_CLASS
         ).apply {
-            environment().putAll(config.env)
+            val merged = mergeEnvironment(environment(), config.env)
+            environment().clear()
+            environment().putAll(merged)
         }.start()
 
         LOGGER.info("Process started: {}", process.pid())

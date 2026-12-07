@@ -13,11 +13,13 @@ import dev.rnett.gradle.mcp.repl.ReplManager
 import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplSession
 import dev.rnett.gradle.mcp.repl.compileWorkerJar
+import dev.rnett.gradle.mcp.utils.OS
 import io.mockk.every
 import io.mockk.mockk
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -67,6 +69,12 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
                         if (scanner.hasNextLine()) scanner.nextLine(); // config
                         if (System.getenv("$SETUP_FAILURE_ENV") != null) {
                             System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.InternalError\",\"message\":\"setup failed\"}");
+                            System.out.flush();
+                            System.exit(2);
+                        }
+                        if (System.getenv("$PATH_KEYS_ENV") != null) {
+                            String keys = String.join(",", new java.util.TreeSet<>(System.getenv().keySet().stream().filter(k -> k.equalsIgnoreCase("PATH")).toList()));
+                            System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.InternalError\",\"message\":\"" + keys + "\"}");
                             System.out.flush();
                             System.exit(2);
                         }
@@ -225,7 +233,21 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
         assertEquals("setup failed", result.text)
     }
 
+    @Test
+    @Tag("os")
+    fun `an agent's variable replaces an inherited one differing in case on Windows and sits beside it elsewhere`() = runTest {
+        val inheritedKey = System.getenv().keys.first { it.equals("PATH", ignoreCase = true) }
+        val agentKey = if (inheritedKey == "PATH") "Path" else "PATH"
+
+        // The stand-in fails its setup with the names of the PATH variables it sees.
+        val result = start(env = mapOf(PATH_KEYS_ENV to "1", agentKey to System.getenv(inheritedKey)))
+
+        val expected = if (OS.isWindows) agentKey else listOf(inheritedKey, agentKey).sorted().joinToString(",")
+        assertEquals(expected, result.text)
+    }
+
     companion object {
+        private const val PATH_KEYS_ENV = "STAND_IN_PATH_KEYS"
         private const val IDLE_ENV = "STAND_IN_IDLE_EXIT"
         private const val DIAGNOSTIC_ENV = "STAND_IN_DIAGNOSTIC"
         private const val SETUP_FAILURE_ENV = "STAND_IN_SETUP_FAILURE"

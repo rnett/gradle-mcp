@@ -2,7 +2,7 @@ package dev.rnett.gradle.mcp.gradle
 
 import dev.rnett.gradle.mcp.tools.GradlePathUtils
 import dev.rnett.gradle.mcp.utils.EnvProvider
-import dev.rnett.gradle.mcp.utils.OS
+import dev.rnett.gradle.mcp.utils.mergeEnvironment
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -123,19 +123,7 @@ data class GradleInvocationArguments(
             EnvSource.SHELL -> envProvider.getShellEnvironment()
         }
 
-        if (additionalEnvVars.isEmpty()) return base
-
-        if (!OS.isWindows) return base + additionalEnvVars
-
-        val result = base.toMutableMap()
-        additionalEnvVars.forEach { (k, v) ->
-            val existingKey = result.keys.find { it.equals(k, ignoreCase = true) }
-            if (existingKey != null) {
-                result.remove(existingKey)
-            }
-            result[k] = v
-        }
-        return result
+        return mergeEnvironment(base, additionalEnvVars)
     }
 
     @Transient

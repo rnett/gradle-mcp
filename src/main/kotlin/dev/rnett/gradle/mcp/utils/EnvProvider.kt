@@ -17,6 +17,20 @@ interface EnvProvider {
     fun getInheritedEnvironment(): Map<String, String> = System.getenv()
 }
 
+/**
+ * [base] with [additions] set over it. Windows ignores the case of variable names, so there an addition replaces a base
+ * variable whose name differs only in case, such as `PATH` replacing `Path`, rather than sitting beside it.
+ */
+fun mergeEnvironment(base: Map<String, String>, additions: Map<String, String>): Map<String, String> {
+    if (!OS.isWindows) return base + additions
+    val result = base.toMutableMap()
+    additions.forEach { (k, v) ->
+        result.keys.removeAll { it.equals(k, ignoreCase = true) }
+        result[k] = v
+    }
+    return result
+}
+
 object DefaultEnvProvider : EnvProvider {
     private val LOGGER = LoggerFactory.getLogger(DefaultEnvProvider::class.java)
 
