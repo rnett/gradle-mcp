@@ -12,7 +12,7 @@ import java.time.ZoneOffset
 
 interface DepsDevService {
     /**
-     * The package's versions, newest first, or `null` when deps.dev has no such package.
+     * The package's versions, newest first with undated ones before all others, or `null` when deps.dev has no such package.
      * Throws [DepsDevStatusException] for any other non-success status.
      */
     suspend fun getMavenVersions(group: String, artifact: String): List<DepsDevVersion>?
@@ -20,7 +20,7 @@ interface DepsDevService {
 
 data class DepsDevVersion(
     val version: String,
-    val publishedAt: LocalDate
+    val publishedAt: LocalDate?
 )
 
 class DepsDevStatusException(val status: HttpStatusCode) : Exception(
@@ -39,14 +39,14 @@ class DefaultDepsDevService(private val client: HttpClient) : DepsDevService {
         return response
             .body<DepsDevPackageResponse>()
             .versions
-            .mapNotNull { v ->
-                val publishedAt = v.publishedAt ?: return@mapNotNull null
+            .map { v ->
                 DepsDevVersion(
                     version = v.versionKey.version,
-                    publishedAt = Instant.parse(publishedAt).atZone(ZoneOffset.UTC).toLocalDate()
+                    publishedAt = v.publishedAt?.let { Instant.parse(it).atZone(ZoneOffset.UTC).toLocalDate() }
                 )
             }
-            .sortedByDescending { it.publishedAt }
+            // Undated versions first: Maven Central dates a release only once its weekly index updates.
+            .sortedWith(compareBy(nullsFirst(reverseOrder())) { it.publishedAt })
     }
 }
 

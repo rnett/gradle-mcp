@@ -28,6 +28,7 @@ class DependencySearchTools(
         ToolNames.LOOKUP_MAVEN_VERSIONS,
         """
             |Lists the released versions of a Maven library, newest first with publish dates, from deps.dev's index of Maven Central, so a version is checked rather than guessed.
+            |A version deps.dev hasn't dated yet, usually a release from the last week or so, is listed first.
             |`${ToolNames.INSPECT_DEPENDENCIES}` shows whether and at which version the project already uses it.
         """.trimMargin(),
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
@@ -73,7 +74,7 @@ class DependencySearchTools(
                 pagination = args.pagination,
                 itemName = "versions",
                 total = allVersions.size
-            ) { v -> "- ${v.version} (${v.publishedAt})" }
+            ) { v -> "- ${v.version} (${v.publishedAt ?: "not dated yet, likely a recent release"})" }
         )
     }
     }

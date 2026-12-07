@@ -60,6 +60,18 @@ class DependencySearchToolsTest : BaseMcpServerTest() {
     }
 
     @Test
+    fun `an undated version is listed, saying it isn't dated yet`() = runTest {
+        coEvery { depsDevService.getMavenVersions("com.example", "library") } returns listOf(
+            DepsDevVersion("2.0.0", null),
+            DepsDevVersion("1.0.0", LocalDate.of(2024, 5, 1))
+        )
+
+        val result = callTool { put("coordinates", "com.example:library") }
+
+        assertContains(result, "- 2.0.0 (not dated yet, likely a recent release)\n- 1.0.0 (2024-05-01)")
+    }
+
+    @Test
     fun `default limit of 5 is applied`() = runTest {
         val versions = (1..10).map { i ->
             DepsDevVersion("1.$i.0", LocalDate.of(2024, 1, i))

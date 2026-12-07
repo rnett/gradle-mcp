@@ -61,6 +61,34 @@ class DefaultDepsDevServiceTest {
     }
 
     @Test
+    fun `a version without a publish date is kept, ahead of the dated ones`() = runTest {
+        val versions = getVersions {
+            respond(
+                """
+                    {
+                      "packageKey": {"system": "MAVEN", "name": "com.squareup.okhttp3:okhttp"},
+                      "versions": [
+                        {"versionKey": {"system": "MAVEN", "name": "com.squareup.okhttp3:okhttp", "version": "4.12.0"}, "publishedAt": "2023-10-16T22:10:00Z"},
+                        {"versionKey": {"system": "MAVEN", "name": "com.squareup.okhttp3:okhttp", "version": "5.1.0"}},
+                        {"versionKey": {"system": "MAVEN", "name": "com.squareup.okhttp3:okhttp", "version": "5.0.0"}, "publishedAt": "2025-07-02T12:00:00Z"}
+                      ]
+                    }
+                """.trimIndent(),
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        assertEquals(
+            listOf(
+                DepsDevVersion("5.1.0", null),
+                DepsDevVersion("5.0.0", LocalDate.of(2025, 7, 2)),
+                DepsDevVersion("4.12.0", LocalDate.of(2023, 10, 16))
+            ),
+            versions
+        )
+    }
+
+    @Test
     fun `a 404 with a plain-text body reads as no such package`() = runTest {
         val versions = getVersions {
             respond("package not found", HttpStatusCode.NotFound, headersOf(HttpHeaders.ContentType, "text/plain"))

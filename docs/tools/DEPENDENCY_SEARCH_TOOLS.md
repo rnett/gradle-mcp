@@ -7,6 +7,7 @@ Tools for querying maven repositories for dependency information.
 ## lookup_maven_versions
 
 Lists the released versions of a Maven library, newest first with publish dates, from deps.dev's index of Maven Central, so a version is checked rather than guessed.
+A version deps.dev hasn't dated yet, usually a release from the last week or so, is listed first.
 `inspect_dependencies` shows whether and at which version the project already uses it.
 
 <details>
