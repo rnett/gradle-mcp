@@ -59,6 +59,7 @@ Rules the code holds that reading one file won't show you. Each says why, so you
 - **Wait on signals, not time.** Use `backgroundScope`, completion signals and real-time `runTest` timeouts (the server fixture hops to `Dispatchers.Default`); a `delay()` to order events is a race.
 - **The MCP fixture is the SDK's.** Tests pair server and client over the SDK's `ChannelTransport` and never reach into the SDK or the server by reflection.
 - **Unit tests don't touch the network.** Downloads are faked, as `GradleSourceService`'s tests do with a mocked `HttpClient` serving a small zip.
+- **Server code that branches on the OS has a test tagged `os`**. A branch on `OS`, or a call to one system's own program such as a shell or `cmd.exe`, gets a test that fails on that system when the branch breaks, tagged `os`. CI runs those tests on Windows and macOS (`osTest`) and everything else on Linux only, which keeps the runs on the other systems light (the user's call, 2026-12-05), so an untagged test never runs there. The frozen source tools are the exception.
 - **`integrationTest` runs 4 forks locally and 3 on CI**. Each fork keeps its daemons, so the fork count sets the peak number of test daemons: with 8 forks a run peaked at 9 (2026-11-30). `treeSitterTest` starts no Gradle builds and keeps 8 and 3.
 
 ## Shipped skills

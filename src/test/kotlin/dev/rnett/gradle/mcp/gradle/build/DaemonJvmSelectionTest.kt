@@ -1,16 +1,19 @@
 package dev.rnett.gradle.mcp.gradle.build
 
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
+import dev.rnett.gradle.mcp.utils.OS
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.gradle.tooling.ConfigurableLauncher
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
+import kotlin.test.assertEquals
 
 /**
  * Tier-1 source-selection proof for daemon JVM selection: detector cases D1-D8, resolver
@@ -372,6 +375,21 @@ class DaemonJvmSelectionTest {
         )
         val strict = strictSelector.decide(GradleInvocationArguments(), mapOf("java_home" to jdk.toString()), projectDir())
         assert(strict is DaemonJvmDecision.ToolingApiDefault)
+    }
+
+    @Test
+    @Tag("os")
+    fun `default selector finds a lower-case java_home on Windows only`() {
+        val jdk = validJdkDir()
+        val selector = DaemonJvmSelector(detector = StubDetector(DaemonJvmSettingsDetection.ABSENT), userHomeResolver = resolver(homeDir()))
+
+        val decision = selector.decide(GradleInvocationArguments(), mapOf("java_home" to jdk.toString()), projectDir())
+
+        if (OS.isWindows) {
+            assertEquals(DaemonJvmDecision.UseJavaHome(jdk.toFile(), DaemonJvmDecision.UseJavaHome.Origin.ENVIRONMENT), decision)
+        } else {
+            assertEquals(DaemonJvmDecision.ToolingApiDefault, decision)
+        }
     }
 
     // ---------- L1-L4, L6: configureJavaHome launcher mapping ----------

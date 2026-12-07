@@ -8,6 +8,7 @@ import dev.rnett.gradle.mcp.utils.OS
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import kotlin.time.Duration.Companion.minutes
@@ -105,6 +106,7 @@ class TaskOutInitScriptTest {
     }
 
     @Test
+    @Tag("os")
     fun `task-out init script prefixes external process output`() = runTest(timeout = 120.seconds) {
         val command = if (OS.isWindows) {
             "listOf(\"cmd\", \"/c\", \"echo Hello from external process\")"

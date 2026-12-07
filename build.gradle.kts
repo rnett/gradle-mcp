@@ -223,15 +223,26 @@ testing {
     }
 }
 
+// src/test/resources/junit-platform.properties picks the fixed strategy, which JUnit won't start without this.
+val testParallelism = if (isCI) "4" else "10"
+
 tasks.test {
-    if (isCI) {
-        systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "4")
-    } else {
-        systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "10")
-    }
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", testParallelism)
     maxHeapSize = "2g"
     // KotlinLinesCatalogTest reads the catalog's Kotlin lines.
     inputs.file("gradle/libs.versions.toml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("versionCatalog")
+}
+
+// The tests of OS-specific code, the only ones CI runs on Windows and macOS. Not part of check: test already runs them.
+tasks.register<Test>("osTest") {
+    group = "verification"
+    description = "Runs the tests tagged os, which cover the server's OS-specific code."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("os") }
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", testParallelism)
+    // CI shares a remote build cache across systems, and nothing else in a test task's cache key names the OS.
+    inputs.property("os", providers.systemProperty("os.name"))
 }
 
 tasks.withType<Test>().configureEach {
@@ -241,6 +252,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("GRADLE_MCP_LOG_DIR", layout.buildDirectory.dir("test-logs").get().asFile.absolutePath)
     systemProperty("GRADLE_MCP_TEST_SHARED_DISTS_DIR", layout.buildDirectory.dir("test-shared-gradle-dists").get().asFile.absolutePath)
     systemProperty("docs.updateSnapshots", System.getProperty("docs.updateSnapshots"))
+    // EnvProviderTest reads this back through the system's shell.
+    environment("GRADLE_MCP_OS_TEST_VAR", "shell read value=1")
 
     // Each test JVM's scratch directory goes under here; clearing it at the start of a run removes what an
     // interrupted run left behind.

@@ -1,8 +1,11 @@
 package dev.rnett.gradle.mcp.gradle
 
 import dev.rnett.gradle.mcp.utils.EnvProvider
+import dev.rnett.gradle.mcp.utils.OS
 import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
 
 class GradleInvocationArgumentsTest {
 
@@ -170,6 +173,20 @@ class GradleInvocationArgumentsTest {
             additionalEnvVars = mapOf("EXTRA" to "VAR")
         )
         assert(additionalArgs.actualEnvVars(testProvider) == mapOf("EXTRA" to "VAR"))
+    }
+
+    @Test
+    @Tag("os")
+    fun `an agent's PATH replaces an inherited Path on Windows and sits beside it elsewhere`() {
+        val testProvider = object : EnvProvider {
+            override fun getInheritedEnvironment() = mapOf("Path" to "inherited")
+            override fun getShellEnvironment(): Map<String, String> = error("not used")
+        }
+
+        val env = GradleInvocationArguments(additionalEnvVars = mapOf("PATH" to "agent")).actualEnvVars(testProvider)
+
+        val expected = if (OS.isWindows) mapOf("PATH" to "agent") else mapOf("Path" to "inherited", "PATH" to "agent")
+        assertEquals(expected, env)
     }
 
     @Test

@@ -10,10 +10,10 @@ permissions:
   contents: write
 
 jobs:
-  buildAndTest:
-    name: Build and test
+  buildAndTestLinux:
+    name: Build and test on Linux
     runs-on: ubuntu-latest
-    # Calibrated against observed buildAndTest wall times: worst green run ~27 min
+    # Calibrated against observed wall times of this job: worst green run ~27 min
     # (run 33869984789), next-highest ~12 min. 60 min keeps a >2x margin over the
     # worst case while still capping hour-long hangs (e.g. run 34992194105, ~62 min).
     timeout-minutes: 60
@@ -48,11 +48,51 @@ jobs:
         id: get-version
         run: echo "version=$(cat version.txt)" >> "$GITHUB_OUTPUT"
 
+  osTests:
+    name: OS tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Java 21 and 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: |
+            21
+            25
+
+      - name: Set up OSS Community Develocity Instance for Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          develocity-access-key: community.develocity.cloud=${{ secrets.DEVELOCITY_ACCESS_KEY }}
+
+      - name: Test the OS-specific code
+        run: ./gradlew osTest
+
+  # The one check the rulesets require. A skipped required check counts as passing, so this runs
+  # whatever happened to the jobs it needs and fails unless each of them succeeded.
+  buildAndTest:
+    name: Build and test
+    needs: [ buildAndTestLinux, osTests ]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Linux, Windows and macOS all passed
+        run: |
+          echo "Linux: ${{ needs.buildAndTestLinux.result }}, Windows and macOS: ${{ needs.osTests.result }}"
+          [[ "${{ needs.buildAndTestLinux.result }}" == "success" && "${{ needs.osTests.result }}" == "success" ]]
+
   publishSnapshot:
     name: Publish snapshot
-    needs: buildAndTest
+    needs: [ buildAndTestLinux, buildAndTest ]
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'workflow_call' && github.ref == 'refs/heads/main' && endsWith(needs.buildAndTest.outputs.version, '-SNAPSHOT') }}
+    if: ${{ github.event_name != 'workflow_call' && github.ref == 'refs/heads/main' && endsWith(needs.buildAndTestLinux.outputs.version, '-SNAPSHOT') }}
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=512m"
     steps:
