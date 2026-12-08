@@ -379,7 +379,7 @@ class DefaultGradleDependencyService(
         val dependencyFilterRegex = dependencyFilter?.let(::Regex)
         val versionFilterRegex = options.versionFilter?.let(::Regex)
         val matcher = if (dependencyFilterRegex != null || versionFilterRegex != null) {
-            DependencyFilterMatcher(dependencyFilterRegex, versionFilterRegex)
+            DependencyFilterMatcher(dependencyFilterRegex, versionFilterRegex, options.checkUpdates)
         } else {
             null
         }

@@ -74,6 +74,26 @@ class UpdateCheckFailuresIntegrationTest : BaseMcpServerTest() {
     }
 
     @Test
+    fun `a version filter keeps a dependency whose check failed`() = runTest(timeout = 5.minutes) {
+        val result = server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES,
+            buildJsonObject {
+                put("projectRoot", project.value.pathString())
+                put("configuration", "compileClasspath")
+                put("updatesOnly", true)
+                put("versionFilter", "^2\\..*")
+            }
+        )
+        val text = (result.content.first() as TextContent).text
+        assertFalse(result.isError == true, "Output:\n$text")
+
+        assertTrue(text.contains("Update checks failed for 3 dependencies."), "Output:\n$text")
+        listOf("a", "b", "c").forEach {
+            assertTrue(text.contains("- $GROUP:$it: 1.0.0 [UPDATE CHECK SKIPPED]\n"), "Output:\n$text")
+        }
+    }
+
+    @Test
     fun `a declaring configuration's entry agrees with its module's failed check`() = runTest(timeout = 5.minutes) {
         val result = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES,

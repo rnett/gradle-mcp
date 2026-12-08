@@ -8,7 +8,8 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
  */
 internal class DependencyFilterMatcher(
     private val dependencyFilterRegex: Regex?,
-    private val versionFilterRegex: Regex? = null
+    private val versionFilterRegex: Regex? = null,
+    private val updateChecksEnabled: Boolean = false
 ) {
     /**
      * Checks if a dependency matches the coordinate filter.
@@ -25,6 +26,8 @@ internal class DependencyFilterMatcher(
         if (!matchesDependency(dep)) return false
 
         val filter = versionFilterRegex ?: return true
+        // A dependency whose update check failed has no latest version to match; it's kept so it never reads as up to date.
+        if (updateChecksEnabled && !dep.updatesChecked) return true
         val version = dep.latestVersion ?: dep.version ?: return false
         return version.matches(filter)
     }

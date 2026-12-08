@@ -275,9 +275,6 @@ abstract class McpDependencyReportTask : DefaultTask() {
     abstract val updateCheckFailures: MapProperty<String, String>
 
     @get:Input
-    abstract val updateCheckCandidates: ListProperty<String>
-
-    @get:Input
     abstract val sourcesFiles: MapProperty<String, String>
 
     @get:Input
@@ -654,7 +651,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
         mcpRenderer.checksEnabled = checkUpdates
         mcpRenderer.onlyDirect = onlyDirect
         mcpRenderer.dependencyFilterRegex = dependencyFilterRegex
-        mcpRenderer.updatesCheckedDeps = if (checkUpdates) updateCheckCandidates.get().toSet() else emptySet()
+        mcpRenderer.failedUpdateChecks = if (checkUpdates) updateCheckFailures.get().keys else emptySet()
 
         mcpRenderer.outputProject(projectPath, projectDisplayName)
         jdkHome.orNull?.takeIf { it.isNotBlank() }?.let {
@@ -780,7 +777,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
 class McpDependencyReportRenderer {
     var latestVersions: Map<String, String> = emptyMap()
     var sourcesFiles: Map<String, String> = emptyMap()
-    var updatesCheckedDeps: Set<String> = emptySet()
+    var failedUpdateChecks: Set<String> = emptySet()
     var checksEnabled: Boolean = false
     var onlyDirect: Boolean = false
     var dependencyFilterRegex: Regex? = null
@@ -990,8 +987,7 @@ class McpDependencyReportRenderer {
     /** With checks on, false only when the module's update check ran and failed, so an entry the check never covered isn't marked skipped. */
     private fun isUpdateCheckComplete(group: String, name: String): Boolean {
         if (!checksEnabled) return false
-        val coordinateKey = "$group:$name"
-        return !updatesCheckedDeps.contains(coordinateKey) || latestVersions.containsKey(coordinateKey)
+        return "$group:$name" !in failedUpdateChecks
     }
 
     fun completeConfiguration() {}
@@ -1341,16 +1337,20 @@ gradle.lifecycle.beforeProject {
             // A pre-release the project already uses stays a candidate, so stable-only never offers a downgrade from it.
             val versionsInUse = candidates.mapTo(HashSet()) { "${it.id.group}:${it.id.module}:${it.id.version}" }
             val versionRegex = versionFilterValue?.let { Regex(it) }
+            val rejectedByRules = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
             updatesConfig.resolutionStrategy.componentSelection {
                 all {
+                    val module = "${candidate.group}:${candidate.module}"
                     if (stableOnlyBool) {
                         val version = candidate.version
-                        if (McpDependencyReportTask.isPreReleaseVersion(version) && "${candidate.group}:${candidate.module}:$version" !in versionsInUse) {
+                        if (McpDependencyReportTask.isPreReleaseVersion(version) && "$module:$version" !in versionsInUse) {
+                            rejectedByRules.add(module)
                             reject("Version '$version' is not stable")
                         }
                     }
                     if (versionRegex != null) {
                         if (!candidate.version.matches(versionRegex)) {
+                            rejectedByRules.add(module)
                             reject("Version '${candidate.version}' does not match the provided filter regex: $versionFilterValue")
                         }
                     }
@@ -1380,7 +1380,11 @@ gradle.lifecycle.beforeProject {
                 result.root.dependencies.forEach {
                     val requested = it.requested
                     if (it is org.gradle.api.artifacts.result.UnresolvedDependencyResult && requested is org.gradle.api.artifacts.component.ModuleComponentSelector) {
-                        failures.putIfAbsent("${requested.group}:${requested.module}", McpDependencyReportTask.resolutionFailureReason(it.failure))
+                        val module = "${requested.group}:${requested.module}"
+                        // Every version the repositories list was rejected by the rules above: the check worked and found nothing to offer.
+                        // A repository that errors fails with another exception, so that stays a failed check.
+                        val noVersionAllowed = module in rejectedByRules && it.failure.javaClass.simpleName == "ModuleVersionNotFoundException"
+                        if (!noVersionAllowed) failures.putIfAbsent(module, McpDependencyReportTask.resolutionFailureReason(it.failure))
                     }
                 }
             } catch (e: Exception) {
@@ -1455,15 +1459,6 @@ gradle.lifecycle.beforeProject {
         }
         latestVersions.set(proj.provider { updateCheck.value.latestVersions })
         updateCheckFailures.set(proj.provider { updateCheck.value.failures })
-
-        updateCheckCandidates.set(proj.provider {
-            if (checkUpdatesBool) {
-                val (projectCandidates, buildscriptCandidates) = scopedCandidates.get()
-                (projectCandidates + buildscriptCandidates).map { "${it.id.group}:${it.id.module}" }.distinct()
-            } else {
-                emptyList()
-            }
-        })
 
         sourcesFiles.set(proj.provider {
             if (downloadSourcesBool) {

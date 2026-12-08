@@ -116,4 +116,19 @@ class DependencyFilterMatcherTest {
         assertFalse(DependencyFilterMatcher(null, Regex(".*")).matches(d))
     }
 
+    @Test
+    fun `version filter keeps a dependency whose update check failed`() {
+        val failed = dep("org.example", "artifact", version = "1.0.0").copy(updatesChecked = false)
+
+        assertTrue(DependencyFilterMatcher(null, Regex("^2\\..*$"), updateChecksEnabled = true).matches(failed))
+        assertFalse(DependencyFilterMatcher(Regex("^org\\.other:.*$"), Regex("^2\\..*$"), updateChecksEnabled = true).matches(failed))
+    }
+
+    @Test
+    fun `version filter matches a checked dependency's latest version`() {
+        val checked = dep("org.example", "artifact", version = "1.0.0", latestVersion = "1.0.0").copy(updatesChecked = true)
+
+        assertFalse(DependencyFilterMatcher(null, Regex("^2\\..*$"), updateChecksEnabled = true).matches(checked))
+    }
+
 }
