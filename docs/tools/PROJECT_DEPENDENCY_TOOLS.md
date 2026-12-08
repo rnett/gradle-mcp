@@ -60,7 +60,7 @@ Shows the project's resolved dependency graph, including transitive dependencies
     },
     "updatesOnly": {
       "type": "boolean",
-      "description": "Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each. Turns on `checkUpdates`."
+      "description": "Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`. Turns on `checkUpdates`."
     },
     "stableOnly": {
       "type": "boolean",

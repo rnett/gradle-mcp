@@ -39,7 +39,7 @@ class GradleDependencyTools(
         val onlyDirect: Boolean = true,
         @Description("Adds, for each dependency, what depends on it directly. Processes the full graph, overriding `onlyDirect`.")
         val includeConsumers: Boolean = false,
-        @Description("Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each. Turns on `checkUpdates`.")
+        @Description("Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`. Turns on `checkUpdates`.")
         val updatesOnly: Boolean = false,
         @Description("Ignores pre-release versions, such as alpha, beta and rc, when checking for updates.")
         val stableOnly: Boolean = false,
@@ -211,13 +211,14 @@ class GradleDependencyTools(
         // Note: when the same group:artifact resolves to different versions across projects,
         // the first project's currentVersion is shown. Use inspect_dependencies with a specific
         // dependency filter to see per-project version details.
-        val groupedUpdates = updates.groupBy { it.dependencyId }
+        // Keyed by whether the check failed too, so a dependency that can move in one project and wasn't checked in another is listed once for each.
+        val groupedUpdates = updates.groupBy { it.dependencyId to (it.latestVersion == null) }
             .mapValues { (_, depUpdates) ->
                 depUpdates.groupBy { it.projectPath }
                     .mapValues { (_, projectUpdates) -> projectUpdates.flatMap { it.sourceSets }.toSet().sorted() }
                     .toList().sortedBy { it.first }
             }
-            .toList().sortedBy { it.first }
+            .toList().sortedWith(compareBy({ it.first.first }, { it.first.second }))
 
         // A configuration that couldn't be resolved contributes nothing above, so each is named on every page instead.
         fun StringBuilder.appendNotChecked() {
@@ -232,22 +233,21 @@ class GradleDependencyTools(
             }
         }
 
-        return if (groupedUpdates.isEmpty()) {
-            buildString {
-                appendLine("No dependency updates found.")
-                report.notes.forEach { appendLine("Note: $it") }
-                appendNotChecked()
-            }.trim()
-        } else {
-            buildString {
-                appendLine("Available Dependency Updates:")
-                report.notes.forEach { appendLine("Note: $it") }
-                appendNotChecked()
-                val paged = paginate(groupedUpdates, pagination, "dependency updates") { (dependencyId, projectSourceSets) ->
+        return buildString {
+            appendLine(if (updates.any { it.latestVersion != null }) "Available Dependency Updates:" else "No dependency updates found.")
+            report.notes.forEach { appendLine("Note: $it") }
+            appendNotChecked()
+            if (groupedUpdates.isNotEmpty()) {
+                val paged = paginate(groupedUpdates, pagination, "dependency updates") { (key, projectSourceSets) ->
                     buildString {
+                        val (dependencyId, checkFailed) = key
                         // Get current/latest version from the first update for this dependencyId
-                        val firstUpdate = updates.first { it.dependencyId == dependencyId }
-                        appendLine("- $dependencyId: ${firstUpdate.currentVersion} → ${firstUpdate.latestVersion}")
+                        val firstUpdate = updates.first { it.dependencyId == dependencyId && (it.latestVersion == null) == checkFailed }
+                        if (checkFailed) {
+                            appendLine("- $dependencyId: ${firstUpdate.currentVersion} [UPDATE CHECK SKIPPED]")
+                        } else {
+                            appendLine("- $dependencyId: ${firstUpdate.currentVersion} → ${firstUpdate.latestVersion}")
+                        }
                         appendLine("  Found in:")
                         projectSourceSets.forEach { (projectPath, sourceSets) ->
                             val ssInfo = if (sourceSets.isNotEmpty()) " (${sourceSets.joinToString(", ")})" else ""
@@ -256,8 +256,8 @@ class GradleDependencyTools(
                     }.trim()
                 }
                 append(paged)
-            }.trim()
-        }
+            }
+        }.trim()
     }
 
     /** Appends [text] after [firstPrefix], with each further line of it after [continuationIndent]. */
@@ -271,7 +271,8 @@ class GradleDependencyTools(
         val projectPath: String,
         val dependencyId: String,
         val currentVersion: String,
-        val latestVersion: String,
+        /** Null when the update check for this dependency failed. */
+        val latestVersion: String?,
         val sourceSets: Set<String>
     )
 
@@ -295,13 +296,15 @@ class GradleDependencyTools(
 
         if (!firstVisit && !newlyAdded) return@buildList
 
-        if (isUpdateAvailable(dep)) {
+        // A dependency whose check failed is listed too, so it never reads as up to date.
+        val updateAvailable = isUpdateAvailable(dep)
+        if (dep.version != null && (updateAvailable || !dep.updatesChecked)) {
             add(
                 DependencyUpdate(
                     projectPath = projectPath,
                     dependencyId = "${dep.group}:${dep.name}",
-                    currentVersion = dep.version!!,  // non-null: isUpdateAvailable checks dep.version != null
-                    latestVersion = dep.latestVersion!!,  // non-null: isUpdateAvailable checks dep.latestVersion != null
+                    currentVersion = dep.version,
+                    latestVersion = if (updateAvailable) dep.latestVersion else null,
                     sourceSets = sourceSets
                 )
             )

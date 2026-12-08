@@ -111,7 +111,8 @@ class GradleDependencyFormatterTest {
                                     group = "com.example",
                                     name = "lib",
                                     version = "1.0",
-                                    latestVersion = "1.0" // same as current — no update
+                                    latestVersion = "1.0", // same as current — no update
+                                    updatesChecked = true
                                 )
                             )
                         )
@@ -168,6 +169,54 @@ class GradleDependencyFormatterTest {
         assertFalse(
             result.contains("org.slf4j:slf4j-api:1.7.30:"),
             "Version should not appear in the dep key. Output:\n$result"
+        )
+    }
+
+    private fun updatesReport(vararg dependencies: GradleDependency) = GradleDependencyReport(
+        projects = listOf(
+            GradleProjectDependencies(
+                path = ":app",
+                sourceSets = emptyList(),
+                repositories = emptyList(),
+                configurations = listOf(
+                    GradleConfigurationDependencies(
+                        name = "compileClasspath",
+                        description = null,
+                        isResolvable = true,
+                        dependencies = dependencies.toList()
+                    )
+                )
+            )
+        )
+    )
+
+    @Test
+    fun `formatUpdatesSummary lists a dependency whose check failed as skipped`() {
+        val failed = GradleDependency(id = "com.example:failed:1.0", group = "com.example", name = "failed", version = "1.0", updatesChecked = false)
+        val current = GradleDependency(id = "com.example:current:1.0", group = "com.example", name = "current", version = "1.0", latestVersion = "1.0", updatesChecked = true)
+        val outdated = GradleDependency(id = "com.example:outdated:1.0", group = "com.example", name = "outdated", version = "1.0", latestVersion = "2.0", updatesChecked = true)
+
+        val mixed = tools.formatUpdatesSummary(updatesReport(failed, current, outdated), PaginationInput.DEFAULT_ITEMS)
+        assertTrue(
+            mixed.startsWith(
+                """
+                |Available Dependency Updates:
+                |- com.example:failed: 1.0 [UPDATE CHECK SKIPPED]
+                |  Found in:
+                |    - :app
+                |- com.example:outdated: 1.0 → 2.0
+                |  Found in:
+                |    - :app
+                """.trimMargin()
+            ),
+            "Output:\n$mixed"
+        )
+        assertFalse(mixed.contains("com.example:current"), "A dependency that is up to date stays out. Output:\n$mixed")
+
+        val onlyFailed = tools.formatUpdatesSummary(updatesReport(failed, current), PaginationInput.DEFAULT_ITEMS)
+        assertTrue(
+            onlyFailed.startsWith("No dependency updates found.\n- com.example:failed: 1.0 [UPDATE CHECK SKIPPED]"),
+            "A failed check must be listed even when nothing can move. Output:\n$onlyFailed"
         )
     }
 

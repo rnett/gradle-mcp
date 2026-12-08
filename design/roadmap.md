@@ -12,7 +12,7 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 ## Say why an update check was skipped
 
-[Dependencies](dependencies/README.md). When an update check fails, the agent should learn why, so the developer can fix the repository, its credentials or a proxy; the user put this on the roadmap on 2026-12-05. Known: a dependency whose check failed is marked `[UPDATE CHECK SKIPPED]` (`GradleDependencyTools.kt:309`), while the error is printed only to the build's console (`dependencies-report.init.gradle.kts:1214-1216`). The dependencies decision that the mark means a genuine failure stays. Open: whether Gradle gives a reason per dependency or only one for the whole check. It waits on nothing. Changes what the agent sees but no story or decision, so likely only the build.
+[Dependencies](dependencies/README.md). When an update check fails, the agent should learn why, so the developer can fix the repository, its credentials or a proxy; the user put this on the roadmap on 2026-12-05. Known: a dependency whose check failed is marked `[UPDATE CHECK SKIPPED]` (`GradleDependencyTools.kt:247,339`), while the error is printed only to the build's console (`dependencies-report.init.gradle.kts:1214-1216`). The dependencies decision that the mark means a genuine failure stays. Open: whether Gradle gives a reason per dependency or only one for the whole check. It waits on nothing. Changes what the agent sees but no story or decision, so likely only the build.
 
 ## Correct the direct-only and deps.dev wording
 
