@@ -72,6 +72,14 @@ abstract class McpDependencyReportTask : DefaultTask() {
 
         fun normalizeDependencyFilter(filter: String?): String? = filter?.takeIf { it.isNotBlank() }
 
+        // The script compiles against the project's Gradle: `ProjectDependency.getPath` arrived in 8.11, and `getDependencyProject`, the only route before it, is gone in 9.
+        private val projectDependencyGetPath = org.gradle.api.artifacts.ProjectDependency::class.java.methods
+            .firstOrNull { it.name == "getPath" && it.parameterCount == 0 }
+
+        fun projectDependencyPath(dependency: org.gradle.api.artifacts.ProjectDependency): String =
+            if (projectDependencyGetPath != null) projectDependencyGetPath.invoke(dependency) as String
+            else (dependency.javaClass.getMethod("getDependencyProject").invoke(dependency) as Project).path
+
         fun matchesAnyDependencyCoordinate(regex: Regex, coordinates: Iterable<String>): Boolean =
             coordinates.any { regex.matches(it) }
 
@@ -295,7 +303,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
             it.extendsFrom.forEach { extendsFrom.add(it.name) }
             val declaredDependencies = HashSet<Pair<String?, String>>()
             it.dependencies.forEach {
-                if (it is org.gradle.api.artifacts.ProjectDependency) declaredDependencies.add("project" to it.path)
+                if (it is org.gradle.api.artifacts.ProjectDependency) declaredDependencies.add("project" to projectDependencyPath(it))
                 else declaredDependencies.add((it.group ?: "") to it.name)
             }
 
@@ -396,7 +404,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
         configs.forEach { config ->
             config.dependencies.forEach {
                 if (it is org.gradle.api.artifacts.ProjectDependency) {
-                    directDependencies.add("project:${it.path}")
+                    directDependencies.add("project:${projectDependencyPath(it)}")
                 } else if (it.group != null) {
                     directDependencies.add("${it.group}:${it.name}")
                 }
