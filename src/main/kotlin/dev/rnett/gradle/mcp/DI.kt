@@ -46,11 +46,7 @@ import dev.rnett.gradle.mcp.gradle.build.DaemonJvmSelector
 import dev.rnett.gradle.mcp.gradle.build.DefaultBuildExecutionService
 import dev.rnett.gradle.mcp.lucene.LuceneReaderCache
 import dev.rnett.gradle.mcp.maven.DefaultDepsDevService
-import dev.rnett.gradle.mcp.maven.DefaultMavenCentralService
-import dev.rnett.gradle.mcp.maven.DefaultMavenRepoService
 import dev.rnett.gradle.mcp.maven.DepsDevService
-import dev.rnett.gradle.mcp.maven.MavenCentralService
-import dev.rnett.gradle.mcp.maven.MavenRepoService
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.repl.DefaultReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.DefaultReplManager
@@ -71,7 +67,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.serialization.kotlinx.xml.xml
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.config.getAs
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
@@ -82,7 +77,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import nl.adaptivity.xmlutil.serialization.XML
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
@@ -98,17 +92,9 @@ object DI {
         decodeEnumsCaseInsensitive = true
     }
 
-    val xml = XML {
-        defaultPolicy {
-            ignoreUnknownChildren()
-        }
-    }
-
-    fun createHttpClient(json: Json = DI.json, xml: XML = DI.xml) = HttpClient {
+    fun createHttpClient(json: Json = DI.json) = HttpClient {
         install(ContentNegotiation) {
             json(json)
-            xml(xml, io.ktor.http.ContentType.Application.Xml)
-            xml(xml, io.ktor.http.ContentType.Text.Xml)
         }
         install(HttpTimeout) {
             requestTimeoutMillis = 300000
@@ -125,11 +111,10 @@ object DI {
 
     fun createModule(config: ApplicationConfig): Module = module {
         single { config }
-        single { xml }
         single { json }
         single { DefaultInitScriptProvider() } bind InitScriptProvider::class
         single { DefaultBundledJarProvider() } bind BundledJarProvider::class
-        single { createHttpClient(get(), get()) } onClose { it?.close() }
+        single { createHttpClient(get()) } onClose { it?.close() }
         single { GradleMcpEnvironment.fromEnv() }
         single<EnvProvider> { DefaultEnvProvider }
         single<ReplManager> { DefaultReplManager(get()) } onClose { it?.close() }
@@ -143,8 +128,6 @@ object DI {
         single<GradleVersionService> { DefaultGradleVersionService(get()) }
         single<GradleDocsService> { DefaultGradleDocsService(get(), get(), get(), get()) }
         single<GradleDependencyService> { DefaultGradleDependencyService(get()) }
-        single<MavenRepoService> { DefaultMavenRepoService(get()) }
-        single<MavenCentralService> { DefaultMavenCentralService(get()) }
         single<DepsDevService> { DefaultDepsDevService(get()) }
 
         single { ParserDownloader(get(), BuildConfig.TREE_SITTER_LANGUAGE_PACK_VERSION) }

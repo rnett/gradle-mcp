@@ -124,7 +124,6 @@ dependencies {
     api(libs.ktor.server.config.yaml)
     api(libs.ktor.client.cio)
     api(libs.ktor.client.content.negotiation)
-    api(libs.ktor.serialization.kotlinx.xml)
     api(libs.ktor.serialization.kotlinx.json)
     api(libs.logback.classic)
 

@@ -20,8 +20,6 @@ import dev.rnett.gradle.mcp.gradle.DefaultInitScriptProvider
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.InitScriptProvider
 import dev.rnett.gradle.mcp.maven.DepsDevService
-import dev.rnett.gradle.mcp.maven.MavenCentralService
-import dev.rnett.gradle.mcp.maven.MavenRepoService
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.config.MapApplicationConfig
 import io.mockk.every
@@ -86,8 +84,6 @@ abstract class BaseMcpServerTest {
 
         single<GradleDocsService> { mockk<GradleDocsService>(relaxed = true) }
         single<GradleDependencyService> { mockk<GradleDependencyService>(relaxed = true) }
-        single<MavenRepoService> { mockk<MavenRepoService>(relaxed = true) }
-        single<MavenCentralService> { mockk<MavenCentralService>(relaxed = true) }
         single<DepsDevService> { mockk<DepsDevService>(relaxed = true) }
         single<SourcesService> { mockk<SourcesService>(relaxed = true) }
         single<SourceIndexService> { mockk<SourceIndexService>(relaxed = true) }
