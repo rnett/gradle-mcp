@@ -241,6 +241,23 @@ class GradleDependencyParsingTest {
     }
 
     @Test
+    fun `an update check's failure arrives whole on its project, by module`() {
+        // As the init script's encodeMultilineField writes "Could not resolve com.example:lib:+.\n> 100%|down".
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :app | project ':app'
+            [gradle-mcp] [DEPENDENCIES] UPDATE_CHECK_FAILURE | :app | com.example:lib | Could not resolve com.example:lib:+.%0A> 100%25%7Cdown
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | :app | implementation | true | | | false | 
+        """.trimIndent()
+
+        val report = DefaultGradleDependencyService(MockGradleProvider()).parseStructuredOutput(output)
+
+        assertEquals(
+            mapOf("com.example:lib" to "Could not resolve com.example:lib:+.\n> 100%|down"),
+            report.projects.single().updateCheckFailures
+        )
+    }
+
+    @Test
     fun `can parse escaped pipe in repository field`() {
         val output = """
             [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'

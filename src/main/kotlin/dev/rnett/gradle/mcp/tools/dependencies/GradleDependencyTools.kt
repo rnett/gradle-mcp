@@ -33,13 +33,13 @@ class GradleDependencyTools(
         val sourceSet: String? = null,
         @Description("Narrows the report and the update check to dependencies matching this regex over the whole of `group:name:version[:variant]`; unresolved dependencies match as `group:name` and project dependencies as `project::path`. Blank is ignored.")
         val dependency: String? = null,
-        @Description("Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed.")
+        @Description("Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed, and Gradle's reasons for failed checks are listed above the dependencies, once per cause.")
         val checkUpdates: Boolean = false,
         @Description("Shows only direct dependencies, and checks only them for updates. Set to false for the full tree.")
         val onlyDirect: Boolean = true,
         @Description("Adds, for each dependency, what depends on it directly. Processes the full graph, overriding `onlyDirect`.")
         val includeConsumers: Boolean = false,
-        @Description("Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`. Turns on `checkUpdates`.")
+        @Description("Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`, with Gradle's reasons for them listed above the dependencies. Turns on `checkUpdates`.")
         val updatesOnly: Boolean = false,
         @Description("Ignores pre-release versions, such as alpha, beta and rc, when checking for updates.")
         val stableOnly: Boolean = false,
@@ -117,6 +117,7 @@ class GradleDependencyTools(
             appendLine("Dependency Report")
             appendLine("Note: (*) indicates a dependency that has already been listed; its transitive dependencies are not shown again.")
             report.notes.forEach { appendLine("Note: $it") }
+            if (checkUpdatesEnabled) appendUpdateCheckFailures(report)
             appendLine()
 
             val pagedProjects = paginate(report.projects, pagination, "projects") { project ->
@@ -237,6 +238,7 @@ class GradleDependencyTools(
             appendLine(if (updates.any { it.latestVersion != null }) "Available Dependency Updates:" else "No dependency updates found.")
             report.notes.forEach { appendLine("Note: $it") }
             appendNotChecked()
+            appendUpdateCheckFailures(report)
             if (groupedUpdates.isNotEmpty()) {
                 val paged = paginate(groupedUpdates, pagination, "dependency updates") { (key, projectSourceSets) ->
                     buildString {
@@ -258,6 +260,54 @@ class GradleDependencyTools(
                 append(paged)
             }
         }.trim()
+    }
+
+    /**
+     * Appends Gradle's reasons for the failed update checks of the dependencies the report marks as skipped, once per cause.
+     * A failure whose dependency isn't in the report, such as one a filter dropped, isn't shown, unless the report shows Gradle's note that a repository is disabled.
+     */
+    private fun StringBuilder.appendUpdateCheckFailures(report: GradleDependencyReport) {
+        val failedModules = mutableSetOf<String>()
+        val reasonsByCause = linkedMapOf<String, String>()
+        report.projects.forEach { project ->
+            if (project.updateCheckFailures.isEmpty()) return@forEach
+            val seenInProject = mutableSetOf<String>()
+            project.configurations.filter { !it.isInternal }.forEach { config ->
+                config.allDependencies().filter { isUpdateCheckSkipped(it) }.forEach { dep ->
+                    val module = "${dep.group}:${dep.name}"
+                    if (!seenInProject.add(module)) return@forEach
+                    val reason = project.updateCheckFailures[module] ?: return@forEach
+                    failedModules.add(module)
+                    reasonsByCause.putIfAbsent(updateCheckFailureCause(module, reason), reason)
+                }
+            }
+        }
+        if (reasonsByCause.isEmpty()) return
+        // Gradle gives a disabled repository's real error only to the first check that reached it, which a filter may have dropped.
+        // Which repository a reason came from isn't known, so a shown note brings every other failure's reason with it.
+        if (reasonsByCause.values.any { disabledRepositoryNote.containsMatchIn(it) }) {
+            report.projects.forEach { project ->
+                project.updateCheckFailures.forEach { (module, reason) ->
+                    if (!disabledRepositoryNote.containsMatchIn(reason)) reasonsByCause.putIfAbsent(updateCheckFailureCause(module, reason), reason)
+                }
+            }
+        }
+        val count = failedModules.size
+        appendLine("Update checks failed for $count ${if (count == 1) "dependency" else "dependencies"}. Gradle's reasons:")
+        reasonsByCause.values.forEach { appendIndentedLines("  ", it, "  ") }
+    }
+
+    /** Gradle's note on a check that didn't go to a repository it disabled earlier in the run, as Gradle 8.8 and later word it and as earlier versions do. */
+    private val disabledRepositoryNote = Regex("""Repository .+ is disabled due to earlier error below:|Skipped due to earlier error""")
+
+    /**
+     * What makes two failed checks one cause: the reason without the module's own name, as `group:name` and as its path in a Maven repository,
+     * so the same repository error for different modules reads alike.
+     */
+    private fun updateCheckFailureCause(module: String, reason: String): String {
+        val group = module.substringBefore(':')
+        val name = module.substringAfter(':')
+        return reason.replace(module, "").replace("${group.replace('.', '/')}/$name", "")
     }
 
     /** Appends [text] after [firstPrefix], with each further line of it after [continuationIndent]. */
@@ -282,6 +332,10 @@ class GradleDependencyTools(
     /** Returns true when [dep] has a known newer version available. */
     private fun isUpdateAvailable(dep: GradleDependency): Boolean =
         dep.latestVersion != null && dep.version != null && dep.latestVersion != dep.version
+
+    /** Returns true when the report marks [dep] `[UPDATE CHECK SKIPPED]`, with update checks on. */
+    private fun isUpdateCheckSkipped(dep: GradleDependency): Boolean =
+        !isUpdateAvailable(dep) && !dep.updatesChecked
 
     private fun findUpdates(
         dep: GradleDependency,
@@ -335,7 +389,7 @@ class GradleDependencyTools(
             // null-version deps — consistent with the findUpdates path.
             if (isUpdateAvailable(dep)) {
                 append(" [UPDATE AVAILABLE: ${dep.latestVersion}]")
-            } else if (checkUpdatesEnabled && !dep.updatesChecked) {
+            } else if (checkUpdatesEnabled && isUpdateCheckSkipped(dep)) {
                 append(" [UPDATE CHECK SKIPPED]")
             }
             if (dep.reason != null) {

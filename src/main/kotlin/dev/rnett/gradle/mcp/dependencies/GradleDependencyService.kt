@@ -177,7 +177,8 @@ private class MutableProject(
     val repositories: MutableList<GradleRepository> = mutableListOf(),
     val configurations: MutableList<MutableConfig> = mutableListOf(),
     var jdkHome: String? = null,
-    var jdkVersion: String? = null
+    var jdkVersion: String? = null,
+    val updateCheckFailures: MutableMap<String, String> = linkedMapOf()
 )
 
 class DefaultGradleDependencyService(
@@ -223,6 +224,9 @@ class DefaultGradleDependencyService(
 
             private const val JDK_HOME_INDEX = 1
             private const val JDK_VERSION_INDEX = 2
+
+            private const val UPDATE_CHECK_FAILURE_MODULE_INDEX = 1
+            private const val UPDATE_CHECK_FAILURE_REASON_INDEX = 2
 
             private const val CONFIGURATION_NAME_INDEX = 1
             private const val CONFIGURATION_RESOLVABLE_INDEX = 2
@@ -304,6 +308,12 @@ class DefaultGradleDependencyService(
                     val jdkVersion = parts.getOrNull(JDK_VERSION_INDEX)?.ifBlank { null }
                     project.jdkHome = jdkHome
                     project.jdkVersion = jdkVersion
+                }
+
+                "UPDATE_CHECK_FAILURE" -> {
+                    val module = parts.getOrNull(UPDATE_CHECK_FAILURE_MODULE_INDEX)?.ifBlank { null } ?: return
+                    val reason = parts.getOrNull(UPDATE_CHECK_FAILURE_REASON_INDEX).orEmpty()
+                    project.updateCheckFailures.putIfAbsent(module, decodeMultilineField(reason))
                 }
 
                 "DEP" -> {
@@ -689,7 +699,7 @@ class DefaultGradleDependencyService(
 
             val fields = parseStructuredFields(data)
             val type = fields.firstOrNull().orEmpty().uppercase()
-            if (type !in setOf("PROJECT", "REPOSITORY", "SOURCESET", "CONFIGURATION", "DEP", "JDK", "NOTE")) return@forEach
+            if (type !in setOf("PROJECT", "REPOSITORY", "SOURCESET", "CONFIGURATION", "DEP", "JDK", "NOTE", "UPDATE_CHECK_FAILURE")) return@forEach
 
             val parts = fields.drop(1)
             val rawProjectPath = parts.getOrNull(0).orEmpty()
@@ -742,7 +752,8 @@ class DefaultGradleDependencyService(
                         )
                     },
                     jdkHome = p.jdkHome,
-                    jdkVersion = p.jdkVersion
+                    jdkVersion = p.jdkVersion,
+                    updateCheckFailures = p.updateCheckFailures.toMap()
                 )
             },
             notes = notes

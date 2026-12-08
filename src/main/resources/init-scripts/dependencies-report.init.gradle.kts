@@ -63,6 +63,13 @@ class McpConfigurationResolution(
     val failures: HashMap<String, String>
 )
 
+class McpUpdateCheck(
+    // Latest version, by `group:name`.
+    val latestVersions: Map<String, String>,
+    // Gradle's reason, by `group:name`, for each candidate whose check failed.
+    val failures: Map<String, String>
+)
+
 @UntrackedTask(because = "Reporting task")
 abstract class McpDependencyReportTask : DefaultTask() {
     companion object {
@@ -263,6 +270,9 @@ abstract class McpDependencyReportTask : DefaultTask() {
 
     @get:Input
     abstract val latestVersions: MapProperty<String, String>
+
+    @get:Input
+    abstract val updateCheckFailures: MapProperty<String, String>
 
     @get:Input
     abstract val updateCheckCandidates: ListProperty<String>
@@ -657,6 +667,11 @@ abstract class McpDependencyReportTask : DefaultTask() {
         buildscriptRepositoriesData.forEach {
             mcpRenderer.outputRepository(projectPath, "${BUILDSCRIPT_PREFIX}${it.name}", it.url)
         }
+        if (checkUpdates) {
+            updateCheckFailures.get().forEach { (module, reason) ->
+                mcpRenderer.outputUpdateCheckFailure(projectPath, module, reason)
+            }
+        }
 
         val emittedSourceSets = linkedMapOf<String, McpSourceSetMetadata>()
         fun addSourceSetMetadata(name: String, metadata: McpSourceSetMetadata) {
@@ -798,6 +813,10 @@ class McpDependencyReportRenderer {
 
     fun outputJdk(path: String, jdkHome: String, version: String?) {
         println("[gradle-mcp] [DEPENDENCIES] JDK | ${path.escape()} | ${jdkHome.escape()} | ${(version ?: "").escape()}")
+    }
+
+    fun outputUpdateCheckFailure(path: String, module: String, reason: String) {
+        println("[gradle-mcp] [DEPENDENCIES] UPDATE_CHECK_FAILURE | ${path.escape()} | ${module.escape()} | ${McpDependencyReportTask.encodeMultilineField(reason)}")
     }
 
     fun outputNote(path: String, message: String) {
@@ -1309,12 +1328,12 @@ gradle.lifecycle.beforeProject {
             projectInfo.inScope() to buildscriptInfo.inScope()
         }
 
-        fun latestVersionsOf(
+        fun updateCheckOf(
             candidates: List<McpDependencyReportTask.ModuleDependencyInfo>,
             configurations: org.gradle.api.artifacts.ConfigurationContainer,
             dependencies: org.gradle.api.artifacts.dsl.DependencyHandler
-        ): Map<String, String> {
-            if (candidates.isEmpty()) return emptyMap()
+        ): McpUpdateCheck {
+            if (candidates.isEmpty()) return McpUpdateCheck(emptyMap(), emptyMap())
             val updatesConfig = configurations.detachedConfiguration()
             // A pre-release the project already uses stays a candidate, so stable-only never offers a downgrade from it.
             val versionsInUse = candidates.mapTo(HashSet()) { "${it.id.group}:${it.id.module}:${it.id.version}" }
@@ -1344,18 +1363,31 @@ gradle.lifecycle.beforeProject {
             }
             updatesConfig.resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
 
-            return buildMap {
-                try {
-                    updatesConfig.incoming.resolutionResult.allComponents.forEach {
-                        val id = it.id
-                        if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
-                            put("${id.group}:${id.module}", id.version)
-                        }
+            val latest = LinkedHashMap<String, String>()
+            val failures = LinkedHashMap<String, String>()
+            try {
+                val result = updatesConfig.incoming.resolutionResult
+                result.allComponents.forEach {
+                    val id = it.id
+                    if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                        latest["${id.group}:${id.module}"] = id.version
                     }
-                } catch (e: Exception) {
-                    println("[gradle-mcp] [ERROR] Failed to collect latest versions: ${e.message}")
+                }
+                // Read from this resolution only: a second one would find a failing repository already disabled.
+                result.root.dependencies.forEach {
+                    val requested = it.requested
+                    if (it is org.gradle.api.artifacts.result.UnresolvedDependencyResult && requested is org.gradle.api.artifacts.component.ModuleComponentSelector) {
+                        failures.putIfAbsent("${requested.group}:${requested.module}", McpDependencyReportTask.resolutionFailureReason(it.failure))
+                    }
+                }
+            } catch (e: Exception) {
+                val reason = McpDependencyReportTask.resolutionFailureReason(e)
+                candidates.forEach {
+                    val key = "${it.id.group}:${it.id.module}"
+                    if (key !in latest) failures.putIfAbsent(key, reason)
                 }
             }
+            return McpUpdateCheck(latest, failures)
         }
 
         fun sourcesFilesOf(
@@ -1403,15 +1435,23 @@ gradle.lifecycle.beforeProject {
         buildscriptConfigurationsGraphs.set(proj.provider { buildscriptResolution.value.graphs })
         buildscriptConfigurationFailures.set(proj.provider { buildscriptResolution.value.failures })
 
-        latestVersions.set(proj.provider {
+        // Checked once each, since both the latest versions and the failures are read from one resolution.
+        val updateCheck = lazy {
             if (checkUpdatesBool) {
                 val (projectCandidates, buildscriptCandidates) = scopedCandidates.get()
-                latestVersionsOf(buildscriptCandidates, proj.buildscript.configurations, proj.buildscript.dependencies) +
-                        latestVersionsOf(projectCandidates, proj.configurations, proj.dependencies)
+                val buildscriptCheck = updateCheckOf(buildscriptCandidates, proj.buildscript.configurations, proj.buildscript.dependencies)
+                val projectCheck = updateCheckOf(projectCandidates, proj.configurations, proj.dependencies)
+                val latest = buildscriptCheck.latestVersions + projectCheck.latestVersions
+                // A module with a latest version from the other scope wasn't failed, as `isUpdateCheckComplete` decides the mark.
+                val failures = LinkedHashMap(buildscriptCheck.failures)
+                projectCheck.failures.forEach { (module, reason) -> failures.putIfAbsent(module, reason) }
+                McpUpdateCheck(latest, failures.filterKeys { it !in latest })
             } else {
-                emptyMap()
+                McpUpdateCheck(emptyMap(), emptyMap())
             }
-        })
+        }
+        latestVersions.set(proj.provider { updateCheck.value.latestVersions })
+        updateCheckFailures.set(proj.provider { updateCheck.value.failures })
 
         updateCheckCandidates.set(proj.provider {
             if (checkUpdatesBool) {

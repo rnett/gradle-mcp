@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Say why an update check was skipped
-
-[Dependencies](dependencies/README.md). When an update check fails, the agent should learn why, so the developer can fix the repository, its credentials or a proxy; the user put this on the roadmap on 2026-12-05. Known: a dependency whose check failed is marked `[UPDATE CHECK SKIPPED]` (`GradleDependencyTools.kt:247,339`), while the error is printed only to the build's console (`dependencies-report.init.gradle.kts:1214-1216`). The dependencies decision that the mark means a genuine failure stays. Open: whether Gradle gives a reason per dependency or only one for the whole check. It waits on nothing. Changes what the agent sees but no story or decision, so likely only the build.
-
 ## Correct the direct-only and deps.dev wording
 
 [Dependencies](dependencies/README.md). Two texts say less than is true; the user put this on the roadmap on 2026-12-05. Known: the feature README's "What it does" offers direct dependencies only as a way to narrow the report, but `onlyDirect` is on by default and the full tree is what an agent asks for (`GradleDependencyTools.kt:39`); and `lookup_maven_versions`' description says deps.dev indexes Maven Central (`DependencySearchTools.kt:29`), though it also covers Google's Maven repository and the Gradle Plugin Portal, plugin markers included ([research](research/deps-dev.md)), which an agent looking up an AndroidX library or a plugin needs to know. A changed tool description means running `:updateToolsList`. It waits on nothing. Likely only the build.

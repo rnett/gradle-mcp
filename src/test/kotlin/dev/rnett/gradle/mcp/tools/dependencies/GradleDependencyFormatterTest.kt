@@ -1,5 +1,7 @@
 package dev.rnett.gradle.mcp.tools.dependencies
 
+import dev.rnett.gradle.mcp.dependencies.DependencyFilterMatcher
+import dev.rnett.gradle.mcp.dependencies.filterDependencyTree
 import dev.rnett.gradle.mcp.dependencies.model.GradleConfigurationDependencies
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
@@ -521,5 +523,187 @@ class GradleDependencyFormatterTest {
 
         val withoutUpdates = tools.formatUpdatesSummary(reportWithUnresolvedConfiguration("1.0"), PaginationInput.DEFAULT_ITEMS)
         assertEquals("No dependency updates found.\n$expectedNotChecked", withoutUpdates)
+    }
+
+    private fun skipped(name: String) =
+        GradleDependency(id = "com.example:$name:1.0", group = "com.example", name = name, version = "1.0", updatesChecked = false)
+
+    private fun reportWithFailedChecks(failures: Map<String, String>, vararg dependencies: GradleDependency): GradleDependencyReport {
+        val report = updatesReport(*dependencies)
+        return report.copy(projects = report.projects.map { it.copy(updateCheckFailures = failures) })
+    }
+
+    /** A repository's 401 as Gradle 9.8 and later give it, the status code on its own line. */
+    private fun unauthorized(name: String, host: String = "repo.example.com") = """
+        |Could not resolve com.example:$name:+.
+        |> Failed to list versions for com.example:$name.
+        |  > Unable to load Maven meta-data from https://$host/maven2/com/example/$name/maven-metadata.xml.
+        |    > Could not GET 'https://$host/maven2/com/example/$name/maven-metadata.xml'.
+        |      > Received status code 401 from server: Unauthorized
+    """.trimMargin()
+
+    /** A repository's 401 as Gradle before 9.8 gives it, the URL in the line with the status code. */
+    private fun unauthorizedBefore98(name: String) = """
+        |Could not resolve com.example:$name:+.
+        |> Failed to list versions for com.example:$name.
+        |  > Unable to load Maven meta-data from https://repo.example.com/maven2/com/example/$name/maven-metadata.xml.
+        |    > Could not GET 'https://repo.example.com/maven2/com/example/$name/maven-metadata.xml'. Received status code 401 from server: Unauthorized
+    """.trimMargin()
+
+    private fun notFound(name: String) = """
+        |Could not find any matches for com.example:$name:+ as no versions of com.example:$name are available.
+        |Searched in the following locations:
+        |  - https://repo.example.com/maven2/com/example/$name/maven-metadata.xml
+    """.trimMargin()
+
+    private fun disabled(name: String) = """
+        |Could not resolve com.example:$name:+.
+        |> Repository MavenRepo is disabled due to earlier error below:
+    """.trimMargin()
+
+    /** A disabled repository's note as Gradle before 8.8 gives it. */
+    private fun disabledBefore88(name: String) = """
+        |Could not resolve com.example:$name:+.
+        |> Skipped due to earlier error
+    """.trimMargin()
+
+    private fun block(count: Int, vararg reasons: String) = buildString {
+        append("Update checks failed for $count ${if (count == 1) "dependency" else "dependencies"}. Gradle's reasons:")
+        reasons.forEach { reason -> reason.lines().forEach { append("\n  $it") } }
+    }
+
+    @Test
+    fun `failed checks one repository turned down give its reason once, in either Gradle's shape`() {
+        listOf<(String) -> String>({ unauthorized(it) }, { unauthorizedBefore98(it) }).forEach { reasonOf ->
+            val report = reportWithFailedChecks(
+                listOf("a", "b", "c").associate { "com.example:$it" to reasonOf(it) },
+                skipped("a"), skipped("b"), skipped("c")
+            )
+
+            val result = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+
+            assertTrue(result.startsWith("No dependency updates found.\n${block(3, reasonOf("a"))}\n- com.example:a: 1.0 [UPDATE CHECK SKIPPED]"), "Output:\n$result")
+        }
+    }
+
+    @Test
+    fun `failed checks for modules no repository has give one reason`() {
+        val report = reportWithFailedChecks(
+            mapOf("com.example:a" to notFound("a"), "com.example:b" to notFound("b")),
+            skipped("a"), skipped("b")
+        )
+
+        val result = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(result.contains(block(2, notFound("a")) + "\n- com.example:a"), "Output:\n$result")
+    }
+
+    @Test
+    fun `failed checks turned down by two repositories give two reasons`() {
+        val report = reportWithFailedChecks(
+            mapOf("com.example:a" to unauthorized("a"), "com.example:b" to unauthorized("b", "other.example.com")),
+            skipped("a"), skipped("b")
+        )
+
+        val result = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(result.contains(block(2, unauthorized("a"), unauthorized("b", "other.example.com")) + "\n- com.example:a"), "Output:\n$result")
+    }
+
+    @Test
+    fun `a repository Gradle disabled gives its real error and the disabled line`() {
+        val report = reportWithFailedChecks(
+            mapOf("com.example:a" to unauthorized("a"), "com.example:b" to disabled("b"), "com.example:c" to disabled("c")),
+            skipped("a"), skipped("b"), skipped("c")
+        )
+
+        val result = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(result.contains(block(3, unauthorized("a"), disabled("b")) + "\n- com.example:a"), "Output:\n$result")
+    }
+
+    @Test
+    fun `the reasons for failed checks are on every page of the updates-only list`() {
+        val report = reportWithFailedChecks(
+            mapOf("com.example:a" to notFound("a"), "com.example:b" to notFound("b")),
+            skipped("a"), skipped("b")
+        )
+        val expected = block(2, notFound("a"))
+
+        val first = tools.formatUpdatesSummary(report, PaginationInput(offset = 0, limit = 1))
+        val second = tools.formatUpdatesSummary(report, PaginationInput(offset = 1, limit = 1))
+
+        assertTrue(first.contains("$expected\n- com.example:a:"), "Output:\n$first")
+        assertTrue(second.contains("$expected\n- com.example:b:"), "Output:\n$second")
+    }
+
+    @Test
+    fun `the reasons for failed checks are on every page of the full report, after its notes`() {
+        val failing = reportWithFailedChecks(mapOf("com.example:a" to notFound("a")), skipped("a")).projects.single()
+        val other = failing.copy(path = ":lib", updateCheckFailures = emptyMap())
+        val report = GradleDependencyReport(listOf(failing, other), notes = listOf("a note"))
+        val expected = block(1, notFound("a"))
+
+        val first = tools.formatDependencyReport(report, PaginationInput(offset = 0, limit = 1), checkUpdatesEnabled = true)
+        val second = tools.formatDependencyReport(report, PaginationInput(offset = 1, limit = 1), checkUpdatesEnabled = true)
+
+        assertTrue(first.contains("Note: a note\n$expected\n\nProject: :app"), "Output:\n$first")
+        assertTrue(second.contains("Note: a note\n$expected\n\nProject: :lib"), "Output:\n$second")
+        assertTrue(first.contains("- com.example:a:1.0 [UPDATE CHECK SKIPPED]\n"), "The mark doesn't change. Output:\n$first")
+    }
+
+    @Test
+    fun `a failure whose dependency the version filter dropped isn't shown`() {
+        val kept = skipped("kept").copy(id = "com.example:kept:2.0", version = "2.0")
+        val unfiltered = reportWithFailedChecks(
+            mapOf("com.example:kept" to notFound("kept"), "com.example:dropped" to notFound("dropped")),
+            kept, skipped("dropped")
+        )
+        val report = filterDependencyTree(unfiltered, DependencyFilterMatcher(null, Regex("2\\.0")))
+
+        val summary = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+        val full = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS, checkUpdatesEnabled = true)
+
+        assertTrue(summary.contains(block(1, notFound("kept")) + "\n- com.example:kept"), "Output:\n$summary")
+        assertTrue(full.contains(block(1, notFound("kept"))), "Output:\n$full")
+        assertFalse(summary.contains("com.example:dropped"), "Output:\n$summary")
+        assertFalse(full.contains("com.example:dropped"), "Output:\n$full")
+    }
+
+    @Test
+    fun `a disabled repository's real error is shown though the version filter dropped its dependency, in either Gradle's wording`() {
+        listOf<(String) -> String>({ disabled(it) }, { disabledBefore88(it) }).forEach { disabledOf ->
+            val kept = skipped("kept").copy(id = "com.example:kept:2.0", version = "2.0")
+            val unfiltered = reportWithFailedChecks(
+                mapOf("com.example:dropped" to unauthorized("dropped"), "com.example:kept" to disabledOf("kept"), "com.example:other" to notFound("other")),
+                skipped("dropped"), kept, skipped("other")
+            )
+            val report = filterDependencyTree(unfiltered, DependencyFilterMatcher(null, Regex("2\\.0")))
+
+            val summary = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+            val full = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS, checkUpdatesEnabled = true)
+
+            val expected = block(1, disabledOf("kept"), unauthorized("dropped"), notFound("other"))
+            assertTrue(summary.contains(expected + "\n- com.example:kept"), "Output:\n$summary")
+            assertTrue(full.contains(expected), "Output:\n$full")
+        }
+    }
+
+    @Test
+    fun `no block when no check failed`() {
+        val report = updatesReport(GradleDependency(id = "com.example:a:1.0", group = "com.example", name = "a", version = "1.0", latestVersion = "2.0", updatesChecked = true))
+
+        assertFalse(tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS).contains("Update checks failed"))
+        assertFalse(tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS, checkUpdatesEnabled = true).contains("Update checks failed"))
+    }
+
+    @Test
+    fun `a skipped dependency with no reported failure keeps its bare mark and isn't counted`() {
+        val report = reportWithFailedChecks(mapOf("com.example:a" to notFound("a")), skipped("a"), skipped("bare"))
+
+        val result = tools.formatUpdatesSummary(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(result.contains(block(1, notFound("a")) + "\n- com.example:a"), "Output:\n$result")
+        assertTrue(result.contains("- com.example:bare: 1.0 [UPDATE CHECK SKIPPED]\n  Found in:"), "Output:\n$result")
     }
 }

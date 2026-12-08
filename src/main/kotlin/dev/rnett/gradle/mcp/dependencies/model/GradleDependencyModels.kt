@@ -13,7 +13,9 @@ data class GradleProjectDependencies(
     val repositories: List<GradleRepository>,
     val configurations: List<GradleConfigurationDependencies>,
     val jdkHome: String? = null,
-    val jdkVersion: String? = null
+    val jdkVersion: String? = null,
+    /** Gradle's reason, by `group:name`, for each update check that failed in this project. */
+    val updateCheckFailures: Map<String, String> = emptyMap()
 ) {
     fun allDependencies(): Sequence<GradleDependency> {
         val resolved = mutableMapOf<Triple<String, String?, List<String>>, GradleDependency>()

@@ -48,7 +48,7 @@ Shows the project's resolved dependency graph, including transitive dependencies
     },
     "checkUpdates": {
       "type": "boolean",
-      "description": "Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed."
+      "description": "Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed, and Gradle's reasons for failed checks are listed above the dependencies, once per cause."
     },
     "onlyDirect": {
       "type": "boolean",
@@ -60,7 +60,7 @@ Shows the project's resolved dependency graph, including transitive dependencies
     },
     "updatesOnly": {
       "type": "boolean",
-      "description": "Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`. Turns on `checkUpdates`."
+      "description": "Returns only the dependencies that have updates, as `group:artifact: current → latest` with the projects that use each, and those whose check failed, marked `[UPDATE CHECK SKIPPED]`, with Gradle's reasons for them listed above the dependencies. Turns on `checkUpdates`."
     },
     "stableOnly": {
       "type": "boolean",
