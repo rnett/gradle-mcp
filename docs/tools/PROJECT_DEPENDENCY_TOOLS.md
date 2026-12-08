@@ -48,7 +48,7 @@ Shows the project's resolved dependency graph, including transitive dependencies
     },
     "checkUpdates": {
       "type": "boolean",
-      "description": "Checks the project's repositories for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed."
+      "description": "Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed."
     },
     "onlyDirect": {
       "type": "boolean",

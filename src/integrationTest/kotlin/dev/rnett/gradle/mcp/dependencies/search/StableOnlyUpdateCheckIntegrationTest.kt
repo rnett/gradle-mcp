@@ -6,7 +6,6 @@ import dev.rnett.gradle.mcp.dependencies.DefaultGradleDependencyService
 import dev.rnett.gradle.mcp.dependencies.DependencyRequestOptions
 import dev.rnett.gradle.mcp.dependencies.GradleDependencyService
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
-import dev.rnett.gradle.mcp.fixtures.gradle.GradleProjectBuilder
 import dev.rnett.gradle.mcp.fixtures.gradle.GradleProjectFixture
 import dev.rnett.gradle.mcp.fixtures.gradle.testGradleProject
 import dev.rnett.gradle.mcp.fixtures.gradle.withTestGradleDefaults
@@ -70,7 +69,7 @@ class StableOnlyUpdateCheckIntegrationTest {
 
         project = testGradleProject {
             useKotlinDsl(true)
-            modules.forEach { (name, module) -> mavenModule(name, module.versions) }
+            modules.forEach { (name, module) -> mavenModule("repo", GROUP, name, module.versions) }
             buildScript(
                 """
                 plugins { id("java") }
@@ -121,38 +120,6 @@ class StableOnlyUpdateCheckIntegrationTest {
         val byName = report.projects.flatMap { it.configurations }.flatMap { it.dependencies }.filter { it.group == GROUP }.associateBy { it.name }
         assertEquals(stableReleasesWithMarkerLetters.keys + preReleaseInUse.keys, byName.keys, "Every test module should be in the report")
         return byName
-    }
-
-    private fun GradleProjectBuilder.mavenModule(name: String, versions: List<String>) {
-        val dir = "repo/${GROUP.replace('.', '/')}/$name"
-        file(
-            "$dir/maven-metadata.xml",
-            """
-            <metadata>
-              <groupId>$GROUP</groupId>
-              <artifactId>$name</artifactId>
-              <versioning>
-                <versions>
-            ${versions.joinToString("\n") { "      <version>$it</version>" }}
-                </versions>
-              </versioning>
-            </metadata>
-            """.trimIndent()
-        )
-        versions.forEach { version ->
-            file(
-                "$dir/$version/$name-$version.pom",
-                """
-                <project xmlns="http://maven.apache.org/POM/4.0.0">
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>$GROUP</groupId>
-                  <artifactId>$name</artifactId>
-                  <version>$version</version>
-                  <packaging>pom</packaging>
-                </project>
-                """.trimIndent()
-            )
-        }
     }
 
     private companion object {

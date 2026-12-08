@@ -1128,19 +1128,94 @@ gradle.lifecycle.beforeProject {
         fun scopedBuildscriptConfigurations() =
             buildscriptConfigurationsForScope(proj.buildscript.configurations, targetConfigName, targetSourceSetName, excludeBuildscriptBool)
 
-        val scopedDependencyInfo = proj.provider {
-            collectDependencyInfo(
-                scopedProjectConfigurations() + scopedBuildscriptConfigurations(),
-                dependencyFilterRegex
-            )
+        val scopedProjectInfo = proj.provider { collectDependencyInfo(scopedProjectConfigurations(), dependencyFilterRegex) }
+        val scopedBuildscriptInfo = proj.provider { collectDependencyInfo(scopedBuildscriptConfigurations(), dependencyFilterRegex) }
+
+        // Project and build-classpath candidates, kept apart because build-classpath components are looked up
+        // through the build script's repositories, which hold the plugin repositories, never the project's.
+        val scopedCandidates = proj.provider {
+            val projectInfo = scopedProjectInfo.get()
+            val buildscriptInfo = scopedBuildscriptInfo.get()
+            val directDependencies = projectInfo.directDependencies + buildscriptInfo.directDependencies
+            fun McpDependencyReportTask.DependencyInfo.inScope() =
+                allUniqueModuleComponents.filter { it.matchesRequestedScope(dependencyFilterRegex, onlyDirectBool, directDependencies) }
+            projectInfo.inScope() to buildscriptInfo.inScope()
         }
-        val scopedUpdateCandidates = proj.provider {
-            if (checkUpdatesBool) {
-                val info = scopedDependencyInfo.get()
-                info.allUniqueModuleComponents
-                    .filter { it.matchesRequestedScope(dependencyFilterRegex, onlyDirectBool, info.directDependencies) }
-            } else {
-                emptyList()
+
+        fun latestVersionsOf(
+            candidates: List<McpDependencyReportTask.ModuleDependencyInfo>,
+            configurations: org.gradle.api.artifacts.ConfigurationContainer,
+            dependencies: org.gradle.api.artifacts.dsl.DependencyHandler
+        ): Map<String, String> {
+            if (candidates.isEmpty()) return emptyMap()
+            val updatesConfig = configurations.detachedConfiguration()
+            // A pre-release the project already uses stays a candidate, so stable-only never offers a downgrade from it.
+            val versionsInUse = candidates.mapTo(HashSet()) { "${it.id.group}:${it.id.module}:${it.id.version}" }
+            val versionRegex = versionFilterValue?.let { Regex(it) }
+            updatesConfig.resolutionStrategy.componentSelection {
+                all {
+                    if (stableOnlyBool) {
+                        val version = candidate.version
+                        if (McpDependencyReportTask.isPreReleaseVersion(version) && "${candidate.group}:${candidate.module}:$version" !in versionsInUse) {
+                            reject("Version '$version' is not stable")
+                        }
+                    }
+                    if (versionRegex != null) {
+                        if (!candidate.version.matches(versionRegex)) {
+                            reject("Version '${candidate.version}' does not match the provided filter regex: $versionFilterValue")
+                        }
+                    }
+                }
+            }
+
+            candidates.forEach {
+                val id = it.id
+                val dep = dependencies.create("${id.group}:${id.module}:+") {
+                    (this as org.gradle.api.artifacts.ExternalModuleDependency).isTransitive = false
+                }
+                updatesConfig.dependencies.add(dep)
+            }
+            updatesConfig.resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
+
+            return buildMap {
+                try {
+                    updatesConfig.incoming.resolutionResult.allComponents.forEach {
+                        val id = it.id
+                        if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                            put("${id.group}:${id.module}", id.version)
+                        }
+                    }
+                } catch (e: Exception) {
+                    println("[gradle-mcp] [ERROR] Failed to collect latest versions: ${e.message}")
+                }
+            }
+        }
+
+        fun sourcesFilesOf(
+            candidates: List<McpDependencyReportTask.ModuleDependencyInfo>,
+            configurations: org.gradle.api.artifacts.ConfigurationContainer,
+            dependencies: org.gradle.api.artifacts.dsl.DependencyHandler
+        ): Map<String, String> {
+            if (candidates.isEmpty()) return emptyMap()
+            val sourcesConfig = configurations.detachedConfiguration()
+            candidates.forEach {
+                val id = it.id
+                val dep = dependencies.create("${id.group}:${id.module}:${id.version}:sources@jar") {
+                    (this as org.gradle.api.artifacts.ExternalModuleDependency).isTransitive = false
+                }
+                sourcesConfig.dependencies.add(dep)
+            }
+
+            return buildMap {
+                try {
+                    sourcesConfig.resolvedConfiguration.lenientConfiguration.artifacts.forEach {
+                        val id = it.moduleVersion.id
+                        val path = it.file.absolutePath
+                        put("${id.group}:${id.name}:${id.version}", path)
+                    }
+                } catch (e: Exception) {
+                    println("[gradle-mcp] [ERROR] Failed to resolve sources configuration: ${e.message}")
+                }
             }
         }
 
@@ -1186,48 +1261,9 @@ gradle.lifecycle.beforeProject {
 
         latestVersions.set(proj.provider {
             if (checkUpdatesBool) {
-                val updatesConfig = proj.configurations.detachedConfiguration()
-                val updateCandidates = scopedUpdateCandidates.get()
-                // A pre-release the project already uses stays a candidate, so stable-only never offers a downgrade from it.
-                val versionsInUse = updateCandidates.mapTo(HashSet()) { "${it.id.group}:${it.id.module}:${it.id.version}" }
-                val versionRegex = versionFilterValue?.let { Regex(it) }
-                updatesConfig.resolutionStrategy.componentSelection {
-                    all {
-                        if (stableOnlyBool) {
-                            val version = candidate.version
-                            if (McpDependencyReportTask.isPreReleaseVersion(version) && "${candidate.group}:${candidate.module}:$version" !in versionsInUse) {
-                                reject("Version '$version' is not stable")
-                            }
-                        }
-                        if (versionRegex != null) {
-                            if (!candidate.version.matches(versionRegex)) {
-                                reject("Version '${candidate.version}' does not match the provided filter regex: $versionFilterValue")
-                            }
-                        }
-                    }
-                }
-
-                updateCandidates.forEach {
-                    val id = it.id
-                    val dep = proj.dependencies.create("${id.group}:${id.module}:+") {
-                        (this as org.gradle.api.artifacts.ExternalModuleDependency).isTransitive = false
-                    }
-                    updatesConfig.dependencies.add(dep)
-                }
-                updatesConfig.resolutionStrategy.cacheDynamicVersionsFor(0, "seconds")
-
-                buildMap {
-                    try {
-                        updatesConfig.incoming.resolutionResult.allComponents.forEach {
-                            val id = it.id
-                            if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
-                                put("${id.group}:${id.module}", id.version)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        println("[gradle-mcp] [ERROR] Failed to collect latest versions: ${e.message}")
-                    }
-                }
+                val (projectCandidates, buildscriptCandidates) = scopedCandidates.get()
+                latestVersionsOf(buildscriptCandidates, proj.buildscript.configurations, proj.buildscript.dependencies) +
+                        latestVersionsOf(projectCandidates, proj.configurations, proj.dependencies)
             } else {
                 emptyMap()
             }
@@ -1235,10 +1271,8 @@ gradle.lifecycle.beforeProject {
 
         updateCheckCandidates.set(proj.provider {
             if (checkUpdatesBool) {
-                scopedUpdateCandidates.get().map {
-                    val id = it.id
-                    "${id.group}:${id.module}"
-                }
+                val (projectCandidates, buildscriptCandidates) = scopedCandidates.get()
+                (projectCandidates + buildscriptCandidates).map { "${it.id.group}:${it.id.module}" }.distinct()
             } else {
                 emptyList()
             }
@@ -1246,29 +1280,9 @@ gradle.lifecycle.beforeProject {
 
         sourcesFiles.set(proj.provider {
             if (downloadSourcesBool) {
-                val info = scopedDependencyInfo.get()
-                val sourceCandidates = info.allUniqueModuleComponents
-                    .filter { it.matchesRequestedScope(dependencyFilterRegex, onlyDirectBool, info.directDependencies) }
-                val sourcesConfig = proj.configurations.detachedConfiguration()
-                sourceCandidates.forEach {
-                    val id = it.id
-                    val dep = proj.dependencies.create("${id.group}:${id.module}:${id.version}:sources@jar") {
-                        (this as org.gradle.api.artifacts.ExternalModuleDependency).isTransitive = false
-                    }
-                    sourcesConfig.dependencies.add(dep)
-                }
-
-                buildMap {
-                    try {
-                        sourcesConfig.resolvedConfiguration.lenientConfiguration.artifacts.forEach {
-                            val id = it.moduleVersion.id
-                            val path = it.file.absolutePath
-                            put("${id.group}:${id.name}:${id.version}", path)
-                        }
-                    } catch (e: Exception) {
-                        println("[gradle-mcp] [ERROR] Failed to resolve sources configuration: ${e.message}")
-                    }
-                }
+                val (projectCandidates, buildscriptCandidates) = scopedCandidates.get()
+                sourcesFilesOf(buildscriptCandidates, proj.buildscript.configurations, proj.buildscript.dependencies) +
+                        sourcesFilesOf(projectCandidates, proj.configurations, proj.dependencies)
             } else {
                 emptyMap()
             }

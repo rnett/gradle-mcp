@@ -33,7 +33,7 @@ class GradleDependencyTools(
         val sourceSet: String? = null,
         @Description("Narrows the report and the update check to dependencies matching this regex over the whole of `group:name:version[:variant]`; unresolved dependencies match as `group:name` and project dependencies as `project::path`. Blank is ignored.")
         val dependency: String? = null,
-        @Description("Checks the project's repositories for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed.")
+        @Description("Checks the project's repositories, and the build script's for plugins, for newer versions, which needs the network, and marks each dependency that has one with `[UPDATE AVAILABLE: <version>]`. `[UPDATE CHECK SKIPPED]` marks one whose check failed.")
         val checkUpdates: Boolean = false,
         @Description("Shows only direct dependencies, and checks only them for updates. Set to false for the full tree.")
         val onlyDirect: Boolean = true,

@@ -158,6 +158,41 @@ class GradleProjectBuilder {
     }
 
     /**
+     * Publishes [versions] of a POM-only module to the file Maven repository at [repoDir], relative to the project root.
+     */
+    fun mavenModule(repoDir: String, group: String, name: String, versions: List<String>) {
+        val dir = "$repoDir/${group.replace('.', '/')}/$name"
+        file(
+            "$dir/maven-metadata.xml",
+            """
+            <metadata>
+              <groupId>$group</groupId>
+              <artifactId>$name</artifactId>
+              <versioning>
+                <versions>
+            ${versions.joinToString("\n") { "      <version>$it</version>" }}
+                </versions>
+              </versioning>
+            </metadata>
+            """.trimIndent()
+        )
+        versions.forEach { version ->
+            file(
+                "$dir/$version/$name-$version.pom",
+                """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>$group</groupId>
+                  <artifactId>$name</artifactId>
+                  <version>$version</version>
+                  <packaging>pom</packaging>
+                </project>
+                """.trimIndent()
+            )
+        }
+    }
+
+    /**
      * Adds an included build (composite build) under the given subdirectory.
      * Appends `includeBuild("<dir>")` to the root settings file.
      */
