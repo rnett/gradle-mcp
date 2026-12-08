@@ -6,6 +6,7 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleConfigurationDependencies
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleProjectDependencies
+import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import io.mockk.mockk
 import org.junit.jupiter.api.BeforeEach
@@ -750,5 +751,60 @@ class GradleDependencyFormatterTest {
 
         assertTrue(result.contains(block(1, notFound("a")) + "\n- com.example:a"), "Output:\n$result")
         assertTrue(result.contains("- com.example:bare: 1.0 [UPDATE CHECK SKIPPED]\n  Found in:"), "Output:\n$result")
+    }
+
+    /** A project whose one configuration lists [count] dependencies. */
+    private fun projectWithDependencies(path: String, count: Int) = GradleProjectDependencies(
+        path = path,
+        sourceSets = emptyList(),
+        repositories = emptyList(),
+        configurations = listOf(
+            GradleConfigurationDependencies(
+                name = "compileClasspath",
+                description = null,
+                isResolvable = true,
+                dependencies = List(count) { GradleDependency(id = "com.example:library-number-$it:1.0", group = "com.example", name = "library-number-$it", version = "1.0") }
+            )
+        )
+    )
+
+    @Test
+    fun `a page of large projects stops before 30,000 characters and the next page carries on`() {
+        // About 12,000 characters each, so three would pass the limit.
+        val report = GradleDependencyReport(List(5) { projectWithDependencies(":p$it", 300) })
+
+        val first = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
+        val second = tools.formatDependencyReport(report, PaginationInput(offset = 2))
+
+        assertTrue(first.length <= MAX_TEXT_PAGE_CHARS, "First page was ${first.length} characters")
+        assertTrue(first.contains("Project: :p1\n") && !first.contains("Project: :p2\n"), "Output:\n$first")
+        assertTrue(first.contains("Showing projects 1 to 2 of 5.\nTo see more results, use: `offset=2`, `limit=20`."), "Output:\n$first")
+        assertTrue(second.contains("Project: :p2\n"), "Output:\n$second")
+    }
+
+    @Test
+    fun `a project too large for a page is cut with how to narrow the report`() {
+        val report = GradleDependencyReport(listOf(projectWithDependencies(":big", 2000), projectWithDependencies(":small", 1)))
+
+        val result = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(result.length <= MAX_TEXT_PAGE_CHARS, "Page was ${result.length} characters")
+        assertTrue(result.contains("Project: :big\n"), "Output:\n$result")
+        assertFalse(result.contains("library-number-1999"), "Output:\n$result")
+        assertTrue(
+            result.contains("\n[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to. Narrow the report with `configuration`, `sourceSet` or `dependency`.]"),
+            "Output:\n${result.takeLast(1000)}"
+        )
+        assertTrue(result.contains("`offset=1`"), "Output:\n${result.takeLast(1000)}")
+    }
+
+    @Test
+    fun `a page of the updates-only list stops before 30,000 characters`() {
+        val report = updatesReport(*Array(1000) { GradleDependency(id = "com.example:library-number-$it:1.0", group = "com.example", name = "library-number-$it", version = "1.0", latestVersion = "2.0", updatesChecked = true) })
+
+        val result = tools.formatUpdatesSummary(report, PaginationInput(limit = 1000))
+
+        assertTrue(result.length <= MAX_TEXT_PAGE_CHARS, "Page was ${result.length} characters")
+        assertTrue(result.contains("To see more results"), "Output:\n${result.takeLast(1000)}")
     }
 }

@@ -10,6 +10,7 @@ import dev.rnett.gradle.mcp.gradle.GradleProjectPath
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.tools.GradleProjectRootInput
+import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.ToolNames
 import dev.rnett.gradle.mcp.tools.paginate
@@ -120,7 +121,11 @@ class GradleDependencyTools(
             if (checkUpdatesEnabled) appendUpdateCheckFailures(report)
             appendLine()
 
-            val pagedProjects = paginate(report.projects, pagination, "projects") { project ->
+            val pagedProjects = paginate(
+                report.projects, pagination, "projects",
+                maxChars = MAX_TEXT_PAGE_CHARS - length,
+                cutHint = " Narrow the report with `configuration`, `sourceSet` or `dependency`."
+            ) { project ->
                 buildString {
                     formatProject(project, checkUpdatesEnabled)
                 }.trim()
@@ -241,7 +246,7 @@ class GradleDependencyTools(
             appendNotChecked()
             appendUpdateCheckFailures(report)
             if (groupedUpdates.isNotEmpty()) {
-                val paged = paginate(groupedUpdates, pagination, "dependency updates") { (key, projectSourceSets) ->
+                val paged = paginate(groupedUpdates, pagination, "dependency updates", maxChars = MAX_TEXT_PAGE_CHARS - length) { (key, projectSourceSets) ->
                     buildString {
                         val (dependencyId, checkFailed) = key
                         // Get current/latest version from the first update for this dependencyId

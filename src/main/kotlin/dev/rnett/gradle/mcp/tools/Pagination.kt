@@ -65,6 +65,9 @@ enum class PaginationUnit {
  * @param itemName The plural name of the items (e.g., "dependencies") used in metadata.
  * @param total The total number of items available (defaults to [items] size).
  * @param isAlreadyPaged If true, the [items] list is assumed to already be a slice, and further slicing is skipped.
+ * @param maxChars The most characters the result may hold: the page stops before the item that would pass it, always holding at least one item,
+ * and an item longer than that on its own is cut at a line, with a note ending in [cutHint].
+ * @param cutHint Appended to the note on a cut item, such as how to narrow the query.
  * @param formatter A function to convert each item to a string representation.
  * @return A string containing the paginated items and LLM-optimized metadata.
  */
@@ -75,6 +78,8 @@ fun <T> McpServerComponent.paginate(
     total: Int? = null,
     isAlreadyPaged: Boolean = false,
     hasMore: Boolean? = null,
+    maxChars: Int = Int.MAX_VALUE,
+    cutHint: String = "",
     formatter: (T) -> String = { it.toString() }
 ): String = try {
     val offset = pagination.offset
@@ -83,7 +88,23 @@ fun <T> McpServerComponent.paginate(
     PAGINATION_LOGGER.debug("Paginating {}: offset={}, limit={}, total={}, hasMore={}", itemName, offset, limit, total, hasMore)
 
     val calculatedTotal = total ?: if (isAlreadyPaged) null else items.size
-    val paged = if (isAlreadyPaged) items else items.drop(offset).take(limit)
+    val candidates = if (isAlreadyPaged) items else items.drop(offset).take(limit)
+    // The footer is longest when it offers a next page, so reserving that one keeps any footer within maxChars.
+    val budget = if (maxChars == Int.MAX_VALUE) maxChars else maxChars - paginationFooter(itemName, offset, limit, candidates.size, calculatedTotal, true).length
+
+    val paged = mutableListOf<String>()
+    var chars = 0
+    for (item in candidates) {
+        val text = formatter(item)
+        val added = if (paged.isEmpty()) text.length else text.length + 1
+        if (paged.isNotEmpty() && chars + added > budget) break
+        paged += text
+        chars += added
+    }
+    if (paged.size == 1 && chars > budget) {
+        val note = "[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to.$cutHint]"
+        paged[0] = (takeLinesWithin(paged[0].lineSequence(), budget - note.length - 1) + note).joinToString("\n")
+    }
     val end = offset + paged.size
 
     val content = if (paged.isEmpty() && calculatedTotal != null && calculatedTotal > 0 && offset >= calculatedTotal) {
@@ -91,10 +112,10 @@ fun <T> McpServerComponent.paginate(
     } else if (paged.isEmpty()) {
         "No $itemName found."
     } else {
-        paged.joinToString("\n") { formatter(it) }
+        paged.joinToString("\n")
     }
 
-    val actualHasMore = hasMore ?: (calculatedTotal != null && end < calculatedTotal)
+    val actualHasMore = (hasMore ?: (calculatedTotal != null && end < calculatedTotal)) || paged.size < candidates.size
     val metadata = paginationFooter(itemName, offset, limit, paged.size, calculatedTotal, actualHasMore)
 
     "$content$metadata"
@@ -147,14 +168,7 @@ fun pageLines(text: String, pagination: PaginationInput): TextPage {
     val lines = text.lines()
     val total = lines.size
 
-    val window = mutableListOf<String>()
-    var chars = 0
-    for (line in lines.asSequence().drop(offset).take(limit)) {
-        val added = if (window.isEmpty()) line.length else line.length + 1
-        if (window.isNotEmpty() && chars + added > MAX_TEXT_PAGE_CHARS) break
-        window += line
-        chars += added
-    }
+    val window = takeLinesWithin(lines.asSequence().drop(offset).take(limit), MAX_TEXT_PAGE_CHARS)
 
     val end = offset + window.size
     val hasMore = end < total
@@ -167,6 +181,19 @@ fun pageLines(text: String, pagination: PaginationInput): TextPage {
         else -> window.joinToString("\n")
     }
     return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore))
+}
+
+/** The leading [lines] that, joined by newlines, fit in [maxChars] characters; always at least one line. */
+private fun takeLinesWithin(lines: Sequence<String>, maxChars: Int): List<String> {
+    val window = mutableListOf<String>()
+    var chars = 0
+    for (line in lines) {
+        val added = if (window.isEmpty()) line.length else line.length + 1
+        if (window.isNotEmpty() && chars + added > maxChars) break
+        window += line
+        chars += added
+    }
+    return window
 }
 
 /**
