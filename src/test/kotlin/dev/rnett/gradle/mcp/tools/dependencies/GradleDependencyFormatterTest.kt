@@ -510,6 +510,51 @@ class GradleDependencyFormatterTest {
     }
 
     @Test
+    fun `formatDependencyReport shows an unresolved dependency with every line of its reason under it`() {
+        val report = GradleDependencyReport(
+            projects = listOf(
+                GradleProjectDependencies(
+                    path = ":app",
+                    sourceSets = emptyList(),
+                    repositories = emptyList(),
+                    configurations = listOf(
+                        GradleConfigurationDependencies(
+                            name = "compileClasspath",
+                            description = null,
+                            isResolvable = true,
+                            dependencies = listOf(
+                                GradleDependency(
+                                    id = "UNRESOLVED:com.example:missing:1.0",
+                                    group = "com.example",
+                                    name = "missing",
+                                    version = "1.0",
+                                    isDirect = true,
+                                    reason = "Could not resolve com.example:missing:1.0.\n> Could not GET 'https://repo.example.com/missing-1.0.pom'.\n  > Received status code 401 from server: Unauthorized"
+                                ),
+                                GradleDependency(id = "com.example:lib:1.0", group = "com.example", name = "lib", version = "1.0", isDirect = true)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val result = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(
+            result.contains(
+                """
+                |    - UNRESOLVED:com.example:missing:1.0 (Could not resolve com.example:missing:1.0.)
+                |        > Could not GET 'https://repo.example.com/missing-1.0.pom'.
+                |          > Received status code 401 from server: Unauthorized
+                |    - com.example:lib:1.0
+                """.trimMargin()
+            ),
+            "The reason's further lines should follow under the dependency. Output:\n$result"
+        )
+    }
+
+    @Test
     fun `formatUpdatesSummary names each configuration that couldn't be resolved as not checked`() {
         val expectedNotChecked = """
             |Not checked: :app:locked couldn't be resolved: Locking failed for C:\Users\example\gradle.lockfile:

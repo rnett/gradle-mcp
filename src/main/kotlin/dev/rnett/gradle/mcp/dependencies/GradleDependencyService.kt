@@ -326,7 +326,7 @@ class DefaultGradleDependencyService(
                     val group = parts.getOrNull(DEP_GROUP_INDEX)?.ifBlank { null }
                     val name = parts.getOrNull(DEP_NAME_INDEX).orEmpty()
                     val version = parts.getOrNull(DEP_VERSION_INDEX)?.ifBlank { null }
-                    val reason = parts.getOrNull(DEP_REASON_INDEX)?.ifBlank { null }
+                    val reason = parts.getOrNull(DEP_REASON_INDEX)?.ifBlank { null }?.let(::decodeMultilineField)
 
                     val latestVersion = parts.getOrNull(DEP_LATEST_VERSION_INDEX)?.ifBlank { null }
                     val isDirect = parts.getOrNull(DEP_IS_DIRECT_INDEX)?.toBooleanStrictOrNull() ?: false

@@ -258,6 +258,23 @@ class GradleDependencyParsingTest {
     }
 
     @Test
+    fun `an unresolved dependency's reason arrives whole, causes included`() {
+        // As the init script's encodeMultilineField writes "Could not resolve com.example:lib:1.0.\n> Could not GET 'http://host/x'. 100%|down".
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | : | compileClasspath | true | | | false | 
+            [gradle-mcp] [DEPENDENCIES] DEP | : | * | UNRESOLVED:com.example:lib:1.0 | com.example | lib | 1.0 | Could not resolve com.example:lib:1.0.%0A> Could not GET 'http://host/x'. 100%25%7Cdown | | true | | | | | false |
+        """.trimIndent()
+
+        val report = DefaultGradleDependencyService(MockGradleProvider()).parseStructuredOutput(output)
+
+        assertEquals(
+            "Could not resolve com.example:lib:1.0.\n> Could not GET 'http://host/x'. 100%|down",
+            report.projects.single().configurations.single().dependencies.single().reason
+        )
+    }
+
+    @Test
     fun `can parse escaped pipe in repository field`() {
         val output = """
             [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'

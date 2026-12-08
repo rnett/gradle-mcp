@@ -392,10 +392,13 @@ class GradleDependencyTools(
             } else if (checkUpdatesEnabled && isUpdateCheckSkipped(dep)) {
                 append(" [UPDATE CHECK SKIPPED]")
             }
-            if (dep.reason != null) {
-                append(" (${dep.reason})")
+            // An unresolved dependency's reason is Gradle's failure with its causes, one per line, so the lines after the first go under it.
+            val reasonLines = dep.reason?.lines()
+            if (reasonLines != null) {
+                append(" (${reasonLines.first()})")
             }
             appendLine()
+            reasonLines?.drop(1)?.forEach { appendLine("  ".repeat(indent + 2) + it) }
             dep.consumers?.takeIf { it.isNotEmpty() }?.let { consumers ->
                 append("  ".repeat(indent + 1))
                 appendLine("Consumers:")

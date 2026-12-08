@@ -965,10 +965,10 @@ class McpDependencyReportRenderer {
             val updatesChecked = isUpdateCheckComplete(selected.group, selected.name)
             val reason = selected.selectionReason.let { if (it.startsWith("requested: ")) it.removePrefix("requested: ") else it }
             if (variant != null) {
-                println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | ${selected.id.escape()} | ${selected.group.escape()} | ${selected.name.escape()} | ${selected.version.escape()} | ${reason.escape()} | ${latestVersion.escape()} | ${depth == 1} | ${variant.name.escape()} | ${variant.capabilities.joinToString(",").escape()} | ${(fromConfiguration ?: "").escape()} | ${sourcesFile.escape()} | $updatesChecked | ${(selected.commonComponentId ?: "").escape()}")
+                println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | ${selected.id.escape()} | ${selected.group.escape()} | ${selected.name.escape()} | ${selected.version.escape()} | ${McpDependencyReportTask.encodeMultilineField(reason)} | ${latestVersion.escape()} | ${depth == 1} | ${variant.name.escape()} | ${variant.capabilities.joinToString(",").escape()} | ${(fromConfiguration ?: "").escape()} | ${sourcesFile.escape()} | $updatesChecked | ${(selected.commonComponentId ?: "").escape()}")
                 if (!alreadyVisited) variant.dependencies.forEach { renderDependency(projectPath, graph, it, depth + 1, visited, null) }
             } else {
-                println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | ${selected.id.escape()} | ${selected.group.escape()} | ${selected.name.escape()} | ${selected.version.escape()} | ${reason.escape()} | ${latestVersion.escape()} | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | ${sourcesFile.escape()} | $updatesChecked | ${(selected.commonComponentId ?: "").escape()}")
+                println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | ${selected.id.escape()} | ${selected.group.escape()} | ${selected.name.escape()} | ${selected.version.escape()} | ${McpDependencyReportTask.encodeMultilineField(reason)} | ${latestVersion.escape()} | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | ${sourcesFile.escape()} | $updatesChecked | ${(selected.commonComponentId ?: "").escape()}")
             }
         } else {
             if (onlyDirect && depth > 1) return
@@ -981,7 +981,7 @@ class McpDependencyReportRenderer {
             val filter = dependencyFilterRegex
             if (filter != null && !unresolvedMatches(filter, requested)) return
             emittedDependencyCount++
-            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | ${version.escape()} | ${(dep.failure ?: "unknown").escape()} | | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | | false |")
+            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | ${version.escape()} | ${McpDependencyReportTask.encodeMultilineField(dep.failure ?: "unknown")} | | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | | false |")
         }
     }
 
@@ -1028,7 +1028,7 @@ class McpGraphConverter(
                 if (it is org.gradle.api.artifacts.result.ResolvedDependencyResult) {
                     rootDependencies.add(McpResolvedDependency(requested, converter.convert(it.selected), variant?.displayName, null))
                 } else if (it is org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
-                    rootDependencies.add(McpResolvedDependency(requested, null, null, it.failure.message))
+                    rootDependencies.add(McpResolvedDependency(requested, null, null, McpDependencyReportTask.resolutionFailureReason(it.failure)))
                 } else {
                     rootDependencies.add(McpResolvedDependency(requested, null, null, "unknown dependency type"))
                 }
@@ -1062,7 +1062,7 @@ class McpGraphConverter(
                 if (it is org.gradle.api.artifacts.result.ResolvedDependencyResult) {
                     deps.add(McpResolvedDependency(requested, convert(it.selected), it.resolvedVariant.displayName, null))
                 } else if (it is org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
-                    deps.add(McpResolvedDependency(requested, null, null, it.failure.message))
+                    deps.add(McpResolvedDependency(requested, null, null, McpDependencyReportTask.resolutionFailureReason(it.failure)))
                 } else {
                     deps.add(McpResolvedDependency(requested, null, null, "unknown dependency type"))
                 }
