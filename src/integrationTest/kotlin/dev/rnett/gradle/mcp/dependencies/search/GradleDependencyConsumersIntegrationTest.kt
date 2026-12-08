@@ -215,6 +215,35 @@ class GradleDependencyConsumersIntegrationTest : BaseMcpServerTest() {
         )
     }
 
+    @Test
+    fun `a dependency filter keeps the real consumers of a transitive match`() = runTest(timeout = 10.minutes) {
+        val service = server.koin.get<GradleDependencyService>()
+        val report = with(ProgressReporter.PRINTLN) {
+            service.getDependencies(
+                projectRoot = GradleProjectRoot(project.pathString()),
+                options = DependencyRequestOptions(
+                    configuration = "runtimeClasspath",
+                    dependency = "^com\\.google\\.guava:failureaccess(:.*)?$",
+                    includeConsumers = true
+                )
+            )
+        }
+
+        // guava doesn't match the filter, but it is failureaccess's only parent, so it stays as its consumer
+        // and failureaccess stays nested under it rather than surfacing as a direct dependency.
+        val failureaccess = allDependencies(report).filter { it.name == "failureaccess" }
+        assertTrue(failureaccess.isNotEmpty(), "failureaccess should match the filter")
+        failureaccess.forEach {
+            assertEquals(
+                listOf("com.google.guava:guava"),
+                it.consumers!!.map { consumer -> "${consumer.group}:${consumer.name}" },
+                "failureaccess should keep guava as its consumer under the filter"
+            )
+        }
+        val topLevel = report.projects.flatMap { it.configurations }.flatMap { it.dependencies }
+        assertTrue(topLevel.none { it.name == "failureaccess" }, "failureaccess is transitive, not direct. Top level: ${topLevel.map { it.id }}")
+    }
+
     private fun allDependencies(report: GradleDependencyReport): List<GradleDependency> =
         report.projects.flatMap { it.configurations }.flatMap { it.dependencies }.flatMap { flattenDependency(it) }
 

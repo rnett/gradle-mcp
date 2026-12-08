@@ -775,6 +775,10 @@ class McpDependencyReportRenderer {
     var filterableDependencyCount: Int = 0
     var emittedDependencyCount: Int = 0
 
+    // Visit keys of the dependencies a filter match sits under, in the graph being rendered. A filtered
+    // report keeps them so the depth markers describe real edges: the parser nests each line under the
+    // last shallower one, and consumers are inverted from that nesting.
+    private var ancestorsOfMatches: Set<String> = emptySet()
     private val hierarchyCache = mutableMapOf<String, List<String>>()
     private val declaringConfigCache = mutableMapOf<Pair<String, String>, String?>()
 
@@ -815,11 +819,8 @@ class McpDependencyReportRenderer {
         val root = graph.components[graph.rootId] ?: return
         val visited = mutableSetOf<String>()
         val rootVariant = graph.rootVariantName?.let { root.variants[it] } ?: root.variants.values.firstOrNull()
-        if (rootVariant != null) {
-            visited.add("${root.id} | ${rootVariant.name} | ${rootVariant.capabilities.joinToString(",")}")
-        } else {
-            visited.add(root.id)
-        }
+        visited.add(visitKey(root, rootVariant))
+        ancestorsOfMatches = dependencyFilterRegex?.takeUnless { onlyDirect }?.let { findAncestorsOfMatches(graph, it) } ?: emptySet()
         graph.rootDependencies.forEach {
             val declaringName = findDeclaringConfiguration(configName, it.requested)
             val fullName = if (declaringName != null && inBuildscript && !declaringName.startsWith(McpDependencyReportTask.BUILDSCRIPT_PREFIX)) {
@@ -881,28 +882,65 @@ class McpDependencyReportRenderer {
         }
     }
 
+    private fun selectedNode(graph: McpResolvedGraph, dep: McpResolvedDependency): Pair<McpResolvedComponent, McpResolvedVariant?>? {
+        val selected = dep.selectedId?.let { graph.components[it] } ?: return null
+        return selected to (dep.variantName?.let { selected.variants[it] } ?: selected.variants.values.firstOrNull())
+    }
+
+    private fun visitKey(component: McpResolvedComponent, variant: McpResolvedVariant?): String =
+        if (variant != null) "${component.id} | ${variant.name} | ${variant.capabilities.joinToString(",")}" else component.id
+
+    private fun selectedMatches(filter: Regex, selected: McpResolvedComponent, variant: McpResolvedVariant?): Boolean =
+        McpDependencyReportTask.matchesAnyDependencyCoordinate(
+            filter,
+            McpDependencyReportTask.dependencyCoordinateCandidates(selected.group, selected.name, selected.version, variant?.name)
+        )
+
+    private fun unresolvedMatches(filter: Regex, requested: String): Boolean {
+        val parts = requested.split(":")
+        val group = if (parts.size >= 2) parts[0] else null
+        val name = if (parts.size >= 2) parts[1] else parts[0]
+        return McpDependencyReportTask.matchesAnyDependencyCoordinate(filter, McpDependencyReportTask.dependencyCoordinateCandidates(group, name, null, unresolved = true))
+    }
+
+    private fun findAncestorsOfMatches(graph: McpResolvedGraph, filter: Regex): Set<String> {
+        val parentsByChild = HashMap<String, MutableList<String>>()
+        val found = HashSet<String>()
+        val queue = ArrayDeque<String>()
+        fun reach(key: String) {
+            if (found.add(key)) queue.addLast(key)
+        }
+        graph.components.values.forEach { component ->
+            component.variants.values.forEach { variant ->
+                val parentKey = visitKey(component, variant)
+                variant.dependencies.forEach { dep ->
+                    val child = selectedNode(graph, dep)
+                    if (child == null) {
+                        if (dep.selectedId == null && unresolvedMatches(filter, dep.requested)) reach(parentKey)
+                    } else {
+                        if (selectedMatches(filter, child.first, child.second)) reach(parentKey)
+                        parentsByChild.getOrPut(visitKey(child.first, child.second)) { mutableListOf() }.add(parentKey)
+                    }
+                }
+            }
+        }
+        while (queue.isNotEmpty()) parentsByChild[queue.removeFirst()]?.forEach(::reach)
+        return found
+    }
+
     private fun renderDependency(projectPath: String, graph: McpResolvedGraph, dep: McpResolvedDependency, depth: Int, visited: MutableSet<String>, fromConfiguration: String?) {
         val markers = "*".repeat(depth)
         if (dep.selectedId != null) {
-            val selected = graph.components[dep.selectedId] ?: return
-            val variant = dep.variantName?.let { selected.variants[it] } ?: selected.variants.values.firstOrNull()
+            val (selected, variant) = selectedNode(graph, dep) ?: return
             if (onlyDirect && depth > 1) return
-            val visitKey = if (variant != null) "${selected.id} | ${variant.name} | ${variant.capabilities.joinToString(",")}" else selected.id
+            val visitKey = visitKey(selected, variant)
             val alreadyVisited = !visited.add(visitKey)
             filterableDependencyCount++
             val filter = dependencyFilterRegex
-            val coordinateMatches = filter == null ||
-                    McpDependencyReportTask.matchesAnyDependencyCoordinate(
-                        filter,
-                        McpDependencyReportTask.dependencyCoordinateCandidates(selected.group, selected.name, selected.version, variant?.name)
-                    )
+            val coordinateMatches = filter == null || selectedMatches(filter, selected, variant)
+            if (!coordinateMatches && visitKey !in ancestorsOfMatches) return
+            if (coordinateMatches) emittedDependencyCount++
 
-            if (!coordinateMatches) {
-                if (!alreadyVisited) variant?.dependencies?.forEach { renderDependency(projectPath, graph, it, depth + 1, visited, null) }
-                return
-            }
-
-            emittedDependencyCount++
             val latestVersion = latestVersions["${selected.group}:${selected.name}"] ?: ""
             val sourcesFile = sourcesFiles[selected.id] ?: ""
             val updatesChecked = isUpdateCheckComplete(selected.group, selected.name)
@@ -922,8 +960,7 @@ class McpDependencyReportRenderer {
             val version = if (parts.size >= 3) parts[2] else ""
             filterableDependencyCount++
             val filter = dependencyFilterRegex
-            val coordinates = if (filter == null) emptyList() else McpDependencyReportTask.dependencyCoordinateCandidates(group, name, null, unresolved = true)
-            if (filter != null && !McpDependencyReportTask.matchesAnyDependencyCoordinate(filter, coordinates)) return
+            if (filter != null && !unresolvedMatches(filter, requested)) return
             emittedDependencyCount++
             println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | ${version.escape()} | ${(dep.failure ?: "unknown").escape()} | | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | | false |")
         }
