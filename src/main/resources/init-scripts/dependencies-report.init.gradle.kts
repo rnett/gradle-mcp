@@ -57,6 +57,12 @@ class McpResolvedGraph(
     val components: HashMap<String, McpResolvedComponent>
 ) : java.io.Serializable
 
+class McpConfigurationResolution(
+    val graphs: HashMap<String, McpResolvedGraph>,
+    // Gradle's reason, by configuration name, for each configuration whose resolution threw as a whole.
+    val failures: HashMap<String, String>
+)
+
 @UntrackedTask(because = "Reporting task")
 abstract class McpDependencyReportTask : DefaultTask() {
     companion object {
@@ -120,6 +126,75 @@ abstract class McpDependencyReportTask : DefaultTask() {
             val name = if (isKotlin) targetSourceSetName.substringAfter("kotlin:") else targetSourceSetName
             return TargetSourceSetSelection(name, isKotlin)
         }
+
+        private fun noArgMethodResult(target: Any, name: String): Any? =
+            target.javaClass.methods.find { it.name == name && it.parameterCount == 0 }?.invoke(target)
+
+        private fun isResolveException(failure: Throwable): Boolean =
+            generateSequence<Class<*>>(failure.javaClass) { it.superclass }.any { it.simpleName == "ResolveException" }
+
+        /**
+         * Gradle's reason for a failed configuration, as its console shows it under "What went wrong":
+         * a `ResolveException`'s own message only names the configuration, so its causes stand in for it.
+         * Nested causes follow as `>` lines, then the failure-specific hints Gradle prints under "Try:".
+         */
+        fun resolutionFailureReason(failure: Throwable): String {
+            val lines = ArrayList<String>()
+            val resolutions = LinkedHashSet<String>()
+            val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+
+            fun causesOf(throwable: Throwable): List<Throwable> {
+                // Gradle's multi-cause exceptions hold every cause in `getCauses()`; `cause` is only the first.
+                val causes = (noArgMethodResult(throwable, "getCauses") as? List<*>)?.filterIsInstance<Throwable>()
+                return causes?.takeIf { it.isNotEmpty() } ?: listOfNotNull(throwable.cause)
+            }
+
+            fun addResolutions(throwable: Throwable) {
+                (noArgMethodResult(throwable, "getResolutions") as? List<*>)?.forEach { resolution ->
+                    resolution?.toString()?.takeIf { it.isNotBlank() }?.let(resolutions::add)
+                }
+            }
+
+            fun add(throwable: Throwable, depth: Int, parentMessage: String?) {
+                if (!seen.add(throwable)) return
+                addResolutions(throwable)
+                val message = throwable.message?.takeIf { it.isNotBlank() } ?: throwable.javaClass.name
+                val childDepth = if (message == parentMessage) depth else {
+                    val prefix = if (depth == 0) "" else "  ".repeat(depth - 1) + "> "
+                    val continuation = " ".repeat(prefix.length)
+                    message.trimEnd().lines().forEachIndexed { i, line -> lines.add((if (i == 0) prefix else continuation) + line) }
+                    depth + 1
+                }
+                causesOf(throwable).forEach { add(it, childDepth, message) }
+            }
+
+            val topLevel = if (isResolveException(failure)) causesOf(failure).ifEmpty { listOf(failure) } else listOf(failure)
+            if (topLevel.first() !== failure) {
+                seen.add(failure)
+                addResolutions(failure)
+            }
+            topLevel.forEach { add(it, 0, null) }
+            resolutions.forEach { resolution ->
+                resolution.trimEnd().lines().forEachIndexed { i, line -> lines.add((if (i == 0) "Try: " else "     ") + line) }
+            }
+            return lines.joinToString("\n")
+        }
+
+        /**
+         * Encodes text that may hold newlines or `|` for one structured-line field, so the server can undo it exactly.
+         * Only `%`, `|` and line breaks are encoded, so backslashes such as those in Windows paths pass through untouched.
+         */
+        fun encodeMultilineField(text: String): String = buildString {
+            text.forEach {
+                when (it) {
+                    '%' -> append("%25")
+                    '|' -> append("%7C")
+                    '\n' -> append("%0A")
+                    '\r' -> append("%0D")
+                    else -> append(it)
+                }
+            }
+        }
     }
 
     @get:Input
@@ -170,6 +245,13 @@ abstract class McpDependencyReportTask : DefaultTask() {
 
     @get:Input
     abstract val buildscriptConfigurationsGraphs: MapProperty<String, McpResolvedGraph>
+
+    // Inputs rather than printed while resolving, so a configuration-cache hit, which skips the providers, still reports them.
+    @get:Input
+    abstract val configurationFailures: MapProperty<String, String>
+
+    @get:Input
+    abstract val buildscriptConfigurationFailures: MapProperty<String, String>
 
     @get:Input
     abstract val latestVersions: MapProperty<String, String>
@@ -289,6 +371,23 @@ abstract class McpDependencyReportTask : DefaultTask() {
         val directDependencies: Set<String>,
         val allUniqueModuleComponents: Set<ModuleDependencyInfo>
     )
+
+    fun resolveConfigurations(configs: List<org.gradle.api.artifacts.Configuration>, graphNamePrefix: String): McpConfigurationResolution {
+        val graphs = HashMap<String, McpResolvedGraph>()
+        val failures = HashMap<String, String>()
+        configs.forEach {
+            if (it.isCanBeResolved) {
+                try {
+                    val root = it.incoming.resolutionResult.root
+                    val all = it.incoming.resolutionResult.allComponents
+                    graphs[it.name] = McpGraphConverter.convertGraph("$graphNamePrefix${it.name}", root, all)
+                } catch (e: Exception) {
+                    failures[it.name] = resolutionFailureReason(e)
+                }
+            }
+        }
+        return McpConfigurationResolution(graphs, failures)
+    }
 
     fun collectDependencyInfo(configs: List<org.gradle.api.artifacts.Configuration>, dependencyFilterRegex: Regex?): DependencyInfo {
         val directDependencies = mutableSetOf<String>()
@@ -577,13 +676,19 @@ abstract class McpDependencyReportTask : DefaultTask() {
 
         mcpRenderer.startProject(projectPath, projectDisplayName)
 
+        // Failed configurations in scope, by the name the report shows, in the order they're rendered.
+        val unresolvedConfigs = linkedMapOf<String, String>()
+
         val graphs: Map<String, McpResolvedGraph> = configurationsGraphs.get()
+        val failures: Map<String, String> = configurationFailures.get()
         for (entry in projectConfigsToRender.entries) {
             val name = entry.key
             val metadata = entry.value
             reportProgress("Resolving", name)
             reportProgress("Collecting", "[$projectPath] $name")
-            mcpRenderer.startConfiguration(projectPath, name, metadata)
+            val failure = failures[name]
+            if (failure != null) unresolvedConfigs[name] = failure
+            mcpRenderer.startConfiguration(projectPath, name, metadata, failure)
             val graph = graphs[name]
             if (graph != null) {
                 mcpRenderer.render(projectPath, graph, name)
@@ -595,13 +700,16 @@ abstract class McpDependencyReportTask : DefaultTask() {
 
         mcpRenderer.inBuildscript = true
         val bGraphs: Map<String, McpResolvedGraph> = buildscriptConfigurationsGraphs.get()
+        val bFailures: Map<String, String> = buildscriptConfigurationFailures.get()
         for (entry in buildscriptConfigsToRender.entries) {
             val name = entry.key
             val metadata = entry.value
             val fullName = "${BUILDSCRIPT_PREFIX}$name"
             reportProgress("Resolving", fullName)
             reportProgress("Collecting", "[$projectPath] $fullName")
-            mcpRenderer.startConfiguration(projectPath, name, metadata)
+            val failure = bFailures[name]
+            if (failure != null) unresolvedConfigs[fullName] = failure
+            mcpRenderer.startConfiguration(projectPath, name, metadata, failure)
             val graph = bGraphs[name]
             if (graph != null) {
                 mcpRenderer.render(projectPath, graph, fullName)
@@ -613,22 +721,35 @@ abstract class McpDependencyReportTask : DefaultTask() {
         mcpRenderer.inBuildscript = false
         mcpRenderer.completeProject()
 
+        val scopeDescription = when {
+            targetConfig != null -> "configuration '$targetConfig' in project '$projectPath'"
+            targetSourceSet != null -> "source set '$targetSourceSet' in project '$projectPath'"
+            else -> "project '$projectPath'"
+        }
+
         if (dependencyFilterRegex != null && mcpRenderer.filterableDependencyCount == 0) {
-            val scopeDescription = when {
-                targetConfig != null -> "configuration '$targetConfig' in project '$projectPath'"
-                targetSourceSet != null -> "source set '$targetSourceSet' in project '$projectPath'"
-                else -> "project '$projectPath'"
+            // The report beside this note shows each reason, so the note only names what wasn't searched.
+            val note = if (unresolvedConfigs.isEmpty()) {
+                "Dependency filter '$dependencyFilterValue' was applied, but $scopeDescription contains no dependency candidates."
+            } else {
+                "Dependency filter '$dependencyFilterValue' was applied, but the configurations searched in $scopeDescription contain no dependency candidates. " +
+                        "Not searched, because they couldn't be resolved: ${unresolvedConfigs.keys.joinToString(", ")}."
             }
-            mcpRenderer.outputNote(projectPath, "Dependency filter '$dependencyFilterValue' was applied, but $scopeDescription contains no dependency candidates.")
+            mcpRenderer.outputNote(projectPath, note)
         }
 
         if (dependencyFilterRegex != null && mcpRenderer.filterableDependencyCount > 0 && mcpRenderer.emittedDependencyCount == 0) {
-            val scopeDescription = when {
-                targetConfig != null -> "configuration '$targetConfig' in project '$projectPath'"
-                targetSourceSet != null -> "source set '$targetSourceSet' in project '$projectPath'"
-                else -> "project '$projectPath'"
+            // This error discards the report, so it carries the reasons itself.
+            val message = buildString {
+                append("Dependency filter '$dependencyFilterValue' matched zero dependencies in $scopeDescription.")
+                if (unresolvedConfigs.isNotEmpty()) {
+                    append(" These configurations couldn't be resolved, so they weren't searched:")
+                    unresolvedConfigs.forEach { (name, reason) ->
+                        reason.lines().forEachIndexed { i, line -> append(if (i == 0) "\n- $name: $line" else "\n  $line") }
+                    }
+                }
             }
-            throw IllegalArgumentException("Dependency filter '$dependencyFilterValue' matched zero dependencies in $scopeDescription.")
+            throw IllegalArgumentException(message)
         }
     }
 }
@@ -675,10 +796,11 @@ class McpDependencyReportRenderer {
 
     fun completeProject() {}
 
-    fun startConfiguration(projectPath: String, name: String, metadata: McpConfigurationMetadata) {
+    fun startConfiguration(projectPath: String, name: String, metadata: McpConfigurationMetadata, failure: String? = null) {
         val prefix = if (inBuildscript) McpDependencyReportTask.BUILDSCRIPT_PREFIX else ""
         val extendsFrom = metadata.extendsFrom.map { if (inBuildscript) "${McpDependencyReportTask.BUILDSCRIPT_PREFIX}$it" else it }.joinToString(",")
-        println("[gradle-mcp] [DEPENDENCIES] CONFIGURATION | ${projectPath.escape()} | $prefix${name.escape()} | ${metadata.isCanBeResolved} | ${extendsFrom.escape()} | ${metadata.description?.escape() ?: ""} | ${metadata.isInternal}")
+        // The failure goes last: it keeps its backslashes, so one at its end would hide a separator after it.
+        println("[gradle-mcp] [DEPENDENCIES] CONFIGURATION | ${projectPath.escape()} | $prefix${name.escape()} | ${metadata.isCanBeResolved} | ${extendsFrom.escape()} | ${metadata.description?.escape() ?: ""} | ${metadata.isInternal} | ${McpDependencyReportTask.encodeMultilineField(failure ?: "")}")
     }
 
     fun render(projectPath: String, graph: McpResolvedGraph, configName: String) {
@@ -1223,41 +1345,18 @@ gradle.lifecycle.beforeProject {
             extractConfigurationsMetadata(proj.configurations)
         })
 
-        configurationsGraphs.set(proj.provider {
-            buildMap {
-                scopedProjectConfigurations().forEach {
-                    if (it.isCanBeResolved) {
-                        try {
-                            val root = it.incoming.resolutionResult.root
-                            val all = it.incoming.resolutionResult.allComponents
-                            put(it.name, McpGraphConverter.convertGraph(it.name, root, all))
-                        } catch (e: Exception) {
-                            println("[gradle-mcp] [ERROR] Failed to resolve configuration '${it.name}': ${e.message}")
-                        }
-                    }
-                }
-            }
-        })
+        // Resolved once each, since both the graphs and the failures are read from one resolution.
+        val projectResolution = lazy { resolveConfigurations(scopedProjectConfigurations(), "") }
+        configurationsGraphs.set(proj.provider { projectResolution.value.graphs })
+        configurationFailures.set(proj.provider { projectResolution.value.failures })
 
         buildscriptConfigurationsMetadata.set(proj.provider {
             extractConfigurationsMetadata(proj.buildscript.configurations)
         })
 
-        buildscriptConfigurationsGraphs.set(proj.provider {
-            buildMap {
-                scopedBuildscriptConfigurations().forEach {
-                    if (it.isCanBeResolved) {
-                        try {
-                            val root = it.incoming.resolutionResult.root
-                            val all = it.incoming.resolutionResult.allComponents
-                            put(it.name, McpGraphConverter.convertGraph("${McpDependencyReportTask.BUILDSCRIPT_PREFIX}${it.name}", root, all))
-                        } catch (e: Exception) {
-                            println("[gradle-mcp] [ERROR] Failed to resolve buildscript configuration '${it.name}': ${e.message}")
-                        }
-                    }
-                }
-            }
-        })
+        val buildscriptResolution = lazy { resolveConfigurations(scopedBuildscriptConfigurations(), McpDependencyReportTask.BUILDSCRIPT_PREFIX) }
+        buildscriptConfigurationsGraphs.set(proj.provider { buildscriptResolution.value.graphs })
+        buildscriptConfigurationFailures.set(proj.provider { buildscriptResolution.value.failures })
 
         latestVersions.set(proj.provider {
             if (checkUpdatesBool) {

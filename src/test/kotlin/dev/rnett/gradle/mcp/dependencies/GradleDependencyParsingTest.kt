@@ -224,6 +224,23 @@ class GradleDependencyParsingTest {
     }
 
     @Test
+    fun `a configuration's resolution failure arrives whole, newlines, pipes, percents and backslashes included`() {
+        // As the init script's encodeMultilineField writes "Locked 100%|strict\nC:\Users\me\gradle.lockfile\".
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | : | locked | true | implementation | | false | Locked 100%25%7Cstrict%0AC:\Users\me\gradle.lockfile\
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | : | implementation | true | | | false | 
+        """.trimIndent()
+
+        val report = DefaultGradleDependencyService(MockGradleProvider()).parseStructuredOutput(output)
+
+        val configurations = report.projects.single().configurations.associateBy { it.name }
+        assertEquals("Locked 100%|strict\nC:\\Users\\me\\gradle.lockfile\\", configurations.getValue("locked").resolutionFailure)
+        assertEquals(listOf("implementation"), configurations.getValue("locked").extendsFrom)
+        assertEquals(null, configurations.getValue("implementation").resolutionFailure)
+    }
+
+    @Test
     fun `can parse escaped pipe in repository field`() {
         val output = """
             [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'

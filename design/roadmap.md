@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Say so when a configuration can't be resolved
-
-[Dependencies](dependencies/README.md). A report missing a configuration Gradle couldn't resolve should say so, never pass for the whole graph ([product requirements](README.md)); the user put this on the roadmap on 2026-12-05. Known: when resolving a configuration throws, it is left out of the report and the error goes only to the console (`dependencies-report.init.gradle.kts:1144-1150,1164-1170`). Unresolved dependencies within a configuration are reported one by one and aren't affected; how often a whole configuration fails wasn't checked. Open: whether the call fails or reports the rest with the configuration named. It waits on nothing. Likely only the build.
-
 ## Walk the graph once when asking for consumers
 
 [Dependencies](dependencies/README.md). Asking for consumers should cost about one pass over the graph, as its own comment and the earlier spec say it does; the user put this on the roadmap on 2026-12-05. Known: the walk recurses along every path from each root, guarding only against cycles on the current path (`ConsumerInverter.kt:54-73`), so a shared subtree is walked once per path to it, while the comment above it claims one memoized pass (`ConsumerInverter.kt:20-26`). Its cost on a large build with many shared dependencies hasn't been measured. Open: whether to measure first or go straight to a test on such a graph. It waits on nothing. Likely only the build.

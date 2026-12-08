@@ -398,4 +398,79 @@ class GradleDependencyFormatterTest {
             "Filter-excluded dep must NOT show annotation. Output:\n$result"
         )
     }
+
+    private val multiLineReason = "Locking failed for C:\\Users\\example\\gradle.lockfile:\nline two\n> nested cause"
+
+    private fun reportWithUnresolvedConfiguration(latestVersion: String) = GradleDependencyReport(
+        projects = listOf(
+            GradleProjectDependencies(
+                path = ":app",
+                sourceSets = emptyList(),
+                repositories = emptyList(),
+                configurations = listOf(
+                    GradleConfigurationDependencies(
+                        name = "compileClasspath",
+                        description = null,
+                        isResolvable = true,
+                        dependencies = listOf(
+                            GradleDependency(id = "com.example:lib:1.0", group = "com.example", name = "lib", version = "1.0", latestVersion = latestVersion, updatesChecked = true)
+                        )
+                    ),
+                    GradleConfigurationDependencies(
+                        name = "locked",
+                        description = null,
+                        isResolvable = true,
+                        extendsFrom = listOf("implementation"),
+                        dependencies = emptyList(),
+                        resolutionFailure = multiLineReason
+                    ),
+                    GradleConfigurationDependencies(
+                        name = "jvmMainApiDependenciesMetadata",
+                        description = null,
+                        isResolvable = true,
+                        dependencies = emptyList(),
+                        isInternal = true,
+                        resolutionFailure = "hidden internal failure"
+                    )
+                )
+            )
+        )
+    )
+
+    @Test
+    fun `formatDependencyReport shows a configuration that couldn't be resolved with every line of its reason`() {
+        val result = tools.formatDependencyReport(reportWithUnresolvedConfiguration("1.0"), PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(
+            result.contains(
+                """
+                |  Configuration: locked
+                |    Extends from: implementation
+                |    Couldn't be resolved: Locking failed for C:\Users\example\gradle.lockfile:
+                |      line two
+                |      > nested cause
+                """.trimMargin()
+            ),
+            "The failed configuration should show its whole reason in place of its dependencies. Output:\n$result"
+        )
+        assertFalse(result.contains("(no dependencies)"), "A failed configuration must not read as empty. Output:\n$result")
+        assertTrue(result.contains("- com.example:lib:1.0"), "Other configurations keep their dependencies. Output:\n$result")
+        assertFalse(result.contains("hidden internal failure"), "Internal configurations stay hidden. Output:\n$result")
+    }
+
+    @Test
+    fun `formatUpdatesSummary names each configuration that couldn't be resolved as not checked`() {
+        val expectedNotChecked = """
+            |Not checked: :app:locked couldn't be resolved: Locking failed for C:\Users\example\gradle.lockfile:
+            |  line two
+            |  > nested cause
+        """.trimMargin()
+
+        val withUpdates = tools.formatUpdatesSummary(reportWithUnresolvedConfiguration("2.0"), PaginationInput.DEFAULT_ITEMS)
+        assertTrue(withUpdates.startsWith("Available Dependency Updates:\n$expectedNotChecked\n"), "Output:\n$withUpdates")
+        assertTrue(withUpdates.contains("- com.example:lib: 1.0 → 2.0"), "Output:\n$withUpdates")
+
+        val withoutUpdates = tools.formatUpdatesSummary(reportWithUnresolvedConfiguration("1.0"), PaginationInput.DEFAULT_ITEMS)
+        assertEquals("No dependency updates found.\n$expectedNotChecked", withoutUpdates)
+    }
 }

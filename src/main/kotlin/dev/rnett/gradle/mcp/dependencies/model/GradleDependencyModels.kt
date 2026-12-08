@@ -137,7 +137,9 @@ data class GradleConfigurationDependencies(
     val isResolvable: Boolean,
     val extendsFrom: List<String> = emptyList(),
     val dependencies: List<GradleDependency>,
-    val isInternal: Boolean = false
+    val isInternal: Boolean = false,
+    /** Gradle's reason when resolving this configuration failed as a whole; its [dependencies] are then empty. */
+    val resolutionFailure: String? = null
 ) {
     fun allDependencies(): Sequence<GradleDependency> = sequence {
         val stack = dependencies.reversed().toMutableList()

@@ -167,6 +167,7 @@ private class MutableConfig(
     val isResolvable: Boolean,
     val extendsFrom: List<String> = emptyList(),
     val isInternal: Boolean = false,
+    val resolutionFailure: String? = null,
     val topLevelDeps: MutableList<MutableDep> = mutableListOf()
 )
 
@@ -191,6 +192,21 @@ class DefaultGradleDependencyService(
             if (path.isNullOrEmpty() || path == ":") return ":"
             return if (path.startsWith(':')) path else ":$path"
         }
+
+        /** Undoes the init script's `encodeMultilineField`, which writes `%`, `|` and line breaks as `%XX`. */
+        private fun decodeMultilineField(text: String): String = buildString {
+            var i = 0
+            while (i < text.length) {
+                val code = if (text[i] == '%' && i + 2 < text.length) text.substring(i + 1, i + 3).toIntOrNull(16) else null
+                if (code != null) {
+                    append(code.toChar())
+                    i += 3
+                } else {
+                    append(text[i])
+                    i++
+                }
+            }
+        }
     }
 
     private class ProjectParser(val path: String) {
@@ -213,6 +229,7 @@ class DefaultGradleDependencyService(
             private const val CONFIGURATION_EXTENDS_FROM_INDEX = 3
             private const val CONFIGURATION_DESCRIPTION_INDEX = 4
             private const val CONFIGURATION_IS_INTERNAL_INDEX = 5
+            private const val CONFIGURATION_RESOLUTION_FAILURE_INDEX = 6
 
             private const val DEP_DEPTH_INDEX = 1
             private const val DEP_ID_INDEX = 2
@@ -275,7 +292,8 @@ class DefaultGradleDependencyService(
                         ?: emptyList()
                     val desc = parts.getOrNull(CONFIGURATION_DESCRIPTION_INDEX)?.ifBlank { null }
                     val isInternal = parts.getOrNull(CONFIGURATION_IS_INTERNAL_INDEX)?.toBooleanStrictOrNull() ?: false
-                    val config = MutableConfig(name, desc, resolvable, extendsFrom, isInternal)
+                    val resolutionFailure = parts.getOrNull(CONFIGURATION_RESOLUTION_FAILURE_INDEX)?.ifBlank { null }?.let(::decodeMultilineField)
+                    val config = MutableConfig(name, desc, resolvable, extendsFrom, isInternal, resolutionFailure)
                     currentConfig = config
                     project.configurations.add(config)
                     depStack.clear()
@@ -719,7 +737,8 @@ class DefaultGradleDependencyService(
                             c.isResolvable,
                             c.extendsFrom,
                             c.topLevelDeps.map { it.toImmutable(knownChildren) },
-                            c.isInternal
+                            c.isInternal,
+                            c.resolutionFailure
                         )
                     },
                     jdkHome = p.jdkHome,

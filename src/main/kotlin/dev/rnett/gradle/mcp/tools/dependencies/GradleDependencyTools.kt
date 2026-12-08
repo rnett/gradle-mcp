@@ -147,6 +147,11 @@ class GradleDependencyTools(
                 appendLine("    Extends from: ${config.extendsFrom.joinToString(", ")}")
             }
 
+            config.resolutionFailure?.let {
+                appendIndentedLines("    Couldn't be resolved: ", it, "      ")
+                return@forEach
+            }
+
             val parents = project.transitiveExtendsFrom(config.name)
 
             val filteredDeps = config.dependencies.filter { dep ->
@@ -214,15 +219,30 @@ class GradleDependencyTools(
             }
             .toList().sortedBy { it.first }
 
+        // A configuration that couldn't be resolved contributes nothing above, so each is named on every page instead.
+        fun StringBuilder.appendNotChecked() {
+            report.projects.forEach { project ->
+                project.configurations.filter { !it.isInternal }.forEach { config ->
+                    config.resolutionFailure?.let {
+                        // Named by its Gradle path, as the configuration-scoped tools take it, such as `:app:buildscript:classpath`.
+                        val configurationPath = "${project.path.removeSuffix(":")}:${config.name}"
+                        appendIndentedLines("Not checked: $configurationPath couldn't be resolved: ", it, "  ")
+                    }
+                }
+            }
+        }
+
         return if (groupedUpdates.isEmpty()) {
             buildString {
                 appendLine("No dependency updates found.")
                 report.notes.forEach { appendLine("Note: $it") }
+                appendNotChecked()
             }.trim()
         } else {
             buildString {
                 appendLine("Available Dependency Updates:")
                 report.notes.forEach { appendLine("Note: $it") }
+                appendNotChecked()
                 val paged = paginate(groupedUpdates, pagination, "dependency updates") { (dependencyId, projectSourceSets) ->
                     buildString {
                         // Get current/latest version from the first update for this dependencyId
@@ -237,6 +257,13 @@ class GradleDependencyTools(
                 }
                 append(paged)
             }.trim()
+        }
+    }
+
+    /** Appends [text] after [firstPrefix], with each further line of it after [continuationIndent]. */
+    private fun StringBuilder.appendIndentedLines(firstPrefix: String, text: String, continuationIndent: String) {
+        text.lines().forEachIndexed { i, line ->
+            appendLine((if (i == 0) firstPrefix else continuationIndent) + line)
         }
     }
 
