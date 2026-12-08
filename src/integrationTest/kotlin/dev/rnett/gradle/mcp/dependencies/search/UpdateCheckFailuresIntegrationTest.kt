@@ -88,6 +88,7 @@ class UpdateCheckFailuresIntegrationTest : BaseMcpServerTest() {
         listOf("a", "b", "c").forEach {
             assertTrue(text.contains("- UNRESOLVED:$GROUP:$it [UPDATE CHECK SKIPPED]"), "Output:\n$text")
         }
+        assertFalse(text.contains("(was null"), "Output:\n$text")
     }
 
     companion object {

@@ -336,6 +336,48 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
     }
 
     @Test
+    fun `shows no version note when the declaring configuration's entry has no version`() = runTest {
+        val report = GradleDependencyReport(
+            projects = listOf(
+                GradleProjectDependencies(
+                    path = ":",
+                    sourceSets = emptyList(),
+                    repositories = emptyList(),
+                    configurations = listOf(
+                        GradleConfigurationDependencies(
+                            name = "implementation",
+                            description = null,
+                            isResolvable = false,
+                            dependencies = listOf(
+                                GradleDependency(id = "UNRESOLVED:org.slf4j:slf4j-api", group = "org.slf4j", name = "slf4j-api", version = null)
+                            )
+                        ),
+                        GradleConfigurationDependencies(
+                            name = "compileClasspath",
+                            description = null,
+                            isResolvable = true,
+                            extendsFrom = listOf("implementation"),
+                            dependencies = listOf(
+                                GradleDependency(
+                                    id = "org.slf4j:slf4j-api:1.7.31",
+                                    group = "org.slf4j",
+                                    name = "slf4j-api",
+                                    version = "1.7.31",
+                                    fromConfiguration = "implementation"
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val output = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
+
+        assertTrue(output.contains("- org.slf4j:slf4j-api:1.7.31"), "Output:\n$output")
+        assertFalse(output.contains("(was "), "Output:\n$output")
+    }
+
+    @Test
     fun `inspect_dependencies shows update message when checkUpdates is true`() = runTest {
         val report = GradleDependencyReport(
             projects = listOf(

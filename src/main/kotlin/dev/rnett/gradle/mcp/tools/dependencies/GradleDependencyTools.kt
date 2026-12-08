@@ -182,7 +182,8 @@ class GradleDependencyTools(
                         val parentDep = parent?.dependencies?.find {
                             (it.group == dep.group && it.name == dep.name) || it.id == dep.id
                         }
-                        if (parentDep != null && parentDep.version != dep.version) {
+                        // A configuration that only declares dependencies lists them without a version.
+                        if (parentDep?.version != null && parentDep.version != dep.version) {
                             " (was ${parentDep.version} in ${dep.fromConfiguration})"
                         } else null
                     } else null
