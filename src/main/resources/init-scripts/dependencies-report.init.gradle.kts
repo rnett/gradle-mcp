@@ -69,6 +69,17 @@ abstract class McpDependencyReportTask : DefaultTask() {
         fun matchesAnyDependencyCoordinate(regex: Regex, coordinates: Iterable<String>): Boolean =
             coordinates.any { regex.matches(it) }
 
+        private val PRE_RELEASE_WORDS = setOf("alpha", "beta", "milestone", "rc", "cr", "preview", "pre", "snapshot", "canary", "dev", "eap", "ea", "nightly")
+
+        // Maven's shorthands, which count only when a number follows with no separator (`-M1`, `b2`), so `2.4.0a` and `1-m` stay releases.
+        private val PRE_RELEASE_SHORTHANDS = setOf("a", "b", "m")
+        private val VERSION_PART = Regex("[0-9]+|[A-Za-z]+")
+
+        fun isPreReleaseVersion(version: String): Boolean = VERSION_PART.findAll(version).any { part ->
+            val word = part.value.lowercase()
+            word in PRE_RELEASE_WORDS || (word in PRE_RELEASE_SHORTHANDS && version.getOrNull(part.range.last + 1)?.isDigit() == true)
+        }
+
         fun canonicalDependencyCoordinate(group: String?, name: String, version: String?, variant: String? = null): String = buildString {
             group?.takeIf { it.isNotBlank() }?.let {
                 append(it)
@@ -1176,13 +1187,15 @@ gradle.lifecycle.beforeProject {
         latestVersions.set(proj.provider {
             if (checkUpdatesBool) {
                 val updatesConfig = proj.configurations.detachedConfiguration()
-                val nonStable = listOf("alpha", "beta", "rc", "m", "preview", "snapshot", "canary")
+                val updateCandidates = scopedUpdateCandidates.get()
+                // A pre-release the project already uses stays a candidate, so stable-only never offers a downgrade from it.
+                val versionsInUse = updateCandidates.mapTo(HashSet()) { "${it.id.group}:${it.id.module}:${it.id.version}" }
                 val versionRegex = versionFilterValue?.let { Regex(it) }
                 updatesConfig.resolutionStrategy.componentSelection {
                     all {
                         if (stableOnlyBool) {
                             val version = candidate.version
-                            if (nonStable.any { version.contains(it, ignoreCase = true) }) {
+                            if (McpDependencyReportTask.isPreReleaseVersion(version) && "${candidate.group}:${candidate.module}:$version" !in versionsInUse) {
                                 reject("Version '$version' is not stable")
                             }
                         }
@@ -1194,7 +1207,7 @@ gradle.lifecycle.beforeProject {
                     }
                 }
 
-                scopedUpdateCandidates.get().forEach {
+                updateCandidates.forEach {
                     val id = it.id
                     val dep = proj.dependencies.create("${id.group}:${id.module}:+") {
                         (this as org.gradle.api.artifacts.ExternalModuleDependency).isTransitive = false

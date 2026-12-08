@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Stop stable-only skipping stable releases
-
-[Dependencies](dependencies/README.md). An update check limited to stable releases should leave out pre-releases and nothing else; the user put this on the roadmap on 2026-12-05. Known: `m`, meant for milestones such as `-M1`, is among the strings that mark a version as unstable, matched anywhere in the version and in any case (`dependencies-report.init.gradle.kts:1179,1185`), so any version with an `m` in it is skipped. Not checked: whether a real stable release has been skipped. Open: how to recognise a milestone without catching other versions. It waits on nothing. Likely only the build.
-
 ## Say so when a configuration can't be resolved
 
 [Dependencies](dependencies/README.md). A report missing a configuration Gradle couldn't resolve should say so, never pass for the whole graph ([product requirements](README.md)); the user put this on the roadmap on 2026-12-05. Known: when resolving a configuration throws, it is left out of the report and the error goes only to the console (`dependencies-report.init.gradle.kts:1144-1150,1164-1170`). Unresolved dependencies within a configuration are reported one by one and aren't affected; how often a whole configuration fails wasn't checked. Open: whether the call fails or reports the rest with the configuration named. It waits on nothing. Likely only the build.

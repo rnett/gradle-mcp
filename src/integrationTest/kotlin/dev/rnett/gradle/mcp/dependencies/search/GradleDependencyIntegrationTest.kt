@@ -512,9 +512,8 @@ class GradleDependencyIntegrationTest : KoinTest {
 
         assertNotNull(slf4j)
         assertNotNull(slf4j.latestVersion)
-        // Verify latest version is stable (doesn't contain beta etc)
-        val nonStable = listOf("alpha", "beta", "rc", "m", "preview", "snapshot", "canary")
-        assertTrue(nonStable.none { slf4j.latestVersion!!.contains(it, ignoreCase = true) }, "Latest version ${slf4j.latestVersion} should be stable")
+        // slf4j's stable releases are plain numbers and its pre-releases carry `-alpha` or `-beta`.
+        assertTrue(slf4j.latestVersion!!.matches(Regex("""\d+(\.\d+)*""")), "Latest version ${slf4j.latestVersion} should be a stable release")
     }
 
     @Test
