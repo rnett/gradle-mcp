@@ -862,7 +862,8 @@ class McpDependencyReportRenderer {
             emittedDependencyCount++
             val markers = "*"
             val requested = if (group == "project") "project $name" else if (group != null) "$group:$name" else name
-            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | | UNRESOLVABLE CONFIGURATION | | true | | | | | false")
+            val updatesChecked = isUpdateCheckComplete(group ?: "", name)
+            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | | UNRESOLVABLE CONFIGURATION | | true | | | | | $updatesChecked")
         }
     }
 
@@ -981,10 +982,12 @@ class McpDependencyReportRenderer {
             val filter = dependencyFilterRegex
             if (filter != null && !unresolvedMatches(filter, requested)) return
             emittedDependencyCount++
-            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | ${version.escape()} | ${McpDependencyReportTask.encodeMultilineField(dep.failure ?: "unknown")} | | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | | false |")
+            val updatesChecked = isUpdateCheckComplete(group ?: "", name)
+            println("[gradle-mcp] [DEPENDENCIES] DEP | ${projectPath.escape()} | $markers | UNRESOLVED:${requested.escape()} | ${(group ?: "").escape()} | ${name.escape()} | ${version.escape()} | ${McpDependencyReportTask.encodeMultilineField(dep.failure ?: "unknown")} | | ${depth == 1} | | | ${(fromConfiguration ?: "").escape()} | | $updatesChecked |")
         }
     }
 
+    /** With checks on, false only when the module's update check ran and failed, so an entry the check never covered isn't marked skipped. */
     private fun isUpdateCheckComplete(group: String, name: String): Boolean {
         if (!checksEnabled) return false
         val coordinateKey = "$group:$name"

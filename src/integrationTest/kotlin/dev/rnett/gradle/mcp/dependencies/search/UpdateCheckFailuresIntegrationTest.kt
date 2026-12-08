@@ -73,6 +73,23 @@ class UpdateCheckFailuresIntegrationTest : BaseMcpServerTest() {
         }
     }
 
+    @Test
+    fun `a declaring configuration's entry agrees with its module's failed check`() = runTest(timeout = 5.minutes) {
+        val result = server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES,
+            buildJsonObject {
+                put("projectRoot", project.value.pathString())
+                put("checkUpdates", true)
+            }
+        )
+        val text = (result.content.first() as TextContent).text
+        assertFalse(result.isError == true, "Output:\n$text")
+
+        listOf("a", "b", "c").forEach {
+            assertTrue(text.contains("- UNRESOLVED:$GROUP:$it [UPDATE CHECK SKIPPED]"), "Output:\n$text")
+        }
+    }
+
     companion object {
         private const val GROUP = "com.example.failedcheck"
 
