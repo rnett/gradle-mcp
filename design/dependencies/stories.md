@@ -2,7 +2,7 @@
 
 ## The why this version story
 
-The app's tests fail with `NoSuchMethodError` from Jackson. The agent calls `inspect_dependencies` on `:app`'s test runtime with a filter of `com\.fasterxml\.jackson.*`. The report shows Jackson databind at 2.13, selected because of a constraint, while the main code was written against 2.17. The agent asks again with consumers and sees that the test configuration gets databind through an old platform BOM a test-fixtures module imports. It now knows which declaration to change, and found it without opening a build file.
+The app's tests fail with `NoSuchMethodError` from Jackson. The agent asks `inspect_dependencies` for the full tree of `:app`'s test runtime, filtered to `com\.fasterxml\.jackson.*`. The report shows Jackson databind at 2.13, selected because of a constraint, while the main code was written against 2.17. The agent asks again with consumers and sees that the test configuration gets databind through an old platform BOM a test-fixtures module imports. It now knows which declaration to change, and found it without opening a build file.
 
 ## The upgrade pass story
 
@@ -18,7 +18,7 @@ A scanner flags the version of an XML library deep in the app's runtime classpat
 
 ## The adding a library story
 
-The developer asks for a YAML parser. Before writing anything, the agent calls `lookup_maven_versions` for `org.snakeyaml:snakeyaml-engine` to get the newest release and its date, then `inspect_dependencies` with that coordinate as a filter to see whether the project already has it transitively. It isn't there, so the agent adds the declaration at the version it just looked up, not one it remembered.
+The developer asks for a YAML parser. Before writing anything, the agent calls `lookup_maven_versions` for `org.snakeyaml:snakeyaml-engine` to get the newest release and its date, then `inspect_dependencies` over the full tree with that coordinate as a filter, to see whether the project already has it transitively. It isn't there, so the agent adds the declaration at the version it just looked up, not one it remembered.
 
 ## The blast radius story
 

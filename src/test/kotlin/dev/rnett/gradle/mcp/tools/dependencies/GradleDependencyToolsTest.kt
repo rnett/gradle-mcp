@@ -491,7 +491,7 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
     }
 
     @Test
-    fun `inspect_dependencies includeConsumers=true forces onlyDirect=false and emits override note`() = runTest {
+    fun `inspect_dependencies includeConsumers=true forces onlyDirect=false without an override note`() = runTest {
         val report = GradleDependencyReport(
             projects = listOf(
                 GradleProjectDependencies(
@@ -536,10 +536,7 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
         ) as CallToolResult
 
         val result = (response.content.first() as TextContent).text!!
-        assertTrue(
-            result.contains("Note: onlyDirect overridden to false for consumers inversion"),
-            "Response should carry the override note. Output:\n$result"
-        )
+        assertFalse(result.contains("onlyDirect"), "No override note expected. Output:\n$result")
         coVerify {
             with(any<ProgressReporter>()) {
                 dependencyService.getDependencies(
@@ -552,10 +549,10 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
     }
 
     @Test
-    fun `inspect_dependencies override note survives an empty report`() = runTest {
-        // Empty report (no projects): the override note is part of the response contract and must
+    fun `inspect_dependencies includeConsumers at the default onlyDirect keeps report notes on an empty report without an override note`() = runTest {
+        // Empty report (no projects): the service's notes are part of the response contract and must
         // not be dropped by the "No projects found." early return.
-        val emptyReport = GradleDependencyReport(projects = emptyList())
+        val emptyReport = GradleDependencyReport(projects = emptyList(), notes = listOf("a note from the service"))
 
         coEvery {
             with(any<ProgressReporter>()) {
@@ -570,17 +567,14 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
                 put("projectRoot", tempDir.toString())
-                put("onlyDirect", true)
                 put("includeConsumers", true)
             }
         ) as CallToolResult
 
         val result = (response.content.first() as TextContent).text!!
         assertTrue(result.contains("No projects found."), "Empty report should still render. Output:\n$result")
-        assertTrue(
-            result.contains("Note: onlyDirect overridden to false for consumers inversion"),
-            "Override note must survive an empty report. Output:\n$result"
-        )
+        assertTrue(result.contains("Note: a note from the service"), "Report notes must survive an empty report. Output:\n$result")
+        assertFalse(result.contains("onlyDirect"), "No override note expected. Output:\n$result")
     }
 
     @Test

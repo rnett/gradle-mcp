@@ -761,7 +761,11 @@ abstract class McpDependencyReportTask : DefaultTask() {
         if (dependencyFilterRegex != null && mcpRenderer.filterableDependencyCount > 0 && mcpRenderer.emittedDependencyCount == 0) {
             // This error discards the report, so it carries the reasons itself.
             val message = buildString {
-                append("Dependency filter '$dependencyFilterValue' matched zero dependencies in $scopeDescription.")
+                if (onlyDirect) {
+                    append("Dependency filter '$dependencyFilterValue' matched none of the direct dependencies in $scopeDescription. Set `onlyDirect` to false to search the full tree.")
+                } else {
+                    append("Dependency filter '$dependencyFilterValue' matched zero dependencies in $scopeDescription.")
+                }
                 if (unresolvedConfigs.isNotEmpty()) {
                     append(" These configurations couldn't be resolved, so they weren't searched:")
                     unresolvedConfigs.forEach { (name, reason) ->

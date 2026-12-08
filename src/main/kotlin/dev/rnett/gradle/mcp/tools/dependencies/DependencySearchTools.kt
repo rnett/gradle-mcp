@@ -17,7 +17,7 @@ class DependencySearchTools(
 
     @Serializable
     data class LookupMavenVersionsArgs(
-        @Description("The library as `group:artifact`, such as `org.jetbrains.kotlinx:kotlinx-coroutines-core`.")
+        @Description("The library as `group:artifact`, such as `org.jetbrains.kotlinx:kotlinx-coroutines-core`, or a plugin by its marker, `<plugin id>:<plugin id>.gradle.plugin`, such as `org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin`.")
         val coordinates: String,
         @Description("`offset` is the zero-based first version and `limit` the number of versions (default 5).")
         val pagination: PaginationInput = PaginationInput(limit = 5)
@@ -27,7 +27,7 @@ class DependencySearchTools(
         tool<LookupMavenVersionsArgs, String>(
         ToolNames.LOOKUP_MAVEN_VERSIONS,
         """
-            |Lists the released versions of a Maven library, newest first with publish dates, from deps.dev's index of Maven Central, so a version is checked rather than guessed.
+            |Lists the released versions of a Maven library or Gradle plugin, newest first with publish dates, from deps.dev's index of Maven Central, Google's Maven repository and the Gradle Plugin Portal, so a version is checked rather than guessed.
             |A version deps.dev hasn't dated yet, usually a release from the last week or so, is listed first.
             |`${ToolNames.INSPECT_DEPENDENCIES}` shows whether and at which version the project already uses it.
         """.trimMargin(),

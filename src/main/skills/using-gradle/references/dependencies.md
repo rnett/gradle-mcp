@@ -14,12 +14,13 @@ Read where repositories come from before interpreting a result: `pluginManagemen
 
 ## Reading the graph
 
-`inspect_dependencies` returns the resolved tree; `dependency` takes a full-string Kotlin regex over `group:name:version[:variant]` to narrow it to one library:
+`inspect_dependencies` shows each configuration's direct dependencies unless `onlyDirect` is false, which returns the full resolved tree. `dependency` takes a full-string Kotlin regex over `group:name:version[:variant]` to narrow the report to one library; with `onlyDirect` false it finds the library at any depth:
 
 ```json
 {
   "projectPath": ":app",
   "configuration": "runtimeClasspath",
+  "onlyDirect": false,
   "dependency": "^org\\.jetbrains\\.kotlinx:kotlinx-coroutines-core(:.*)?$"
 }
 ```
@@ -70,7 +71,7 @@ A lockfile (`gradle.lockfile`) pins which versions resolve; verification metadat
 {"projectPath": ":app", "updatesOnly": true, "stableOnly": true}
 ```
 
-`lookup_maven_versions` with `coordinates: "group:artifact"` lists a library's published versions on Maven Central.
+`lookup_maven_versions` with `coordinates: "group:artifact"` lists a library's published versions on Maven Central, Google's Maven repository and the Gradle Plugin Portal; a plugin is looked up by its marker, `"<plugin id>:<plugin id>.gradle.plugin"`.
 
 ## Gradle docs
 

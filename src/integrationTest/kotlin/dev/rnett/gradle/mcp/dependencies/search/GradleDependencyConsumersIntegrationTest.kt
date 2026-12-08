@@ -158,7 +158,7 @@ class GradleDependencyConsumersIntegrationTest : BaseMcpServerTest() {
     }
 
     @Test
-    fun `includeConsumers true overrides explicit onlyDirect true and emits the override note`() = runTest(timeout = 10.minutes) {
+    fun `includeConsumers true overrides explicit onlyDirect true without an override note`() = runTest(timeout = 10.minutes) {
         val result = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES,
             buildJsonObject {
@@ -170,10 +170,8 @@ class GradleDependencyConsumersIntegrationTest : BaseMcpServerTest() {
         ) as CallToolResult
 
         val text = (result.content.first() as TextContent).text!!
-        assertTrue(
-            text.contains("Note: onlyDirect overridden to false for consumers inversion"),
-            "Response should carry the override note. Output:\n$text"
-        )
+        assertFalse(text.contains("onlyDirect"), "No override note expected. Output:\n$text")
+        assertTrue(text.contains("failureaccess"), "includeConsumers should show the full tree. Output:\n$text")
         assertTrue(text.contains("Consumers:"), "Consumers should still be rendered. Output:\n$text")
     }
 

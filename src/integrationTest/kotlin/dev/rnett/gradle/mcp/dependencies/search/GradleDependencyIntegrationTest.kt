@@ -439,6 +439,35 @@ class GradleDependencyIntegrationTest : KoinTest {
     }
 
     @Test
+    fun `dependency filter matching only a transitive dependency points direct-only reports at onlyDirect`() = runTest(timeout = 180.seconds) {
+        val projectRoot = GradleProjectRoot(complexProject.pathString())
+        // junit-jupiter-api comes in only through junit-jupiter.
+        val transitiveFilter = "^org\\.junit\\.jupiter:junit-jupiter-api(:.*)?$"
+
+        val directOnly = assertThrows<Exception> {
+            with(ProgressReporter.PRINTLN) {
+                service.getDependencies(
+                    projectRoot,
+                    projectPath = ":sub-a",
+                    options = DependencyRequestOptions(configuration = "testCompileClasspath", dependency = transitiveFilter, onlyDirect = true)
+                )
+            }
+        }
+        val message = directOnly.toString()
+        assertTrue(message.contains("matched none of the direct dependencies in configuration 'testCompileClasspath'"), "Expected the error to name the direct dependencies, got: $message")
+        assertTrue(message.contains("Set `onlyDirect` to false to search the full tree."), "Expected the error to point at onlyDirect, got: $message")
+
+        val fullTree = with(ProgressReporter.PRINTLN) {
+            service.getDependencies(
+                projectRoot,
+                projectPath = ":sub-a",
+                options = DependencyRequestOptions(configuration = "testCompileClasspath", dependency = transitiveFilter, onlyDirect = false)
+            )
+        }
+        assertTrue(allDependencies(fullTree).any { it.name == "junit-jupiter-api" }, "Expected the full tree to find junit-jupiter-api")
+    }
+
+    @Test
     fun `can get dependencies for particular configuration path`() = runTest(timeout = 180.seconds) {
         val projectRoot = GradleProjectRoot(complexProject.pathString())
         val config = with(ProgressReporter.PRINTLN) { service.getConfigurationDependencies(projectRoot, ":sub-a:implementation") }

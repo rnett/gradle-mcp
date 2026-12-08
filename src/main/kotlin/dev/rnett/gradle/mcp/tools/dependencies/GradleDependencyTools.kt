@@ -55,7 +55,7 @@ class GradleDependencyTools(
         tool<InspectDependenciesArgs, String>(
         ToolNames.INSPECT_DEPENDENCIES,
         """
-            |Shows the project's resolved dependency graph, including transitive dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It can also check for newer versions and show what depends on each dependency.
+            |Shows the project's resolved dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It shows each configuration's direct dependencies unless the full tree is asked for with `onlyDirect` false. It can also check for newer versions and show what depends on each dependency.
             |`${ToolNames.LOOKUP_MAVEN_VERSIONS}` lists a library's released versions, and running `dependencyInsight` with `${ToolNames.GRADLE}` explains why a version was selected.
         """.trimMargin(),
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
@@ -85,16 +85,11 @@ class GradleDependencyTools(
             )
         }
 
-        // includeConsumers wins over an explicit onlyDirect=true: surface the override to the agent.
-        val reportWithNotes = if (it.includeConsumers && it.onlyDirect) {
-            report.copy(notes = report.notes + "onlyDirect overridden to false for consumers inversion")
-        } else report
-
         ToolCallResult(
             if (it.updatesOnly) {
-                formatUpdatesSummary(reportWithNotes, it.pagination)
+                formatUpdatesSummary(report, it.pagination)
             } else {
-                formatDependencyReport(reportWithNotes, it.pagination, checkUpdatesEnabled)
+                formatDependencyReport(report, it.pagination, checkUpdatesEnabled)
             }
         )
     }
@@ -105,7 +100,7 @@ class GradleDependencyTools(
         pagination: PaginationInput,
         checkUpdatesEnabled: Boolean = false
     ): String {
-        // Notes (e.g. the consumers-onlyDirect override note) are part of the response contract and
+        // Notes (e.g. a filter that found no dependency candidates) are part of the response contract and
         // must surface even when there are no projects to render.
         if (report.projects.isEmpty()) {
             return buildString {
