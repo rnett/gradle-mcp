@@ -3,6 +3,8 @@ package dev.rnett.gradle.mcp.dependencies
 import dev.rnett.gradle.mcp.dependencies.model.ConsumerEdge
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** Identity of a dependency node in a report, mirroring the dedup key used by [GradleProjectDependencies.allDependencies]. */
 internal typealias ConsumerNodeKey = Triple<String, String?, List<String>>
@@ -17,21 +19,26 @@ private data class ConsumerEdgeKey(
 /**
  * Computes and attaches direct consumer edges for every node in [this] report.
  *
- * The inversion is a single pass over the forward graph: for every parent -> child edge the parent
- * is recorded as a lightweight [ConsumerEdge] on the child. Edges are deduplicated by
+ * For every parent -> child edge the parent is recorded as a lightweight [ConsumerEdge] on the child.
+ * Edges are deduplicated by
  * `(commonComponentId ?: syntheticId(group, name, version, variant)) + fromConfiguration + variant`,
- * so diamond shapes produce one edge per distinct direct parent rather than one per root path, and
- * cycle shapes terminate safely. The resulting consumer map is computed once and memoized for the
- * whole invocation, then attached to every matching node.
+ * so diamond shapes produce one edge per distinct direct parent rather than one per root path.
+ *
+ * The parser gives every repeat of a dependency the same children list, so one object is reached by
+ * many paths. Both collecting the edges and attaching them visit each object once, by identity, so the
+ * cost is one pass over the distinct objects rather than one per path, and the result shares
+ * subtrees as the input did. Identity, not equality: [GradleDependency] is a data class whose
+ * `equals` walks its subtree, and two objects with the same key can be different parents.
  */
 internal fun GradleDependencyReport.withConsumers(): GradleDependencyReport {
     val consumerEdges = computeConsumerEdges()
+    val attached = IdentityHashMap<GradleDependency, GradleDependency>()
     return copy(
         projects = projects.map { project ->
             project.copy(
                 configurations = project.configurations.map { configuration ->
                     configuration.copy(
-                        dependencies = configuration.dependencies.map { it.attachConsumers(consumerEdges) }
+                        dependencies = configuration.dependencies.map { it.attachConsumers(consumerEdges, attached) }
                     )
                 }
             )
@@ -41,10 +48,11 @@ internal fun GradleDependencyReport.withConsumers(): GradleDependencyReport {
 
 private fun GradleDependencyReport.computeConsumerEdges(): Map<ConsumerNodeKey, List<ConsumerEdge>> {
     val edgesByChild = mutableMapOf<ConsumerNodeKey, MutableMap<ConsumerEdgeKey, ConsumerEdge>>()
+    val visited = Collections.newSetFromMap(IdentityHashMap<GradleDependency, Boolean>())
     projects.forEach { project ->
         project.configurations.forEach { configuration ->
             configuration.dependencies.forEach { root ->
-                collectConsumerEdges(root, mutableSetOf(), edgesByChild)
+                if (visited.add(root)) collectConsumerEdges(root, visited, edgesByChild)
             }
         }
     }
@@ -53,7 +61,7 @@ private fun GradleDependencyReport.computeConsumerEdges(): Map<ConsumerNodeKey, 
 
 private fun collectConsumerEdges(
     parent: GradleDependency,
-    ancestors: MutableSet<ConsumerNodeKey>,
+    visited: MutableSet<GradleDependency>,
     edgesByChild: MutableMap<ConsumerNodeKey, MutableMap<ConsumerEdgeKey, ConsumerEdge>>
 ) {
     val parentIdentity = parent.commonComponentId ?: syntheticParentIdentity(parent)
@@ -63,22 +71,22 @@ private fun collectConsumerEdges(
         val edgeKey = ConsumerEdgeKey(parentIdentity, parent.fromConfiguration, parent.variant)
         edgesByChild.getOrPut(childKey) { linkedMapOf() }[edgeKey] = consumerEdge
 
-        // Path-based ancestor tracking guarantees termination on cycle shapes while still
-        // recording every reverse edge along the (finite) path.
-        if (ancestors.add(childKey)) {
-            collectConsumerEdges(child, ancestors, edgesByChild)
-            ancestors.remove(childKey)
+        if (visited.add(child)) {
+            collectConsumerEdges(child, visited, edgesByChild)
         }
     }
 }
 
-private fun GradleDependency.attachConsumers(consumerEdges: Map<ConsumerNodeKey, List<ConsumerEdge>>): GradleDependency =
-    copy(
+private fun GradleDependency.attachConsumers(
+    consumerEdges: Map<ConsumerNodeKey, List<ConsumerEdge>>,
+    attached: IdentityHashMap<GradleDependency, GradleDependency>
+): GradleDependency =
+    attached[this] ?: copy(
         // When consumers were requested every node exposes a list; nodes with no direct parents
         // get an empty list. The field stays null (absent) only when inversion was not requested.
         consumers = consumerEdges[identityKey()] ?: emptyList(),
-        children = children.map { it.attachConsumers(consumerEdges) }
-    )
+        children = children.map { it.attachConsumers(consumerEdges, attached) }
+    ).also { attached[this] = it }
 
 private fun GradleDependency.identityKey(): ConsumerNodeKey = Triple(id, variant, capabilities)
 

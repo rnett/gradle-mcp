@@ -6,6 +6,8 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleProjectDependencies
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertTimeoutPreemptively
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -187,5 +189,40 @@ class ConsumerInverterTest {
         val cConsumers = consumersOf(inverted, "C")!!
         assertEquals(listOf("B"), cConsumers.map { it.id })
         assertTrue(cConsumers.none { it.id == "A" }, "Transitive consumers must not be added")
+    }
+
+    @Test
+    fun `shared subtrees are walked once rather than once per path`() {
+        // Each level holds two nodes sharing one children list, as the parser shares a repeat's
+        // children, so the paths to the bottom double at every level: about a trillion in all.
+        val bottom = dep("C")
+        var level = listOf(bottom)
+        repeat(40) { i ->
+            val children = level
+            level = listOf(dep("A$i", children = children), dep("B$i", children = children))
+        }
+        val report = report(*level.toTypedArray())
+
+        // Preemptive, so a regression to a per-path walk fails here instead of hanging the run.
+        val inverted = assertTimeoutPreemptively(Duration.ofSeconds(10)) { report.withConsumers() }
+
+        assertEquals(listOf("A0", "B0"), consumersOf(inverted, "C")!!.map { it.id })
+    }
+
+    @Test
+    fun `parent that is both top-level from a configuration and nested keeps both edges`() {
+        // The same P appears as a top-level dependency from `api` and nested under R; the two are
+        // different objects sharing one children list, and each is a distinct consumer edge for C.
+        val children = listOf(dep("C"))
+        val report = report(
+            dep("P", fromConfiguration = "api", children = children),
+            dep("R", children = listOf(dep("P", children = children)))
+        )
+
+        val inverted = report.withConsumers()
+
+        val cConsumers = consumersOf(inverted, "C")!!
+        assertEquals(listOf("P", "P"), cConsumers.map { it.id })
+        assertEquals(setOf("api", null), cConsumers.map { it.fromConfiguration }.toSet())
     }
 }
