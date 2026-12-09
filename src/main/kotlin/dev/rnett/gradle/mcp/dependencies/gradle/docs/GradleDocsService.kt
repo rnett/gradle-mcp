@@ -3,16 +3,14 @@ package dev.rnett.gradle.mcp.dependencies.gradle.docs
 import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.utils.FileLockManager
 import io.ktor.client.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import java.nio.channels.FileChannel
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
@@ -24,6 +22,7 @@ import kotlin.io.path.name
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 import kotlin.io.path.walk
+import kotlin.time.Duration.Companion.minutes
 
 @Serializable
 data class DocsSearchResult(val title: String, val path: String, val snippet: String, val tag: String)
@@ -81,16 +80,13 @@ class DefaultGradleDocsService(
 
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion)
 
-        // A second FileChannel.lock() from this JVM throws OverlappingFileLockException instead of waiting.
+        // FileLockManager retries an overlapping lock, but the mutex must stay: on Linux and macOS a waiter in this
+        // JVM closing its channel would release the holder's lock too.
         versionMutexes.computeIfAbsent(resolvedVersion) { Mutex() }.withLock {
             withContext(Dispatchers.IO) {
-                Files.createDirectories(versionDir)
-                val lockFile = versionDir.resolve(".lock")
-
-                FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
-                    channel.lock().use {
-                        indexer.ensureIndexed(resolvedVersion)
-                    }
+                // Ten minutes: the holder downloads and indexes a whole docs archive under this lock.
+                FileLockManager.withLock(versionDir.resolve(".lock"), timeout = 10.minutes) {
+                    indexer.ensureIndexed(resolvedVersion)
                 }
             }
         }

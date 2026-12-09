@@ -13,12 +13,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class GradleDocsServiceTest {
 
@@ -92,6 +97,69 @@ class GradleDocsServiceTest {
 
         assertEquals(DocsPageContent.Markdown("# Test Page"), first.await())
         assertEquals(DocsPageContent.Markdown("# Test Page"), second.await())
+
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `a call waits for another holder of the version lock and returns once it is released`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-held-lock")
+        val environment = GradleMcpEnvironment(tempDir)
+
+        val version = "9.4.0"
+        val versionDir = tempDir.resolve("cache/reading_gradle_docs/$version")
+        val convertedDir = versionDir.resolve("converted")
+        Files.createDirectories(convertedDir.resolve("userguide"))
+        convertedDir.resolve("userguide/test.md").writeText("# Test Page")
+
+        val indexer = mockk<GradleDocsIndexService>()
+        coEvery {
+            with(any<ProgressReporter>()) { indexer.ensureIndexed(version) }
+        } returns Unit
+        val service = DefaultGradleDocsService(mockk<HttpClient>(), indexer, environment, createVersionService())
+
+        // Stands in for another server process preparing the same version.
+        val channel = FileChannel.open(versionDir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        val heldLock = channel.lock()
+        val call = async(Dispatchers.Default) {
+            with(ProgressReporter.PRINTLN) { service.getDocsPageContent("userguide/test.md", version) }
+        }
+        withContext(Dispatchers.Default) { delay(1500) }
+        assertFalse(call.isCompleted, "The call should wait while the version's lock is held")
+
+        heldLock.release()
+        channel.close()
+        val content = withContext(Dispatchers.Default) { withTimeout(10.seconds) { call.await() } }
+        assertEquals(DocsPageContent.Markdown("# Test Page"), content)
+
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `cancelling a call waiting on a held version lock ends it promptly`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-cancel-wait")
+        val environment = GradleMcpEnvironment(tempDir)
+
+        val version = "9.4.0"
+        val versionDir = tempDir.resolve("cache/reading_gradle_docs/$version")
+        Files.createDirectories(versionDir)
+
+        val indexer = mockk<GradleDocsIndexService>()
+        val service = DefaultGradleDocsService(mockk<HttpClient>(), indexer, environment, createVersionService())
+
+        FileChannel.open(versionDir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+            channel.lock().use {
+                val call = async(Dispatchers.Default) {
+                    with(ProgressReporter.PRINTLN) { service.getDocsPageContent("userguide/test.md", version) }
+                }
+                withContext(Dispatchers.Default) { delay(1000) }
+                assertFalse(call.isCompleted, "The call should wait while the version's lock is held")
+
+                call.cancel()
+                withContext(Dispatchers.Default) { withTimeout(5.seconds) { call.join() } }
+                assertTrue(call.isCancelled)
+            }
+        }
 
         tempDir.toFile().deleteRecursively()
     }
