@@ -27,7 +27,7 @@ runComposeUiTest {
 
 ## `Unresolved reference: runComposeUiTest`
 
-Import it from `androidx.compose.ui.test` and opt in to `androidx.compose.ui.test.ExperimentalTestApi` through `start`'s `optIn`. Older Compose Desktop versions name it differently; check the version on the classpath with `read_dependency_sources` before guessing an import.
+Import it from `androidx.compose.ui.test` and opt in to `androidx.compose.ui.test.ExperimentalTestApi` through `start`'s `optIn`. Older Compose Desktop versions name it differently, and newer ones also declare one in `androidx.compose.ui.test.v2`; before guessing an import, find which the classpath's Compose declares with a `DECLARATION` search for `runComposeUiTest` in `search_dependency_sources`, on the session's project and source set.
 
 ## `The compiler failed on this snippet: java.util.NoSuchElementException: List is empty`
 

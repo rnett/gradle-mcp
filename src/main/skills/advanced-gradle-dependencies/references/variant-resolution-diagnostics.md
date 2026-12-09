@@ -36,13 +36,13 @@ The two rule families act at different stages of selection:
 
 ## `dependencyInsight --all-variants`
 
-`dependencyInsight` explains why a dependency was selected. With `--all-variants` it also lists the candidate variants and their attributes, which shows the mismatch directly:
+`dependencyInsight` explains why a dependency was selected. For a dependency that resolved, `--all-variants` also lists its selected and unselected variants, each with its provided attributes against the requested ones:
 
 ```text
 :app:dependencyInsight --dependency <module> --configuration <configuration> --all-variants
 ```
 
-Run it with `captureTaskOutput` set to the `dependencyInsight` task path and compare the requested attributes with each candidate's.
+Run it with `captureTaskOutput` set to the `dependencyInsight` task path and compare the requested attributes with each candidate's. A failed match prints the same with or without the flag: the dependency marked FAILED and the failure, which for "No matching variant" names each candidate variant and the attribute that ruled it out.
 
 ## Reading the `dependencies` and `dependencyInsight` Reports
 

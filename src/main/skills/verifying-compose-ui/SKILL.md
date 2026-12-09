@@ -4,7 +4,7 @@ description: Renders Compose UI from a project's JVM or desktop source sets to i
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # Rendering Compose UI to images
