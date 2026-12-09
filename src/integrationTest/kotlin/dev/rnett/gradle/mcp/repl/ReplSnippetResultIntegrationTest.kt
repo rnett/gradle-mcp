@@ -1,6 +1,7 @@
 package dev.rnett.gradle.mcp.repl
 
 import dev.rnett.gradle.mcp.fixtures.gradle.testKotlinProject
+import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -12,7 +13,7 @@ import kotlin.time.Duration.Companion.minutes
 
 /**
  * What the `kotlin_repl` tool returns for snippets whose result is awkward to show: a value that can't be turned into text,
- * and output without a final newline.
+ * output without a final newline, and a result longer than a page.
  */
 class ReplSnippetResultIntegrationTest : BaseReplIntegrationTest() {
 
@@ -53,5 +54,21 @@ class ReplSnippetResultIntegrationTest : BaseReplIntegrationTest() {
         val next = runSnippet("println(\"next\")")
         assertFalse(next.contains("done"), "The next snippet's output shouldn't carry the earlier one's: $next")
         assertTrue(next.contains("STDOUT: next"), next)
+    }
+
+    @Test
+    fun `a long result is cut to a page that keeps the value's end`() = runTest(timeout = 10.minutes) {
+        val (isError, text) = runText(
+            """
+            repeat(3) { println("p".repeat(20_000)) }
+            "v".repeat(40_000) + "THE_END"
+            """.trimIndent()
+        )
+
+        assertFalse(isError, text)
+        assertTrue(text.length <= MAX_TEXT_PAGE_CHARS, "The result should fit a page, but was ${text.length} characters")
+        assertTrue(text.startsWith("STDOUT: ppp"), "The printed output's start should be kept: ${text.take(100)}")
+        assertTrue("[Cut here: " in text, "The result should say it was cut")
+        assertTrue("THE_END" in text.takeLast(100), "The value's end should be kept: ${text.takeLast(100)}")
     }
 }

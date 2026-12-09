@@ -165,32 +165,25 @@ class ReplTools(
         }
         if (replManager.getSession(sessionId) == null) return unknownSessionId(sessionId)
 
-        val contents = mutableListOf<ContentBlock>()
-        val textBuffer = StringBuilder()
-
-        fun flushText() {
-            if (textBuffer.isNotEmpty()) {
-                contents.add(TextContent(textBuffer.toString()))
-                textBuffer.clear()
-            }
-        }
+        val result = ReplResultCollector()
 
         fun appendOutput(prefix: String, data: String) {
-            data.lineSequence().forEach { line ->
-                if (line.isNotEmpty()) {
-                    textBuffer.append(prefix).append(": ").appendLine(line)
-                } else {
-                    textBuffer.appendLine()
+            result.addText(buildString {
+                data.lineSequence().forEach { line ->
+                    if (line.isNotEmpty()) {
+                        append(prefix).append(": ").appendLine(line)
+                    } else {
+                        appendLine()
+                    }
                 }
-            }
+            })
         }
 
         fun handleData(data: ReplResponse.Data) {
             if (data.mime.startsWith("image/")) {
-                flushText()
-                contents.add(ImageContent(data.value, data.mime))
+                result.addImage(ImageContent(data.value, data.mime))
             } else {
-                textBuffer.append(data.value)
+                result.addText(data.value)
             }
         }
 
@@ -205,25 +198,25 @@ class ReplTools(
                         if (it.data.mime != "text/plain") {
                             handleData(it.data)
                         } else if (it.data.value.isNotBlank()) {
-                            textBuffer.append(it.data.value)
+                            result.addText(it.data.value)
                         }
                     }
 
                     is ReplResponse.Result.CompilationError -> {
                         isError = true
-                        textBuffer.appendLine("\n\nCompilation Error:\n${it.message}${it.location?.let { location -> " at $location" } ?: ""}")
+                        result.addText("\n\nCompilation Error:\n${it.message}${it.location?.let { location -> " at $location" } ?: ""}\n")
                     }
 
                     is ReplResponse.Result.RuntimeError -> {
                         isError = true
-                        textBuffer.appendLine("\n\nRuntime Error: ${it.message}${it.stackTrace?.let { "\n$it" } ?: ""}")
+                        result.addText("\n\nRuntime Error: ${it.message}${it.stackTrace?.let { "\n$it" } ?: ""}\n")
                     }
 
 
                     is ReplResponse.Result.InternalError -> {
                         isError = true
                         LOGGER.error("Internal error from REPL worker: {} with stack trace {}", it.message, it.stackTrace)
-                        textBuffer.appendLine("\n\nInternal Error: ${it.message}")
+                        result.addText("\n\nInternal Error: ${it.message}\n")
                     }
 
                     is ReplResponse.Logging, is ReplResponse.Ready -> {
@@ -234,7 +227,6 @@ class ReplTools(
         } catch (e: ReplSessionBusyException) {
             return CallToolResult(listOf(TextContent(e.message!!)), isError = true)
         }
-        flushText()
-        return CallToolResult(contents, isError = isError)
+        return CallToolResult(result.build(), isError = isError)
     }
 }
