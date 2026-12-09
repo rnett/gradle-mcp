@@ -107,7 +107,7 @@ class UnresolvedConfigurationsIntegrationTest : BaseMcpServerTest() {
     fun `a dependency filter that matches nothing names the configurations it couldn't search`() = runTest(timeout = 5.minutes) {
         val (lockedError, locked) = inspect(lockedProject) { put("dependency", "^no\\.such:.*") }
         assertTrue(lockedError, "A filter matching nothing should fail the call. Output:\n$locked")
-        assertTrue(locked.contains("matched zero dependencies in project ':'. These configurations couldn't be resolved, so they weren't searched:\n- locked: "), "Output:\n$locked")
+        assertTrue(locked.contains("matched none of the direct dependencies in project ':'. Set `onlyDirect` to false to search the full tree. These configurations couldn't be resolved, so they weren't searched:\n- locked: "), "Output:\n$locked")
 
         val (buildscriptError, buildscript) = inspect(buildscriptProject) { put("dependency", "^no\\.such:.*") }
         assertTrue(buildscriptError, "A filter matching nothing should fail the call. Output:\n$buildscript")
