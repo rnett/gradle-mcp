@@ -307,6 +307,21 @@ class GradleDependencyParsingTest {
     }
 
     @Test
+    fun `projects come in project order, whatever order their report tasks printed in`() {
+        // Report tasks running in parallel print their lines in any order.
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :lib | project ':lib'
+            [gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | :lib | implementation | true | | | false | 
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :app | project ':app'
+        """.trimIndent()
+
+        val report = DefaultGradleDependencyService(MockGradleProvider()).parsePrintedReport(output).report
+
+        assertEquals(listOf(":", ":app", ":lib"), report.projects.map { it.path })
+    }
+
+    @Test
     fun `a run whose every project was skipped fails with each project's message, in project order`() {
         // Report tasks running in parallel print their lines in any order.
         val output = """

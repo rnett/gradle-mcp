@@ -673,11 +673,10 @@ class DefaultGradleDependencyService(
 
     // The source tools keep a repeated dependency's children from its first appearance anywhere in the report, as they always have.
     private fun parse(output: String, knownChildrenPerConfiguration: Boolean): PrintedDependencyReport {
-        val projectParsers = mutableMapOf<String, ProjectParser>()
-        val projectOrder = mutableListOf<String>()
+        // Projects and their skip messages are sorted by path because parallel or isolated report tasks print them in any order.
+        val projectParsers = sortedMapOf<String, ProjectParser>()
         val notes = mutableListOf<String>()
-        // The message each project left out of a run across the build would have failed with, by project path, sorted
-        // because parallel or isolated report tasks print them in any order.
+        // The message each project left out of a run across the build would have failed with, by project path.
         val skipped = sortedMapOf<String, String>()
 
         val marker = "[gradle-mcp] [DEPENDENCIES]"
@@ -706,16 +705,10 @@ class DefaultGradleDependencyService(
                 return@forEach
             }
 
-            val parser = projectParsers.getOrPut(projectPath) {
-                projectOrder.add(projectPath)
-                ProjectParser(projectPath)
-            }
-            parser.parseLine(type, parts)
+            projectParsers.getOrPut(projectPath) { ProjectParser(projectPath) }.parseLine(type, parts)
         }
 
-        val projects = projectOrder.filter { it !in skipped }.map {
-            requireNotNull(projectParsers[it]) { "No parser found for project $it" }.project
-        }
+        val projects = projectParsers.filterKeys { it !in skipped }.values.map { it.project }
         if (projects.isEmpty() && skipped.isNotEmpty()) {
             throw IllegalArgumentException(skipped.values.joinToString("\n"))
         }
