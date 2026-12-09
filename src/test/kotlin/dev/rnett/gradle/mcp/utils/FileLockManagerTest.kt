@@ -10,12 +10,18 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -87,6 +93,50 @@ class FileLockManagerTest {
                     // Should not reach here
                 }
             }
+        }
+    }
+
+    @Test
+    fun `a probe in this JVM does not free the holder's lock`() = runTest {
+        val lockFile = tempDir.resolve("probe.lock")
+        val timeSource = TestTimeSource(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+
+        FileLockManager.withLock(lockFile, timeSource = timeSource, dispatcher = dispatcher) {
+            assertNull(FileLockManager.tryLockAdvisory(lockFile, shared = true), "probe should be denied while the lock is held")
+            assertFailsWith<IOException> {
+                FileLockManager.withLock(lockFile, timeout = 100.milliseconds, shared = true, timeSource = timeSource, dispatcher = dispatcher) {}
+            }
+            // On Linux and macOS, closing a second channel on the file would have released the lock for the whole process.
+            assertTrue(isLockedByAnotherProcess(lockFile), "lock should still be held after the probes")
+        }
+    }
+
+    private fun isLockedByAnotherProcess(lockFile: Path): Boolean {
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val process = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), LockProbe::class.java.name, lockFile.toString())
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS), "lock probe process timed out")
+        return when (output) {
+            "locked" -> true
+            "free" -> false
+            else -> fail("Unexpected lock probe output: $output")
+        }
+    }
+}
+
+object LockProbe {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        FileChannel.open(Path.of(args[0]), StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
+            val lock = try {
+                channel.tryLock(0L, Long.MAX_VALUE, true)
+            } catch (_: IOException) {
+                null
+            }
+            println(if (lock == null) "locked" else "free")
         }
     }
 }

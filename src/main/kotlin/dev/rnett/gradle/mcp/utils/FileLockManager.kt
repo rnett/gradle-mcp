@@ -12,6 +12,7 @@ import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.createDirectories
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -45,22 +46,12 @@ object FileLockManager {
             try {
                 while (lock == null) {
                     try {
-                        if (channel == null || !channel.isOpen) {
-                            absolutePath.parent.createDirectories()
-                            channel = FileChannel.open(
-                                absolutePath,
-                                StandardOpenOption.CREATE,
-                                StandardOpenOption.READ,
-                                StandardOpenOption.WRITE
-                            )
-                        }
-                        val acquired = channel!!.tryLock(0L, Long.MAX_VALUE, shared)
-                        lock = acquired
+                        // Null while another caller in this JVM has the file open. Intra-JVM re-entrancy is
+                        // NOT supported: a coroutine that already holds a lock on this file waits here until timeout.
+                        if (channel == null) channel = openChannel(absolutePath)
+                        lock = channel?.tryLock(0L, Long.MAX_VALUE, shared)
                     } catch (e: OverlappingFileLockException) {
-                        // Lock held by another thread in the same JVM. Note: intra-JVM re-entrancy is
-                        // NOT supported — a coroutine that already holds a lock on this file and tries
-                        // to acquire another lock on the same file will spin-retry until timeout.
-                        // The current architecture prevents this via the Mutex in resolveAndProcessSourcesInternal.
+                        // Locked through a channel this manager didn't open; retry.
                     } catch (e: IOException) {
                         // On Windows, this can happen if the file is being deleted or other transient issues
                         val msg = e.message?.lowercase() ?: ""
@@ -68,7 +59,7 @@ object FileLockManager {
                             throw e
                         }
                         // Close channel on IO exception so we retry opening it
-                        channel?.close()
+                        channel?.let { closeChannel(absolutePath, it) }
                         channel = null
                     }
 
@@ -90,7 +81,7 @@ object FileLockManager {
                 return@withContext withContext(originalContext) { action() }
             } finally {
                 lock?.release()
-                channel?.close()
+                channel?.let { closeChannel(absolutePath, it) }
                 LOGGER.debug("Released {} lock on {}", if (shared) "shared" else "exclusive", absolutePath)
             }
         }
@@ -103,30 +94,60 @@ object FileLockManager {
      */
     fun tryLockAdvisory(lockFile: Path, shared: Boolean = false): AdvisoryLock? {
         val absolutePath = lockFile.toAbsolutePath()
+        val channel = try {
+            openChannel(absolutePath)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+
+        val lock = try {
+            channel.tryLock(0L, Long.MAX_VALUE, shared)
+        } catch (e: Exception) {
+            null
+        }
+
+        return if (lock != null) {
+            AdvisoryLock(absolutePath, channel, lock)
+        } else {
+            closeChannel(absolutePath, channel)
+            null
+        }
+    }
+
+    /**
+     * Files this JVM has a lock channel open on. On Linux and macOS closing any channel on a file releases every lock
+     * the process holds on it, so a second channel must never be opened while one is in use, even just to probe.
+     */
+    private val openFiles: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Opens a lock channel on [absolutePath], or returns null while another caller in this JVM has one open.
+     * The channel must be closed with [closeChannel].
+     */
+    @PublishedApi
+    internal fun openChannel(absolutePath: Path): FileChannel? {
+        val key = absolutePath.normalize()
+        if (!openFiles.add(key)) return null
         try {
             absolutePath.parent.createDirectories()
-            val channel = FileChannel.open(
+            return FileChannel.open(
                 absolutePath,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.READ,
                 StandardOpenOption.WRITE
             )
-            val lock = try {
-                channel.tryLock(0L, Long.MAX_VALUE, shared)
-            } catch (e: OverlappingFileLockException) {
-                null
-            } catch (e: Exception) {
-                null
-            }
+        } catch (e: Throwable) {
+            openFiles.remove(key)
+            throw e
+        }
+    }
 
-            return if (lock != null) {
-                AdvisoryLock(channel, lock)
-            } else {
-                channel.close()
-                null
-            }
-        } catch (e: Exception) {
-            return null
+    @PublishedApi
+    internal fun closeChannel(absolutePath: Path, channel: FileChannel) {
+        try {
+            channel.close()
+        } finally {
+            openFiles.remove(absolutePath.normalize())
         }
     }
 }
@@ -134,14 +155,14 @@ object FileLockManager {
 /**
  * A wrapper for a [FileLock] and its associated [FileChannel] that implements [AutoCloseable].
  */
-class AdvisoryLock(private val channel: FileChannel, private val lock: FileLock) : AutoCloseable {
+class AdvisoryLock(private val path: Path, private val channel: FileChannel, private val lock: FileLock) : AutoCloseable {
     override fun close() {
         try {
             lock.release()
         } catch (e: Exception) {
             // Ignored on close
         } finally {
-            channel.close()
+            FileLockManager.closeChannel(path, channel)
         }
     }
 }

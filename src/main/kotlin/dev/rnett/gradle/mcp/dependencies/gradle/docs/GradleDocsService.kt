@@ -80,8 +80,7 @@ class DefaultGradleDocsService(
 
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion)
 
-        // FileLockManager retries an overlapping lock, but the mutex must stay: on Linux and macOS a waiter in this
-        // JVM closing its channel would release the holder's lock too.
+        // The mutex queues waiters in this JVM, so the file lock's timeout only counts while another process holds it.
         versionMutexes.computeIfAbsent(resolvedVersion) { Mutex() }.withLock {
             withContext(Dispatchers.IO) {
                 // Ten minutes: the holder downloads and indexes a whole docs archive under this lock.
