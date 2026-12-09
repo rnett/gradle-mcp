@@ -2,6 +2,7 @@ package dev.rnett.gradle.mcp.dependencies
 
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
+import java.util.IdentityHashMap
 
 /**
  * Handles matching dependencies against regex filters on canonical coordinates and versions.
@@ -81,23 +82,32 @@ internal fun filterDependencyTree(
     matcher: DependencyFilterMatcher?
 ): GradleDependencyReport {
     if (matcher == null) return report
+    // A repeated dependency shares one object, so each is filtered once, by identity, and its result shared.
+    val filtered = IdentityHashMap<GradleDependency, GradleDependency?>()
     return report.copy(
         projects = report.projects.map { project ->
             project.copy(
                 configurations = project.configurations.map { configuration ->
-                    configuration.copy(dependencies = filterList(configuration.dependencies, matcher))
+                    configuration.copy(dependencies = filterList(configuration.dependencies, matcher, filtered))
                 }
             )
         }
     )
 }
 
-private fun filterList(dependencies: List<GradleDependency>, matcher: DependencyFilterMatcher): List<GradleDependency> =
+private fun filterList(
+    dependencies: List<GradleDependency>,
+    matcher: DependencyFilterMatcher,
+    filtered: IdentityHashMap<GradleDependency, GradleDependency?>
+): List<GradleDependency> =
     dependencies.mapNotNull { dependency ->
-        val filteredChildren = filterList(dependency.children, matcher)
-        if (matcher.matches(dependency) || filteredChildren.isNotEmpty()) {
+        if (filtered.containsKey(dependency)) return@mapNotNull filtered[dependency]
+        val filteredChildren = filterList(dependency.children, matcher, filtered)
+        val result = if (matcher.matches(dependency) || filteredChildren.isNotEmpty()) {
             dependency.copy(children = filteredChildren)
         } else {
             null
         }
+        filtered[dependency] = result
+        result
     }

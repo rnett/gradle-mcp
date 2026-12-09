@@ -37,6 +37,19 @@ interface GradleDependencyService {
     ): GradleDependencyReport
 
     /**
+     * Runs the dependency report for `inspect_dependencies` and returns it as the init script printed it, before the server narrows it
+     * with [narrowDependencyReport], so that a kept report can answer narrower questions.
+     *
+     * @param projectPath The Gradle path of the project to report, or null for every project of the build.
+     */
+    context(progress: ProgressReporter)
+    suspend fun runDependencyReport(
+        projectRoot: GradleProjectRoot,
+        projectPath: String?,
+        options: DependencyRequestOptions
+    ): PrintedDependencyReport
+
+    /**
      * Runs the custom dependency report task and returns a parsed [GradleSourceSetDependencyReport].
      *
      * @param projectRoot the Gradle project root
@@ -178,7 +191,9 @@ private class MutableProject(
     val configurations: MutableList<MutableConfig> = mutableListOf(),
     var jdkHome: String? = null,
     var jdkVersion: String? = null,
-    val updateCheckFailures: MutableMap<String, String> = linkedMapOf()
+    val updateCheckFailures: MutableMap<String, String> = linkedMapOf(),
+    // By the name the init script printed, which keeps a Java source set apart from a Kotlin one of the same name.
+    val printedSourceSets: MutableMap<String, List<String>> = linkedMapOf()
 )
 
 class DefaultGradleDependencyService(
@@ -277,6 +292,7 @@ class DefaultGradleDependencyService(
                     val configs = parts.getOrNull(SOURCESET_CONFIGS_INDEX)?.takeIf { it.isNotEmpty() }?.split(",")?.map { it.trim() }
                         ?: emptyList()
                     val isJvm = parts.getOrNull(SOURCESET_IS_JVM_INDEX)?.toBooleanStrictOrNull() ?: (mappedName == "buildscript")
+                    project.printedSourceSets[name] = configs
                     val existingIndex = project.sourceSets.indexOfFirst { it.name == mappedName }
                     if (existingIndex == -1) {
                         project.sourceSets.add(GradleSourceSetDependencies(mappedName, configs, isJvm))
@@ -373,16 +389,27 @@ class DefaultGradleDependencyService(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
         options: DependencyRequestOptions
-    ): GradleDependencyReport {
+    ): GradleDependencyReport = narrowDependencyReport(parseStructuredOutput(runReport(projectRoot, projectPath, options)), options)
+
+    context(progress: ProgressReporter)
+    override suspend fun runDependencyReport(
+        projectRoot: GradleProjectRoot,
+        projectPath: String?,
+        options: DependencyRequestOptions
+    ): PrintedDependencyReport = parsePrintedReport(runReport(projectRoot, projectPath, options))
+
+    /** Runs the report and returns the build's console output. */
+    context(progress: ProgressReporter)
+    private suspend fun runReport(
+        projectRoot: GradleProjectRoot,
+        projectPath: String?,
+        options: DependencyRequestOptions
+    ): String {
         progress.report(0.0, 1.0, "Preparing dependency report...")
         val dependencyFilter = normalizeDependencyFilter(options.dependency)
-        val dependencyFilterRegex = dependencyFilter?.let(::Regex)
-        val versionFilterRegex = options.versionFilter?.let(::Regex)
-        val matcher = if (dependencyFilterRegex != null || versionFilterRegex != null) {
-            DependencyFilterMatcher(dependencyFilterRegex, versionFilterRegex, options.checkUpdates)
-        } else {
-            null
-        }
+        // An invalid filter fails before the build starts.
+        dependencyFilter?.let(::Regex)
+        options.versionFilter?.let(::Regex)
         // Prepare invocation args: include the init script and arguments
         var args = GradleInvocationArguments.DEFAULT
             .withInitScript(InitScriptNames.DEPENDENCIES_REPORT)
@@ -420,6 +447,8 @@ class DefaultGradleDependencyService(
         addProp("onlyDirect", options.onlyDirect)
         addProp("downloadSources", options.downloadSources)
         addProp("excludeBuildscript", options.excludeBuildscript)
+        addProp("skipUnmatchedProjects", options.skipUnmatchedProjects && projectPath == null)
+        addProp("skipJdk", !options.detectJdk)
 
         args = args.copy(additionalArguments = args.additionalArguments + additional)
 
@@ -449,56 +478,7 @@ class DefaultGradleDependencyService(
             )
         }
 
-        val text = running.consoleOutput.toString()
-        val parsed = parseStructuredOutput(text)
-
-        // If client requested configuration or sourceSet filtering, or internal configuration filtering, apply here
-        val filtered = if (!options.configuration.isNullOrBlank() || !options.sourceSet.isNullOrBlank() || !options.includeInternal) {
-            val result = parsed.copy(
-                projects = parsed.projects.mapNotNull { p ->
-                    var newConfigs = if (!options.configuration.isNullOrBlank()) p.configurations.filter { it.name == options.configuration } else p.configurations
-                    if (!options.includeInternal) {
-                        newConfigs = newConfigs.filter { !it.isInternal }
-                    }
-
-                    var newSourceSets = if (!options.sourceSet.isNullOrBlank()) {
-                        val sourceSetFilter = if (options.sourceSet == BUILDSCRIPT_SOURCE_SET) "buildscript" else options.sourceSet
-                        p.sourceSets.filter { it.name == sourceSetFilter || it.name == "kotlin:$sourceSetFilter" }
-                    } else p.sourceSets
-
-                    if (!options.includeInternal) {
-                        val validConfigNames = newConfigs.map { it.name }.toSet()
-                        newSourceSets = newSourceSets.map { ss ->
-                            ss.copy(configurations = ss.configurations.filter { it in validConfigNames })
-                        }.filter { it.configurations.isNotEmpty() }
-                    }
-
-                    if (newConfigs.isEmpty() && newSourceSets.isEmpty() && (p.configurations.isNotEmpty() || p.sourceSets.isNotEmpty())) {
-                        null
-                    } else {
-                        p.copy(
-                            sourceSets = newSourceSets,
-                            configurations = newConfigs
-                        )
-                    }
-                }
-            )
-            if (result.projects.isEmpty() && parsed.projects.isNotEmpty()) {
-                val msg = listOfNotNull(
-                    options.configuration?.let { "Configuration '$it'" },
-                    options.sourceSet?.let { "SourceSet '$it'" }
-                ).joinToString(" and ")
-                throw IllegalArgumentException("$msg not found in project")
-            }
-            result
-        } else parsed
-
-        val report = filterDependencyTree(filtered, matcher)
-
-        // Opt-in reverse consumer edges. Computed once per invocation on the final report graph
-        // (full graph when the caller requested includeConsumers, since the tool forces
-        // onlyDirect=false in that case) and memoized across all nodes in the response.
-        return if (options.includeConsumers) report.withConsumers() else report
+        return running.consoleOutput.toString()
     }
 
     context(progress: ProgressReporter)
@@ -683,10 +663,22 @@ class DefaultGradleDependencyService(
     private fun parseStructuredFields(data: String): List<String> =
         data.split(structuredFieldSeparator).map { it.replace("\\|", "|").trim() }
 
-    internal fun parseStructuredOutput(output: String): GradleDependencyReport {
+    internal fun parseStructuredOutput(output: String): GradleDependencyReport = parse(output, knownChildrenPerConfiguration = false).report
+
+    /**
+     * Parses a report for `inspect_dependencies`, where a repeated dependency takes the dependencies listed under its first appearance
+     * in its own configuration, so a configuration parses the same whichever others the report printed beside it.
+     */
+    internal fun parsePrintedReport(output: String): PrintedDependencyReport = parse(output, knownChildrenPerConfiguration = true)
+
+    // The source tools keep a repeated dependency's children from its first appearance anywhere in the report, as they always have.
+    private fun parse(output: String, knownChildrenPerConfiguration: Boolean): PrintedDependencyReport {
         val projectParsers = mutableMapOf<String, ProjectParser>()
         val projectOrder = mutableListOf<String>()
         val notes = mutableListOf<String>()
+        // The message each project left out of a run across the build would have failed with, by project path, sorted
+        // because parallel or isolated report tasks print them in any order.
+        val skipped = sortedMapOf<String, String>()
 
         val marker = "[gradle-mcp] [DEPENDENCIES]"
 
@@ -699,7 +691,7 @@ class DefaultGradleDependencyService(
 
             val fields = parseStructuredFields(data)
             val type = fields.firstOrNull().orEmpty().uppercase()
-            if (type !in setOf("PROJECT", "REPOSITORY", "SOURCESET", "CONFIGURATION", "DEP", "JDK", "NOTE", "UPDATE_CHECK_FAILURE")) return@forEach
+            if (type !in setOf("PROJECT", "REPOSITORY", "SOURCESET", "CONFIGURATION", "DEP", "JDK", "NOTE", "UPDATE_CHECK_FAILURE", "SKIPPED")) return@forEach
 
             val parts = fields.drop(1)
             val rawProjectPath = parts.getOrNull(0).orEmpty()
@@ -707,6 +699,10 @@ class DefaultGradleDependencyService(
 
             if (type == "NOTE") {
                 notes.add(parts.drop(1).joinToString("|"))
+                return@forEach
+            }
+            if (type == "SKIPPED") {
+                skipped.putIfAbsent(projectPath, decodeMultilineField(parts.getOrNull(1).orEmpty()))
                 return@forEach
             }
 
@@ -717,30 +713,39 @@ class DefaultGradleDependencyService(
             parser.parseLine(type, parts)
         }
 
-        val projects = projectOrder.map {
+        val projects = projectOrder.filter { it !in skipped }.map {
             requireNotNull(projectParsers[it]) { "No parser found for project $it" }.project
         }
-
-        val knownChildren = mutableMapOf<Triple<String, String?, List<String>>, List<GradleDependency>>()
-        val visited = mutableSetOf<Triple<String, String?, List<String>>>()
-        fun recordKnown(dep: MutableDep) {
-            val key = Triple(dep.id, dep.variant, dep.capabilities)
-            if (!visited.add(key)) return
-
-            if (dep.children.isNotEmpty() && key !in knownChildren) {
-                knownChildren[key] = dep.children.map { it.toImmutable(emptyMap()) }
-            }
-            dep.children.forEach { recordKnown(it) }
+        if (projects.isEmpty() && skipped.isNotEmpty()) {
+            throw IllegalArgumentException(skipped.values.joinToString("\n"))
         }
-        projects.forEach { p -> p.configurations.forEach { c -> c.topLevelDeps.forEach { recordKnown(it) } } }
 
-        return GradleDependencyReport(
+        fun knownChildrenOf(configurations: List<MutableConfig>): Map<Triple<String, String?, List<String>>, List<GradleDependency>> {
+            val knownChildren = mutableMapOf<Triple<String, String?, List<String>>, List<GradleDependency>>()
+            val visited = mutableSetOf<Triple<String, String?, List<String>>>()
+            fun recordKnown(dep: MutableDep) {
+                val key = Triple(dep.id, dep.variant, dep.capabilities)
+                if (!visited.add(key)) return
+
+                if (dep.children.isNotEmpty() && key !in knownChildren) {
+                    knownChildren[key] = dep.children.map { it.toImmutable(emptyMap()) }
+                }
+                dep.children.forEach { recordKnown(it) }
+            }
+            configurations.forEach { c -> c.topLevelDeps.forEach { recordKnown(it) } }
+            return knownChildren
+        }
+
+        val reportKnownChildren = if (knownChildrenPerConfiguration) emptyMap() else knownChildrenOf(projects.flatMap { it.configurations })
+
+        val report = GradleDependencyReport(
             projects = projects.map { p ->
                 GradleProjectDependencies(
                     p.path,
                     p.sourceSets.toList(),
                     p.repositories.toList(),
                     p.configurations.map { c ->
+                        val knownChildren = if (knownChildrenPerConfiguration) knownChildrenOf(listOf(c)) else reportKnownChildren
                         GradleConfigurationDependencies(
                             c.name,
                             c.description,
@@ -758,5 +763,6 @@ class DefaultGradleDependencyService(
             },
             notes = notes
         )
+        return PrintedDependencyReport(report, projects.associate { it.path to it.printedSourceSets.toMap() })
     }
 }

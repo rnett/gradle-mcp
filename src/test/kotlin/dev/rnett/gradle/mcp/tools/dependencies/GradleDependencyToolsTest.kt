@@ -3,7 +3,7 @@ package dev.rnett.gradle.mcp.tools.dependencies
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.dependencies.DependencyRequestOptions
 import dev.rnett.gradle.mcp.dependencies.GradleDependencyService
-import dev.rnett.gradle.mcp.dependencies.model.ConsumerEdge
+import dev.rnett.gradle.mcp.dependencies.PrintedDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleConfigurationDependencies
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
@@ -17,10 +17,14 @@ import io.mockk.coVerify
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -84,13 +88,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.checkUpdates && it.onlyDirect }
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -123,13 +127,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = any()
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -142,7 +146,7 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
         // Verify the service was called with checkUpdates=true despite checkUpdates=false in args.
         coVerify {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.checkUpdates }
@@ -184,9 +188,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES,
@@ -407,9 +411,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -428,13 +432,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = any()
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -445,7 +449,7 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coVerify {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.dependency == "org.example:artifact" }
@@ -469,9 +473,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -519,13 +523,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { !it.onlyDirect && it.includeConsumers }
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -539,7 +543,7 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
         assertFalse(result.contains("onlyDirect"), "No override note expected. Output:\n$result")
         coVerify {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { !it.onlyDirect && it.includeConsumers }
@@ -556,13 +560,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { !it.onlyDirect && it.includeConsumers }
                 )
             }
-        } returns emptyReport
+        } returns PrintedDependencyReport(emptyReport, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -606,9 +610,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -635,21 +639,21 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
                             name = "implementation",
                             description = null,
                             isResolvable = true,
+                            // The server inverts the edges of the report Gradle printed into consumers.
                             dependencies = listOf(
                                 GradleDependency(
-                                    id = "org.example:lib-c:1.0",
+                                    id = "org.example:lib-b:1.0",
                                     group = "org.example",
-                                    name = "lib-c",
+                                    name = "lib-b",
                                     version = "1.0",
-                                    consumers = listOf(
-                                        ConsumerEdge(
-                                            id = "org.example:lib-b:1.0",
+                                    variant = "jvm",
+                                    fromConfiguration = "implementation",
+                                    children = listOf(
+                                        GradleDependency(
+                                            id = "org.example:lib-c:1.0",
                                             group = "org.example",
-                                            name = "lib-b",
-                                            version = "1.0",
-                                            variant = "jvm",
-                                            fromConfiguration = "implementation",
-                                            path = "org.example:lib-b:1.0"
+                                            name = "lib-c",
+                                            version = "1.0"
                                         )
                                     )
                                 )
@@ -662,13 +666,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.includeConsumers }
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -714,13 +718,13 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.onlyDirect && !it.includeConsumers }
                 )
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -739,9 +743,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         val response = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -754,11 +758,39 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coVerify {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { !it.checkUpdates }
                 )
+            }
+        }
+    }
+
+    @Test
+    fun `inspect_dependencies without a project reports the whole build, leniently and without the JDK`() = runTest {
+        coEvery {
+            with(any<ProgressReporter>()) {
+                dependencyService.runDependencyReport(any(), any(), any())
+            }
+        } returns PrintedDependencyReport(GradleDependencyReport(projects = emptyList()), emptyMap())
+
+        server.client.callTool(ToolNames.INSPECT_DEPENDENCIES, buildJsonObject { put("projectRoot", tempDir.toString()) }) as CallToolResult
+        server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
+                put("projectRoot", tempDir.toString())
+                put("projectPath", ":")
+            }
+        ) as CallToolResult
+
+        coVerify {
+            with(any<ProgressReporter>()) {
+                dependencyService.runDependencyReport(any(), null, match { it.skipUnmatchedProjects && !it.detectJdk })
+            }
+        }
+        coVerify {
+            with(any<ProgressReporter>()) {
+                dependencyService.runDependencyReport(any(), ":", match { !it.detectJdk })
             }
         }
     }
@@ -769,9 +801,9 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(any(), any(), any())
+                dependencyService.runDependencyReport(any(), any(), any())
             }
-        } returns report
+        } returns PrintedDependencyReport(report, emptyMap())
 
         server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
@@ -782,12 +814,129 @@ class GradleDependencyToolsTest : BaseMcpServerTest() {
 
         coVerify {
             with(any<ProgressReporter>()) {
-                dependencyService.getDependencies(
+                dependencyService.runDependencyReport(
                     projectRoot = any(),
                     projectPath = any(),
                     options = match { it.checkUpdates }
                 )
             }
         }
+    }
+
+    private fun libReport(latestVersion: String? = null) = PrintedDependencyReport(
+        GradleDependencyReport(
+            projects = listOf(
+                GradleProjectDependencies(
+                    path = ":",
+                    sourceSets = listOf(GradleSourceSetDependencies("main", listOf("compileClasspath"))),
+                    repositories = emptyList(),
+                    configurations = listOf(
+                        GradleConfigurationDependencies(
+                            name = "compileClasspath",
+                            description = null,
+                            isResolvable = true,
+                            dependencies = listOf(
+                                GradleDependency(
+                                    id = "org.example:lib:1.0", group = "org.example", name = "lib", version = "1.0", isDirect = true,
+                                    latestVersion = latestVersion, updatesChecked = latestVersion != null
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        ),
+        mapOf(":" to mapOf("main" to listOf("compileClasspath")))
+    )
+
+    private suspend fun inspect(args: JsonObjectBuilder.() -> Unit = {}): String {
+        val response = server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES, buildJsonObject {
+                put("projectRoot", tempDir.toString())
+                args()
+            }
+        )
+        return (response.content.first() as TextContent).text
+    }
+
+    private fun verifyReportRuns(count: Int) = coVerify(exactly = count) {
+        with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a repeated question is answered from the kept report with a note, and fresh runs Gradle`() = runTest {
+        coEvery { with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), any()) } } returns libReport()
+
+        val first = inspect()
+        val second = inspect()
+        verifyReportRuns(1)
+        assertFalse(first.contains("This answer comes from a report"), "A new run carries no note. Output:\n$first")
+        assertTrue(
+            second.contains("Note: This answer comes from a report Gradle made less than a minute ago, and no build file has changed since. Set `fresh` to run Gradle again."),
+            "Output:\n$second"
+        )
+        assertEquals(first, second.lines().filterNot { it.startsWith("Note: This answer comes from a report") }.joinToString("\n"))
+
+        val fresh = inspect { put("fresh", true) }
+        verifyReportRuns(2)
+        coVerify { with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), match { it.fresh }) } }
+        assertFalse(fresh.contains("This answer comes from a report"), "Output:\n$fresh")
+    }
+
+    @Test
+    fun `editing or adding a build file runs Gradle again`() = runTest {
+        coEvery { with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), any()) } } returns libReport()
+        tempDir.resolve("build.gradle.kts").writeText("// one")
+
+        inspect()
+        inspect()
+        verifyReportRuns(1)
+
+        tempDir.resolve("build.gradle.kts").writeText("// two, longer")
+        inspect()
+        verifyReportRuns(2)
+
+        tempDir.resolve("sub").createDirectories().resolve("build.gradle.kts").writeText("")
+        inspect()
+        verifyReportRuns(3)
+
+        // Sources aren't build files.
+        tempDir.resolve("src/main/kotlin").createDirectories().resolve("A.kt").writeText("class A")
+        inspect()
+        verifyReportRuns(3)
+    }
+
+    @Test
+    fun `a new question with an update check runs Gradle, and its later pages don't`() = runTest {
+        coEvery { with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), any()) } } returns libReport(latestVersion = "2.0")
+
+        inspect { put("updatesOnly", true) }
+        val laterPage = inspect {
+            put("updatesOnly", true)
+            put("pagination", buildJsonObject { put("offset", 1) })
+        }
+        verifyReportRuns(1)
+        assertTrue(laterPage.contains("This answer comes from a report"), "Output:\n$laterPage")
+
+        inspect { put("updatesOnly", true) }
+        verifyReportRuns(2)
+        inspect {
+            put("updatesOnly", true)
+            put("stableOnly", true)
+            put("pagination", buildJsonObject { put("offset", 1) })
+        }
+        verifyReportRuns(3)
+    }
+
+    @Test
+    fun `a plain question after an update check is answered without the update data`() = runTest {
+        coEvery { with(any<ProgressReporter>()) { dependencyService.runDependencyReport(any(), any(), any()) } } returns libReport(latestVersion = "2.0")
+
+        inspect { put("checkUpdates", true) }
+        // Without update data the version filter matches the version in use, not the latest one.
+        val plain = inspect { put("versionFilter", "1\\..*") }
+        verifyReportRuns(1)
+        assertTrue(plain.contains("- org.example:lib:1.0"), "Output:\n$plain")
+        assertFalse(plain.contains("[UPDATE"), "Output:\n$plain")
     }
 }

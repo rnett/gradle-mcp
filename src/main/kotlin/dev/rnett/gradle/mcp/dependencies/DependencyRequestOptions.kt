@@ -15,6 +15,8 @@ package dev.rnett.gradle.mcp.dependencies
  * @property excludeBuildscript Whether to exclude buildscript dependencies from the report. Defaults to true.
  * @property fresh Whether to force a fresh dependency resolution.
  * @property includeInternal Whether to include internal configurations (e.g. KMP metadata) in the report. Defaults to false.
+ * @property skipUnmatchedProjects In a run without a project, leaves out a project that lacks the configuration or source set, or where the dependency filter has nothing to match or matches nothing, instead of failing the run; the run fails with their messages only when every project is left out. The source tools rely on the strict failure.
+ * @property detectJdk Whether to find each project's JDK, which a toolchain lookup may provision. Only the source tools read it.
  */
 data class DependencyRequestOptions(
     val configuration: String? = null,
@@ -28,5 +30,7 @@ data class DependencyRequestOptions(
     val downloadSources: Boolean = false,
     val excludeBuildscript: Boolean = true,
     val fresh: Boolean = false,
-    val includeInternal: Boolean = false
+    val includeInternal: Boolean = false,
+    val skipUnmatchedProjects: Boolean = false,
+    val detectJdk: Boolean = true
 )

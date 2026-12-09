@@ -15,6 +15,7 @@ import org.gradle.tooling.model.Model
 import org.junit.jupiter.api.Test
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -285,6 +286,87 @@ class GradleDependencyParsingTest {
         val report = service.parseStructuredOutput(output)
 
         assertEquals("Releases|Snapshots", report.projects.single().repositories.single().name)
+    }
+
+    @Test
+    fun `a project the init script skipped is left out of the report`() {
+        // `:lib` printed its graph before its filter matched nothing, as the init script does.
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] SKIPPED | :app | Configuration 'testRuntimeClasspath' not found in project ':app'
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :lib | project ':lib'
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | :lib | implementation | true | | | false | 
+            [gradle-mcp] [DEPENDENCIES] SKIPPED | :lib | Dependency filter 'x' matched zero dependencies in project ':lib'.
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :core | project ':core'
+            [gradle-mcp] [DEPENDENCIES] CONFIGURATION | :core | implementation | true | | | false | 
+            [gradle-mcp] [DEPENDENCIES] DEP | :core | * | x:x:1.0 | x | x | 1.0 | | | false
+        """.trimIndent()
+
+        val report = DefaultGradleDependencyService(MockGradleProvider()).parseStructuredOutput(output)
+
+        assertEquals(listOf(":core"), report.projects.map { it.path })
+    }
+
+    @Test
+    fun `a run whose every project was skipped fails with each project's message, in project order`() {
+        // Report tasks running in parallel print their lines in any order.
+        val output = """
+            [gradle-mcp] [DEPENDENCIES] PROJECT | :app | project ':app'
+            [gradle-mcp] [DEPENDENCIES] SKIPPED | :app | Dependency filter 'x' matched zero dependencies in project ':app'. These configurations couldn't be resolved, so they weren't searched:%0A- locked: 100%25%7Cstrict
+            [gradle-mcp] [DEPENDENCIES] SKIPPED | : | SourceSet 'main' not found in project ':'
+        """.trimIndent()
+
+        val failure = assertFailsWith<IllegalArgumentException> {
+            DefaultGradleDependencyService(MockGradleProvider()).parseStructuredOutput(output)
+        }
+
+        assertEquals(
+            "SourceSet 'main' not found in project ':'\n" +
+                    "Dependency filter 'x' matched zero dependencies in project ':app'. These configurations couldn't be resolved, so they weren't searched:\n- locked: 100%|strict",
+            failure.message
+        )
+    }
+
+    @Test
+    fun `only a run without a project skips unmatched projects, and the JDK is looked up unless turned off`() = runTest {
+        val runs = mutableListOf<List<String>>()
+        val provider = object : MockGradleProvider() {
+            override fun runBuild(
+                projectRoot: GradleProjectRoot,
+                args: GradleInvocationArguments,
+                additionalProgressListeners: Map<ProgressListener, Set<OperationType>>,
+                stdoutLineHandler: ((String) -> Unit)?,
+                stderrLineHandler: ((String) -> Unit)?,
+                progress: ProgressReporter
+            ): RunningBuild {
+                runs += args.additionalArguments
+                val runningBuild = RunningBuild(
+                    id = dev.rnett.gradle.mcp.gradle.BuildId("test"),
+                    args = args,
+                    startTime = kotlin.time.Clock.System.now(),
+                    projectRoot = java.nio.file.Path.of(""),
+                    cancellationTokenSource = org.gradle.tooling.GradleConnector.newCancellationTokenSource(),
+                    scope = this@runTest
+                )
+                runningBuild.logBuffer.append("[gradle-mcp] [DEPENDENCIES] PROJECT | : | project ':'")
+                runningBuild.finish(null) {}
+                return runningBuild
+            }
+        }
+        val service = DefaultGradleDependencyService(provider)
+
+        with(ProgressReporter.PRINTLN) {
+            service.getDependencies(GradleProjectRoot(""), options = DependencyRequestOptions(skipUnmatchedProjects = true, detectJdk = false))
+            service.getDependencies(GradleProjectRoot(""), projectPath = ":app", options = DependencyRequestOptions(skipUnmatchedProjects = true))
+            service.getDependencies(GradleProjectRoot(""))
+        }
+
+        val (wholeBuild, namedProject, strict) = runs
+        assertTrue("mcpDependencyReport" in wholeBuild, "$wholeBuild")
+        assertTrue("-Pmcp.skipUnmatchedProjects=true" in wholeBuild, "$wholeBuild")
+        assertTrue("-Pmcp.skipJdk=true" in wholeBuild, "$wholeBuild")
+        assertTrue(":app:mcpDependencyReport" in namedProject, "$namedProject")
+        assertTrue(namedProject.none { it.startsWith("-Pmcp.skipUnmatchedProjects") || it.startsWith("-Pmcp.skipJdk") }, "$namedProject")
+        assertTrue(strict.none { it.startsWith("-Pmcp.skipUnmatchedProjects") || it.startsWith("-Pmcp.skipJdk") }, "$strict")
     }
 
     @Test

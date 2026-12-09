@@ -2,6 +2,7 @@ package dev.rnett.gradle.mcp.tools.dependencies
 
 import dev.rnett.gradle.mcp.dependencies.DependencyRequestOptions
 import dev.rnett.gradle.mcp.dependencies.GradleDependencyService
+import dev.rnett.gradle.mcp.dependencies.KeptDependencyReports
 import dev.rnett.gradle.mcp.dependencies.normalizeDependencyFilter
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
@@ -18,6 +19,8 @@ import dev.rnett.gradle.mcp.tools.resolve
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 class GradleDependencyTools(
     private val dependencyService: GradleDependencyService
@@ -26,8 +29,8 @@ class GradleDependencyTools(
     @Serializable
     data class InspectDependenciesArgs(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
-        @Description("The Gradle project path, such as `:app`. Defaults to the root project, `:`.")
-        val projectPath: GradleProjectPath = GradleProjectPath.DEFAULT,
+        @Description("Reports only this Gradle project, such as `:app`, or `:` for the root project. Left out, the report covers every project of the build in one Gradle run; naming one is quicker on a large build.")
+        val projectPath: GradleProjectPath? = null,
         @Description("Reports only this configuration, such as `runtimeClasspath`.")
         val configuration: String? = null,
         @Description("Reports only this source set's configurations, such as `test`. `buildscript` reports the project's plugins.")
@@ -44,18 +47,23 @@ class GradleDependencyTools(
         val updatesOnly: Boolean = false,
         @Description("Ignores pre-release versions, such as alpha, beta and rc, when checking for updates.")
         val stableOnly: Boolean = false,
-        @Description("Considers only update versions matching this regex, such as `^1\\.` for versions starting with 1.")
+        @Description("Considers only update versions matching this regex, such as `1\\..*` for versions starting with 1.")
         val versionFilter: String? = null,
         val pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS,
         @Description("Leaves the project's plugins out of the report.")
-        val excludeBuildscript: Boolean = false
+        val excludeBuildscript: Boolean = false,
+        @Description("Runs Gradle even when an earlier report could answer, and has it ask the repositories again, which is slower and needs the network. For a change outside the build's files, such as an environment variable, another file the build reads, an included build outside the project, or a new snapshot in a repository.")
+        val fresh: Boolean = false
     )
+
+    private val keptReports = KeptDependencyReports(dependencyService)
 
     init {
         tool<InspectDependenciesArgs, String>(
         ToolNames.INSPECT_DEPENDENCIES,
         """
             |Shows the project's resolved dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It shows each configuration's direct dependencies unless the full tree is asked for with `onlyDirect` false. It can also check for newer versions and show what depends on each dependency.
+            |While the build's files are unchanged, a question an earlier report already holds the answer to is answered from that report, and says so.
             |`${ToolNames.LOOKUP_MAVEN_VERSIONS}` lists a library's released versions, and running `dependencyInsight` with `${ToolNames.GRADLE}` explains why a version was selected.
         """.trimMargin(),
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
@@ -67,10 +75,10 @@ class GradleDependencyTools(
         // includeConsumers implies full-graph processing: force onlyDirect=false so inversion
         // sees the whole resolved graph (mirrors how updatesOnly forces checkUpdates).
         val onlyDirectEnabled = it.onlyDirect && !it.includeConsumers
-        val report = with(progressReporter) {
-            dependencyService.getDependencies(
+        val answer = with(progressReporter) {
+            keptReports.answer(
                 projectRoot = root,
-                projectPath = it.projectPath.path,
+                projectPath = it.projectPath?.path,
                 options = DependencyRequestOptions(
                     configuration = it.configuration,
                     sourceSet = it.sourceSet,
@@ -80,10 +88,16 @@ class GradleDependencyTools(
                     stableOnly = it.stableOnly,
                     onlyDirect = onlyDirectEnabled,
                     includeConsumers = it.includeConsumers,
-                    excludeBuildscript = it.excludeBuildscript // Use the arg value (default false)
-                )
+                    excludeBuildscript = it.excludeBuildscript, // Use the arg value (default false)
+                    fresh = it.fresh,
+                    skipUnmatchedProjects = true,
+                    detectJdk = false
+                ),
+                question = it.copy(pagination = PaginationInput.DEFAULT_ITEMS, fresh = false),
+                isLaterPage = it.pagination.offset > 0
             )
         }
+        val report = answer.keptReportStartedAt?.let { answer.report.copy(notes = listOf(reuseNote(it)) + answer.report.notes) } ?: answer.report
 
         ToolCallResult(
             if (it.updatesOnly) {
@@ -93,6 +107,15 @@ class GradleDependencyTools(
             }
         )
     }
+    }
+
+    private fun reuseNote(reportStartedAt: Instant): String {
+        val age = when (val minutes = (Clock.System.now() - reportStartedAt).inWholeMinutes) {
+            0L -> "less than a minute"
+            1L -> "1 minute"
+            else -> "$minutes minutes"
+        }
+        return "This answer comes from a report Gradle made $age ago, and no build file has changed since. Set `fresh` to run Gradle again."
     }
 
     internal fun formatDependencyReport(

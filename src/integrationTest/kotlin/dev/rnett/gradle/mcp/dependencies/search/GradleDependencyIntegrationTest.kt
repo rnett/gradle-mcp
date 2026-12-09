@@ -301,6 +301,44 @@ class GradleDependencyIntegrationTest : KoinTest {
     }
 
     @Test
+    fun `a report across the build leaves out the projects a question doesn't fit`() = runTest(timeout = 180.seconds) {
+        val projectRoot = GradleProjectRoot(complexProject.pathString())
+        val lenient = DependencyRequestOptions(skipUnmatchedProjects = true, onlyDirect = true)
+
+        val everyProject = with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, options = lenient) }
+        assertEquals(listOf(":", ":sub-a", ":sub-b", ":sub-kmp", ":sub-lib"), everyProject.projects.map { it.path }.sorted())
+
+        // The multiplatform project names its test classpath after its JVM target, so it has no testCompileClasspath.
+        val configuration = with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, options = lenient.copy(configuration = "testCompileClasspath")) }
+        assertEquals(listOf(":", ":sub-a", ":sub-b", ":sub-lib"), configuration.projects.map { it.path }.sorted())
+
+        // Only :sub-a declares junit-jupiter.
+        val oneProject = with(ProgressReporter.PRINTLN) {
+            service.getDependencies(projectRoot, options = lenient.copy(dependency = "org\\.junit\\.jupiter:junit-jupiter:.*"))
+        }
+        assertEquals(listOf(":sub-a"), oneProject.projects.map { it.path })
+        assertTrue(allDependencies(oneProject).all { it.name == "junit-jupiter" }, "Expected only junit-jupiter, got: ${allDependencies(oneProject).map { it.id }}")
+
+        val nowhere = assertThrows<IllegalArgumentException> {
+            with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, options = lenient.copy(dependency = "org\\.example:nowhere:.*")) }
+        }
+        val message = nowhere.message.orEmpty()
+        assertTrue(message.contains("Dependency filter 'org\\.example:nowhere:.*' matched none of the direct dependencies in project ':sub-a'."), "Expected the init script's message for each project, got: $message")
+        assertTrue(message.contains("project ':sub-kmp'"), "Expected the init script's message for each project, got: $message")
+    }
+
+    @Test
+    fun `a report finds the JDK only when asked to`() = runTest(timeout = 180.seconds) {
+        val projectRoot = GradleProjectRoot(complexProject.pathString())
+
+        val withoutJdk = with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, projectPath = ":sub-a", options = DependencyRequestOptions(detectJdk = false)) }
+        assertNull(withoutJdk.projects.single().jdkHome)
+
+        val withJdk = with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, projectPath = ":sub-a") }
+        assertNotNull(withJdk.projects.single().jdkHome)
+    }
+
+    @Test
     fun `can get dependencies for kmp project`() = runTest(timeout = 180.seconds) {
         val projectRoot = GradleProjectRoot(complexProject.pathString())
         val report = with(ProgressReporter.PRINTLN) { service.getDependencies(projectRoot, projectPath = ":sub-kmp") }

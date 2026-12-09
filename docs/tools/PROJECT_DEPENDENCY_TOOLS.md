@@ -7,6 +7,7 @@ Tools for querying Gradle dependencies and checking for updates.
 ## inspect_dependencies
 
 Shows the project's resolved dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It shows each configuration's direct dependencies unless the full tree is asked for with `onlyDirect` false. It can also check for newer versions and show what depends on each dependency.
+While the build's files are unchanged, a question an earlier report already holds the answer to is answered from that report, and says so.
 `lookup_maven_versions` lists a library's released versions, and running `dependencyInsight` with `gradle` explains why a version was selected.
 
 <details>
@@ -22,8 +23,11 @@ Shows the project's resolved dependencies, plugins and the versions Gradle actua
       "description": "Absolute path to the Gradle project root, the directory holding settings.gradle(.kts) and gradlew. Left out, `GRADLE_MCP_PROJECT_ROOT` is used; a value given here wins over it."
     },
     "projectPath": {
-      "type": "string",
-      "description": "The Gradle project path, such as `:app`. Defaults to the root project, `:`."
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Reports only this Gradle project, such as `:app`, or `:` for the root project. Left out, the report covers every project of the build in one Gradle run; naming one is quicker on a large build."
     },
     "configuration": {
       "type": [
@@ -71,7 +75,7 @@ Shows the project's resolved dependencies, plugins and the versions Gradle actua
         "string",
         "null"
       ],
-      "description": "Considers only update versions matching this regex, such as `^1\\.` for versions starting with 1."
+      "description": "Considers only update versions matching this regex, such as `1\\..*` for versions starting with 1."
     },
     "pagination": {
       "type": "object",
@@ -93,6 +97,10 @@ Shows the project's resolved dependencies, plugins and the versions Gradle actua
     "excludeBuildscript": {
       "type": "boolean",
       "description": "Leaves the project's plugins out of the report."
+    },
+    "fresh": {
+      "type": "boolean",
+      "description": "Runs Gradle even when an earlier report could answer, and has it ask the repositories again, which is slower and needs the network. For a change outside the build's files, such as an environment variable, another file the build reads, an included build outside the project, or a new snapshot in a repository."
     }
   },
   "required": [],

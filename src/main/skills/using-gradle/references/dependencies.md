@@ -65,7 +65,7 @@ A lockfile (`gradle.lockfile`) pins which versions resolve; verification metadat
 
 ## Updates
 
-`inspect_dependencies` with `updatesOnly: true` lists the dependencies that have newer versions, with the projects using each; `stableOnly: true` hides pre-releases, and `versionFilter` takes a regex to limit candidates (for example `"^2\\."` to stay on major version 2):
+`inspect_dependencies` with `updatesOnly: true` lists the dependencies that have newer versions, with the projects using each, across the whole build when `projectPath` is left out; `stableOnly: true` hides pre-releases, and `versionFilter` takes a regex over the whole version to limit candidates (for example `"2\\..*"` to stay on major version 2):
 
 ```json
 {"projectPath": ":app", "updatesOnly": true, "stableOnly": true}

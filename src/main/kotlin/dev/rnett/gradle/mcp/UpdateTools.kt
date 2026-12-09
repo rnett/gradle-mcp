@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.dependencies.DependencyRequestOptions
 import dev.rnett.gradle.mcp.dependencies.GradleDependencyService
 import dev.rnett.gradle.mcp.dependencies.GradleSourceService
 import dev.rnett.gradle.mcp.dependencies.JdkSourceService
+import dev.rnett.gradle.mcp.dependencies.PrintedDependencyReport
 import dev.rnett.gradle.mcp.dependencies.SourcesService
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.DocsPageContent
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.DocsSearchResponse
@@ -360,6 +361,15 @@ private object ThrowingGradleDependencyService : GradleDependencyService {
         projectPath: String?,
         options: DependencyRequestOptions
     ): GradleDependencyReport {
+        throw UnsupportedOperationException("Not used for tool listing")
+    }
+
+    context(progress: ProgressReporter)
+    override suspend fun runDependencyReport(
+        projectRoot: GradleProjectRoot,
+        projectPath: String?,
+        options: DependencyRequestOptions
+    ): PrintedDependencyReport {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 

@@ -42,6 +42,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.writeText
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -144,7 +145,11 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         ) as CallToolResult
         assertFalse(result1.isError == true, "First call failed: ${(result1.content.firstOrNull() as? TextContent)?.text}")
 
-        // Second run: Re-using (Deserializing)
+        // Second run: Re-using (Deserializing). A new server keeps no report, so the same question runs Gradle again.
+        server.close()
+        server = createFixture()
+        server.start()
+        val buildsBefore = finishedBuilds()
         val result2 = server.client.callTool(
             ToolNames.INSPECT_DEPENDENCIES,
             buildJsonObject {
@@ -156,6 +161,7 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         assertFalse(result2.isError == true, "Second call (re-use) failed: ${(result2.content.firstOrNull() as? TextContent)?.text}")
         val text = (result2.content.first() as TextContent).text!!
         assertTrue(text.contains("kotlinx-coroutines-core"), "Cached report should still contain coroutines")
+        assertEquals(buildsBefore + 1, finishedBuilds(), "The second call should run Gradle")
         assertLatestBuildReusedConfigurationCache()
     }
 
@@ -206,6 +212,7 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         server.close()
         server = createFixture()
         server.start()
+        val buildsBefore = finishedBuilds()
         val result2 = callReadDependencySources(
             dependency = "^org\\.slf4j:slf4j-api(:.*)?$",
             sourceSetPath = ":main"
@@ -219,7 +226,8 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         assertContains(text2, "slf4j/")
         assertFalse(text1.contains("commons-io/"), "First filtered source-set result should not include excluded test dependency sources. Output: $text1")
         assertFalse(text2.contains("commons-io/"), "Second filtered source-set result should not include excluded test dependency sources. Output: $text2")
-        assertLatestBuildReusedConfigurationCache()
+        // The class-scoped SourcesService may serve the second call from its session-view cache without a build.
+        if (finishedBuilds() > buildsBefore) assertLatestBuildReusedConfigurationCache()
     }
 
 
@@ -303,20 +311,11 @@ class ConfigurationCacheIntegrationTest : BaseMcpServerTest() {
         """.trimIndent()
     }
 
+    private fun finishedBuilds(): Int = sharedComponents.value.buildManager.latestFinished(Int.MAX_VALUE).size
+
     private fun assertLatestBuildReusedConfigurationCache() {
         val console = sharedComponents.value.buildManager.latestFinished(1).single().consoleOutput.toString()
-        assertTrue(
-            // Either the second call launched a Gradle build that reused the configuration cache entry,
-            // or (with the class-scoped SourcesService) it was served from the session-view cache without
-            // launching another build at all, in which case the latest finished build is the first call,
-            // which stored the entry.
-            console.contains("Reusing configuration cache.") ||
-                console.contains("Configuration cache entry reused.") ||
-                console.contains("Configuration cache entry stored."),
-            "Second Gradle invocation should reuse the configuration cache (a build was launched) or be " +
-                "served from the session-view cache without launching a build (the latest build then stored " +
-                "the entry). Console output:\n$console"
-        )
+        assertTrue(console.contains("Reusing configuration cache."), "The second Gradle run should reuse the configuration cache. Console output:\n$console")
     }
 
     companion object {

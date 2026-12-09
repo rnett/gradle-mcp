@@ -227,6 +227,10 @@ abstract class McpDependencyReportTask : DefaultTask() {
     @get:Input
     abstract val stableOnly: Property<Boolean>
 
+    // Set for a run across the build, where a project the question doesn't fit is left out rather than failing the run.
+    @get:Input
+    abstract val skipUnmatchedProject: Property<Boolean>
+
     @get:Input
     @get:Optional
     abstract val versionFilter: Property<String>
@@ -594,18 +598,27 @@ abstract class McpDependencyReportTask : DefaultTask() {
         val kotlinSourceSetsData: Map<String, McpSourceSetMetadata> = kotlinSourceSets.get()
         val targetSourceSetConfigNames = sourceSetConfigurationNames(targetSourceSet, sourceSetsData, kotlinSourceSetsData)
 
+        // The server leaves a skipped project out of the report, and fails with these messages when it skipped every project.
+        val skipUnmatched = skipUnmatchedProject.get()
+        fun failOrSkip(message: String) {
+            if (!skipUnmatched) throw IllegalArgumentException(message)
+            mcpRenderer.outputSkipped(projectPath, message)
+        }
+
         if (targetConfig != null) {
             val isBuildscript = targetConfig.startsWith(BUILDSCRIPT_PREFIX)
             val configName = if (isBuildscript) targetConfig.substringAfter(BUILDSCRIPT_PREFIX) else targetConfig
             val meta = if (isBuildscript) buildscriptMetadata else projectMetadata
             if (!meta.containsKey(configName)) {
-                throw IllegalArgumentException("Configuration '$targetConfig' not found in project '$projectPath'")
+                failOrSkip("Configuration '$targetConfig' not found in project '$projectPath'")
+                return
             }
         }
 
         if (targetSourceSet != null && targetSourceSet != BUILDSCRIPT_SOURCE_SET) {
             if (targetSourceSetConfigNames == null) {
-                throw IllegalArgumentException("SourceSet '$targetSourceSet' not found in project '$projectPath'")
+                failOrSkip("SourceSet '$targetSourceSet' not found in project '$projectPath'")
+                return
             }
         }
 
@@ -755,7 +768,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
                 "Dependency filter '$dependencyFilterValue' was applied, but the configurations searched in $scopeDescription contain no dependency candidates. " +
                         "Not searched, because they couldn't be resolved: ${unresolvedConfigs.keys.joinToString(", ")}."
             }
-            mcpRenderer.outputNote(projectPath, note)
+            if (skipUnmatched) mcpRenderer.outputSkipped(projectPath, note) else mcpRenderer.outputNote(projectPath, note)
         }
 
         if (dependencyFilterRegex != null && mcpRenderer.filterableDependencyCount > 0 && mcpRenderer.emittedDependencyCount == 0) {
@@ -773,7 +786,7 @@ abstract class McpDependencyReportTask : DefaultTask() {
                     }
                 }
             }
-            throw IllegalArgumentException(message)
+            failOrSkip(message)
         }
     }
 }
@@ -822,6 +835,10 @@ class McpDependencyReportRenderer {
 
     fun outputNote(path: String, message: String) {
         println("[gradle-mcp] [DEPENDENCIES] NOTE | ${path.escape()} | ${message.escape()}")
+    }
+
+    fun outputSkipped(path: String, message: String) {
+        println("[gradle-mcp] [DEPENDENCIES] SKIPPED | ${path.escape()} | ${McpDependencyReportTask.encodeMultilineField(message)}")
     }
 
     fun startProject(path: String, displayName: String) {}
@@ -1301,6 +1318,7 @@ gradle.lifecycle.beforeProject {
         downloadSources.set(downloadSourcesBool)
         excludeBuildscript.set(excludeBuildscriptBool)
         stableOnly.set(stableOnlyBool)
+        skipUnmatchedProject.set(mcpProp("skipUnmatchedProjects") == "true")
 
         versionFilterValue?.let { versionFilter.set(it) }
         targetConfigName?.let { targetConfig.set(it) }
@@ -1499,8 +1517,11 @@ gradle.lifecycle.beforeProject {
         sourceSets.set(javaSourceSetMetadata)
         kotlinSourceSets.set(kotlinSourceSetMetadata)
 
-        val detectedJdk = proj.provider { McpJvmMetadataHelpers.mcpDetectJdk(proj, javaSourceSetMetadata.get(), kotlinSourceSetMetadata.get()) }
-        jdkHome.set(detectedJdk.map { it?.first ?: "" })
-        jdkVersion.set(detectedJdk.map { it?.second ?: "" })
+        // Only the source tools read the JDK; a toolchain lookup can provision one, so other reports skip it.
+        if (mcpProp("skipJdk") != "true") {
+            val detectedJdk = proj.provider { McpJvmMetadataHelpers.mcpDetectJdk(proj, javaSourceSetMetadata.get(), kotlinSourceSetMetadata.get()) }
+            jdkHome.set(detectedJdk.map { it?.first ?: "" })
+            jdkVersion.set(detectedJdk.map { it?.second ?: "" })
+        }
     }
 }

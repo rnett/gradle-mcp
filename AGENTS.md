@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-06` — `./gradlew check` (825 tests: 823 passed, 2 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Last verified**: `2026-12-07` — `./gradlew check` (910 tests: 902 passed, 8 skipped, 0 failed) — BUILD SUCCESSFUL
 - **Context**: the log keeps out environment values, the agent's arguments, and build and snippet output (`LogSecretsIntegrationTest`)

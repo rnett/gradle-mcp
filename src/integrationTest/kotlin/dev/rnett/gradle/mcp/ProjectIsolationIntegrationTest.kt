@@ -75,14 +75,11 @@ import kotlin.time.Duration.Companion.minutes
  *
  * The fixture is a multi-project build (root `:` plus `:sub`). The single-project, root-only tests
  * pass vacuously: the real Isolated Projects violations surface only when subprojects exist.
- * `dependencies-report.init.gradle.kts` registers `mcpDependencyReport` via
- * `allprojects { tasks.register(...) }`, which violates `Project ':' cannot access 'Project.tasks'
- * functionality on subprojects via 'allprojects'` for every project as soon as `:sub` exists (even
- * for the root `:`), and `repl-env.init.gradle.kts` registers `resolveReplEnvironment` via
- * `allprojects { if (path == targetProject) { afterEvaluate { ... } } }`, which passes for `:` but
- * violates `Project ':' cannot access 'Project.afterEvaluate' functionality on subprojects via
- * 'allprojects'` for `:sub`. The failing tests below are the tests-first evidence of the init-script
- * issues documented in `reports/isolated-projects-compatibility.md`.
+ * Registering a task from `allprojects { ... }` violates `Project ':' cannot access 'Project.tasks'
+ * functionality on subprojects via 'allprojects'` for every project as soon as `:sub` exists, so
+ * `dependencies-report.init.gradle.kts` registers `mcpDependencyReport` through
+ * `gradle.lifecycle.beforeProject` and `repl-env.init.gradle.kts` registers `resolveReplEnvironment`
+ * through `gradle.afterProject`.
  */
 class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
 
@@ -203,13 +200,13 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
             ToolNames.INSPECT_DEPENDENCIES,
             buildJsonObject {
                 put("projectRoot", _project.path().absolutePathString())
+                put("projectPath", ":")
                 put("checkUpdates", false)
             }
         ) as CallToolResult
 
-        // Expected to FAIL under isolated projects (multi-project): dependencies-report.init.gradle.kts
-        // registers mcpDependencyReport via `allprojects { tasks.register(...) }`, which fails for every
-        // project (including `:`) as soon as a subproject exists.
+        // dependencies-report.init.gradle.kts registers mcpDependencyReport through `gradle.lifecycle.beforeProject`,
+        // which isolated projects allows, where registering it from `allprojects` fails for every project once a subproject exists.
         assertFalse(
             result.isError == true,
             "INSPECT_DEPENDENCIES on ':' should work under isolated projects. " +
@@ -233,8 +230,6 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
             }
         ) as CallToolResult
 
-        // Expected to FAIL under isolated projects: same allprojects { tasks.register(...) } violation,
-        // now targeting the subproject path.
         assertFalse(
             result.isError == true,
             "INSPECT_DEPENDENCIES on ':sub' should work under isolated projects. " +
@@ -244,6 +239,42 @@ class ProjectIsolationIntegrationTest : BaseMcpServerTest() {
         val text = (result.content.first() as TextContent).text!!
         assertTrue(text.contains("Project: :sub"), "Report should contain the subproject. Output: $text")
         assertTrue(text.contains("kotlinx-coroutines-core"), "Report should contain coroutines. Output: $text")
+        assertIsolationWasActive()
+    }
+
+    @Test
+    fun `inspect_dependencies works with isolated projects across the build`() = runTest(timeout = 10.minutes) {
+        val result = server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES,
+            buildJsonObject {
+                put("projectRoot", _project.path().absolutePathString())
+                put("dependency", "org\\.slf4j:.*")
+            }
+        ) as CallToolResult
+
+        val text = (result.content.first() as TextContent).text!!
+        assertFalse(result.isError == true, "INSPECT_DEPENDENCIES across the build should work under isolated projects. Error: $text\nRecent build console:\n${recentConsoleOutput()}")
+        // Only the root declares slf4j, so the filter that matches nothing in `:sub` leaves it out rather than failing the run.
+        assertTrue(text.contains("Project: :\n"), "Report should contain the root project. Output: $text")
+        assertFalse(text.contains("Project: :sub"), "Report should leave out the subproject the filter matches nothing in. Output: $text")
+        assertTrue(text.contains("org.slf4j:slf4j-api"), "Report should contain slf4j. Output: $text")
+        assertIsolationWasActive()
+    }
+
+    @Test
+    fun `inspect_dependencies checks updates with isolated projects`() = runTest(timeout = 10.minutes) {
+        // The report passes nothing about the configuration cache, which Gradle would refuse to turn off under isolated projects.
+        val result = server.client.callTool(
+            ToolNames.INSPECT_DEPENDENCIES,
+            buildJsonObject {
+                put("projectRoot", _project.path().absolutePathString())
+                put("updatesOnly", true)
+            }
+        ) as CallToolResult
+
+        val text = (result.content.first() as TextContent).text!!
+        assertFalse(result.isError == true, "An update check should work under isolated projects. Error: $text\nRecent build console:\n${recentConsoleOutput()}")
+        assertTrue(text.contains("org.jetbrains.kotlinx:kotlinx-coroutines-core"), "The update list should name coroutines, which has newer releases. Output: $text")
         assertIsolationWasActive()
     }
 
