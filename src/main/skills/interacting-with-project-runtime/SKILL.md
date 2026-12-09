@@ -4,7 +4,7 @@ description: Runs Kotlin snippets against a project's own classes and dependenci
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Running code in the project's runtime
@@ -36,7 +36,7 @@ To return more than one result, or a result from inside a lambda or block whose 
 
 | Call | Returns |
 |---|---|
-| `responder.render(value)` | the value rendered as the last expression would be; `render(value, mime)` sends its `toString()` with that MIME type |
+| `responder.render(value)` | the value rendered as the last expression would be; `render(value, mime)` sends its `toString()` with that MIME type, except that an image type takes the image's bytes |
 | `responder.markdown(md)` | Markdown text |
 | `responder.html(fragment)` | an HTML fragment |
 | `responder.image(bytes, mime = "image/png")` | image bytes |

@@ -20,8 +20,8 @@ class KotlinScriptEvaluatorTest {
     private val evaluators = mutableListOf<KotlinScriptEvaluator>()
 
     // Each evaluator holds a whole compiler environment, and the test JVM's heap fills up if they aren't disposed.
-    private fun newEvaluator(config: ReplConfig = ReplConfig(classpath = stdlibPaths)) =
-        KotlinScriptEvaluator(config, mockResponder).also { evaluators += it }
+    private fun newEvaluator(config: ReplConfig = ReplConfig(classpath = stdlibPaths), sender: (ReplResponse) -> Unit = mockResponder) =
+        KotlinScriptEvaluator(config, sender).also { evaluators += it }
 
     @AfterEach
     fun closeEvaluators() {
@@ -442,5 +442,84 @@ class KotlinScriptEvaluatorTest {
             val actualBytes = java.util.Base64.getDecoder().decode(data.value)
             assert(actualBytes.contentEquals(expectedBytes)) { "Image content mismatch" }
         }
+    }
+
+    // 32-bit float samples, which the JDK's PNG writer refuses: ImageIO.write returns false.
+    private val unencodableImageSnippet = """
+        import java.awt.image.*
+        val floatModel = ComponentColorModel(java.awt.color.ColorSpace.getInstance(java.awt.color.ColorSpace.CS_sRGB), false, false, java.awt.Transparency.OPAQUE, DataBuffer.TYPE_FLOAT)
+        val floatImage = BufferedImage(floatModel, floatModel.createCompatibleWritableRaster(2, 2), false, null)
+    """.trimIndent()
+
+    @Test
+    fun `an image the PNG writer refuses is an error, never an empty image`() {
+        val model = java.awt.image.ComponentColorModel(
+            java.awt.color.ColorSpace.getInstance(java.awt.color.ColorSpace.CS_sRGB), false, false, java.awt.Transparency.OPAQUE, java.awt.image.DataBuffer.TYPE_FLOAT
+        )
+        val image = java.awt.image.BufferedImage(model, model.createCompatibleWritableRaster(2, 2), false, null)
+
+        val failure = runCatching { ResultRenderer(this::class.java.classLoader).renderResult(image) }
+        val message = failure.exceptionOrNull()?.message.orEmpty()
+        assert("Couldn't turn the BufferedImage into a PNG" in message && "no PNG writer" in message) { "$failure" }
+    }
+
+    @Test
+    fun `a last value that is an image that can't be encoded fails but keeps the snippet's declarations`() = runTest {
+        val evaluator = newEvaluator()
+        val failed = evaluator.evaluate("$unencodableImageSnippet\nval kept = 1\nfloatImage")
+        assert(
+            failed is KotlinScriptEvaluator.EvalResult.RuntimeError &&
+                    failed.message.startsWith("The snippet ran and its declarations are kept, but its value couldn't be shown") &&
+                    "Couldn't turn the BufferedImage into a PNG" in failed.message &&
+                    "BufferedImage@" !in failed.message + failed.stackTrace.orEmpty()
+        ) { "$failed" }
+
+        val next = evaluator.evaluate("kept + 1")
+        assert(next == success("2")) { "$next" }
+    }
+
+    @Test
+    fun `a responder render of an image that can't be encoded fails the snippet after the images it sent`() = runTest {
+        val sent = mutableListOf<ReplResponse>()
+        val evaluator = newEvaluator(sender = { sent += it })
+        val failed = evaluator.evaluate(
+            """
+            $unencodableImageSnippet
+            render(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB))
+            val declared = 1
+            render(floatImage)
+            """.trimIndent()
+        )
+        assert(
+            failed is KotlinScriptEvaluator.EvalResult.RuntimeError &&
+                    failed.message.startsWith("Couldn't turn the BufferedImage into a PNG") &&
+                    Regex("""\.kts:6\)""") in failed.stackTrace.orEmpty()
+        ) { "$failed" }
+        assert(sent.size == 1 && (sent.single() as ReplResponse.Data).mime == "image/png") { "$sent" }
+
+        assertUnresolved(evaluator.evaluate("declared"), "declared")
+    }
+
+    @Test
+    fun `a responder render with an image type takes only bytes`() = runTest {
+        val sent = mutableListOf<ReplResponse>()
+        val evaluator = newEvaluator(sender = { sent += it })
+
+        val failed = evaluator.evaluate("render(\"x\", \"image/png\")")
+        assert(failed is KotlinScriptEvaluator.EvalResult.RuntimeError && failed.message.startsWith("An image type takes the image's bytes, not java.lang.String")) { "$failed" }
+        val failedNull = evaluator.evaluate("render(null, \"image/png\")")
+        assert(failedNull is KotlinScriptEvaluator.EvalResult.RuntimeError && failedNull.message.startsWith("An image type takes the image's bytes, not null")) { "$failedNull" }
+        assert(sent.isEmpty()) { "$sent" }
+
+        assert(evaluator.evaluate("render(byteArrayOf(1, 2), \"image/png\")") is KotlinScriptEvaluator.EvalResult.Success)
+        assert(evaluator.evaluate("render(\"x\", \"text/custom\")") is KotlinScriptEvaluator.EvalResult.Success)
+        assert(sent == listOf(ReplResponse.Data("AQI=", "image/png"), ReplResponse.Data("x", "text/custom"))) { "$sent" }
+    }
+
+    @Test
+    fun `a last value that is an object a snippet declared shows its text`() = runTest {
+        val evaluator = newEvaluator()
+        val result = evaluator.evaluate("object { override fun toString() = \"anon\" }")
+        assert(result == success("anon")) { "$result" }
     }
 }

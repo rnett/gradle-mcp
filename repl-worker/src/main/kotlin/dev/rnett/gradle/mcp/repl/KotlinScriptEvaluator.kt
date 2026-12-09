@@ -255,6 +255,11 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
             sb.append("\t... ${stackTrace.size - relevantFrames.size} more\n")
         }
 
+        // Such as the first of two ways the renderer tried to read an ImageBitmap.
+        for (suppressed in throwable.suppressed) {
+            sb.append("Suppressed: ").append(cleanStackTrace(suppressed)).append("\n")
+        }
+
         val cause = throwable.cause
         if (cause != null) {
             sb.append("Caused by: ").append(cleanStackTrace(cause))

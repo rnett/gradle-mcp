@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Say so when a render fails
-
-[Project runtime](project-runtime/README.md). When a snippet's value can't be turned into an image, the agent should get an error saying so, never the value's text passed off as the result ([product principles](README.md)); the user put this on the roadmap on 2026-12-05. Known: a failed `BufferedImage` or `ImageBitmap` conversion is logged and falls through to `value.toString()`, with no error flag (`ResultRenderer.kt:50-59,62-97,137` in `repl-worker`). It waits on nothing. Likely only the build.
-
 ## Stop a cancelled snippet, and don't idle out a running one
 
 [Project runtime](project-runtime/README.md). A snippet should stop when its `run` is cancelled, and a session shouldn't end while a snippet is still running ([product requirements](README.md), [project runtime requirements](project-runtime/README.md)); the user put this on the roadmap on 2026-12-05. Known, from the code and not yet tried: the protocol has no cancel message (`ReplProtocol.kt:21-24`), so a cancelled `run` only stops the server reading (`ReplManager.kt:344-349`) while the snippet runs on in the worker; and the worker's idle clock is set when a request arrives and checked every minute on its own (`ReplWorker.kt:35-50`), so a snippet running past 15 minutes may be ended by the idle exit. Open: whether both happen (a test of each first), and what a `run` sent while an earlier snippet still runs should get. It waits on nothing. Likely only the build.
