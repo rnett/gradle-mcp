@@ -4,8 +4,10 @@ import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.withPhase
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.onDownload
-import io.ktor.client.request.get
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.Dispatchers
@@ -52,18 +54,20 @@ class DefaultDistributionDownloaderService(
                 val url = "$baseUrl$fileName"
 
                 try {
-                    val response = httpClient.get(url) {
+                    httpClient.prepareGet(url) {
+                        // The request timeout would cover the whole body; the socket timeout still catches a stalled download.
+                        timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
                         onDownload { bytesSentTotal: Long, contentLength: Long? ->
                             downloadProgress.report(bytesSentTotal.toDouble(), contentLength?.toDouble(), "Downloading Gradle $version documentation")
                         }
-                    }
-                    if (response.status.value !in 200..299) {
-                        throw RuntimeException("Failed to download docs from $url: ${response.status}")
-                    }
+                    }.execute { response ->
+                        if (response.status.value !in 200..299) {
+                            throw RuntimeException("Failed to download docs from $url: ${response.status}")
+                        }
 
-                    val channel = response.bodyAsChannel()
-                    partFile.toFile().outputStream().buffered().use { output ->
-                        channel.toInputStream().copyTo(output)
+                        partFile.toFile().outputStream().buffered().use { output ->
+                            response.bodyAsChannel().toInputStream().copyTo(output)
+                        }
                     }
 
                     Files.move(partFile, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

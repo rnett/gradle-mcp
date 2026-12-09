@@ -13,8 +13,10 @@ import dev.rnett.gradle.mcp.tools.GradlePathUtils
 import dev.rnett.gradle.mcp.utils.FileLockManager
 import dev.rnett.gradle.mcp.withPhase
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.onDownload
-import io.ktor.client.request.get
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.jvm.javaio.toInputStream
@@ -153,19 +155,22 @@ class DefaultGradleSourceService(
 
         val duration = measureTime {
             LOGGER.info("Downloading Gradle sources from $url to $tempZip")
-            val response = httpClient.get(url) {
+            httpClient.prepareGet(url) {
+                // The request timeout would cover the whole body; the socket timeout still catches a stalled download.
+                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
                 onDownload { bytesSentTotal, contentLength ->
                     downloadProgress.report(bytesSentTotal.toDouble(), contentLength?.toDouble(), "Downloading Gradle $version source distribution")
                 }
-            }
-            if (!response.status.isSuccess()) {
-                tempZip.deleteIfExists()
-                throw IllegalStateException("Failed to download Gradle sources from $url: ${response.status}")
-            }
+            }.execute { response ->
+                if (!response.status.isSuccess()) {
+                    tempZip.deleteIfExists()
+                    throw IllegalStateException("Failed to download Gradle sources from $url: ${response.status}")
+                }
 
-            response.bodyAsChannel().toInputStream().use { input ->
-                tempZip.outputStream().use { output ->
-                    input.copyTo(output)
+                response.bodyAsChannel().toInputStream().use { input ->
+                    tempZip.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
                 }
             }
         }

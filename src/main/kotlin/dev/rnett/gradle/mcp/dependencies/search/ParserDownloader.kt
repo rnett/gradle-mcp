@@ -4,6 +4,8 @@ import com.github.luben.zstd.ZstdInputStream
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.utils.FileLockManager
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -155,7 +157,10 @@ class ParserDownloader(
         val tempFile = createTempFile(cacheDir, "ts-bundle", ".tar.zst")
         try {
             val digest = MessageDigest.getInstance("SHA-256")
-            httpClient.prepareGet(url).execute { response ->
+            httpClient.prepareGet(url) {
+                // The request timeout would cover the whole body; the socket timeout still catches a stalled download.
+                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+            }.execute { response ->
                 if (response.status.value !in 200..299) {
                     error("Failed to download bundle from $url: ${response.status}")
                 }
