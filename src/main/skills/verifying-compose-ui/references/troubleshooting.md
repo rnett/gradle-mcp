@@ -4,7 +4,7 @@
 
 The REPL runs only JVM source sets. In a Multiplatform project, Android, iOS and JS source sets are rejected, and `commonMain` resolves to whichever JVM compilation includes it first. Start on the JVM target's source set (`jvmMain`, `jvmTest`, `desktopMain`, `desktopTest`); it already includes the code and dependencies inherited from `commonMain`. A "not found" error lists the source sets the project has.
 
-`runComposeUiTest` and `captureToImage()` need the desktop Compose runtime and its Skiko renderer, which Android doesn't have. A composable written for Android only can't be rendered here; one in `commonMain` can, through a JVM target.
+`runSkikoComposeUiTest` and `captureToImage()` need the desktop Compose runtime and its Skiko renderer, which Android doesn't have. A composable written for Android only can't be rendered here; one in `commonMain` can, through a JVM target.
 
 ## `ClassNotFoundException` for a `androidx.compose.ui.test` class
 
@@ -16,22 +16,34 @@ Skiko, the Compose Desktop renderer, is missing. Projects usually get it from `c
 
 ## The composable renders but no image comes back
 
-Only the last expression's value and what you pass to `responder` come back. `runComposeUiTest { ... }` evaluates to `Unit`, so call `responder.render(...)` inside the block:
+Only the last expression's value and what you pass to `responder` come back. `runSkikoComposeUiTest { ... }` evaluates to `Unit`, so call `responder.render(...)` inside the block:
 
 ```kotlin
-runComposeUiTest {
+runSkikoComposeUiTest(size = Size(800f, 600f), density = Density(1f)) {
     setContent { MyComposable() }
-    responder.render(onRoot().captureToImage())
+    responder.render(captureToImage())
 }
 ```
 
-## `Unresolved reference: runComposeUiTest`
+## `Unresolved reference 'v2'` or `Unresolved reference: runSkikoComposeUiTest`
 
-Import it from `androidx.compose.ui.test` and opt in to `androidx.compose.ui.test.ExperimentalTestApi` through `start`'s `optIn`. Older Compose Desktop versions name it differently, and newer ones also declare one in `androidx.compose.ui.test.v2`; before guessing an import, find which the classpath's Compose declares with a `DECLARATION` search for `runComposeUiTest` in `search_dependency_sources`, on the session's project and source set.
+`runSkikoComposeUiTest` is in `androidx.compose.ui.test` from Compose Multiplatform 1.6, and also in `androidx.compose.ui.test.v2` from 1.11, which deprecates the first one with a warning. Before 1.11 there's no `v2` package: drop that import and `androidx.compose.ui.test.*` provides the call. Before 1.6 there's no `runSkikoComposeUiTest` at all; use `runComposeUiTest`, which takes no size or density, and size the content in a fixed-size box. Opt in to `androidx.compose.ui.test.ExperimentalTestApi` through `start`'s `optIn`. When unsure which the classpath's Compose declares, run a `DECLARATION` search for `runSkikoComposeUiTest` in `search_dependency_sources`, on the session's project and source set.
+
+## `Expected exactly '1' node but found '2' nodes that satisfy: (isRoot)`
+
+A popup, dropdown menu or dialog is open, and each is a root of its own, so `onRoot()` fails. Capture the frame with the block's own `captureToImage()`, and reach each root with `onAllNodes(isRoot())[i]`.
+
+## The render is in the wrong theme
+
+The theme wasn't pinned, so the content followed the operating system's dark or light setting through `isSystemInDarkTheme()`. Wrap the content in the project's theme with dark or light passed explicitly.
+
+## `NoSuchMethodError` for a function an earlier snippet declared
+
+On some Kotlin versions, 2.4 and 2.5 among them, a later snippet can't call a function an earlier snippet declared when its parameters are value classes, such as `Color`, `Dp` or `Size`; the error names the function with a mangled suffix, like `contrast--OWjLjI(long, long)`. Give a function you'll call again plain parameters (`Float`, `Int`, `Long`) and convert inside it, or declare it in the snippet that calls it.
 
 ## `The compiler failed on this snippet: java.util.NoSuchElementException: List is empty`
 
-Kotlin 2.2's REPL compiler, which projects older than Kotlin 2.3 run on, crashes on an annotation on a snippet's top-level expression, such as `@OptIn(ExperimentalTestApi::class) runComposeUiTest { ... }`. Pass the opt-in through `start`'s `optIn` instead, or put the annotation on a function the snippet declares and calls.
+Kotlin 2.2's REPL compiler, which projects older than Kotlin 2.3 run on, crashes on an annotation on a snippet's top-level expression, such as `@OptIn(ExperimentalTestApi::class) runSkikoComposeUiTest { ... }`. Pass the opt-in through `start`'s `optIn` instead, or put the annotation on a function the snippet declares and calls.
 
 ## `Unresolved reference: responder`
 

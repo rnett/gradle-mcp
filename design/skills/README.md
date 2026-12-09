@@ -49,7 +49,7 @@ Five skills ship with the server, split by what the agent is doing:
 - **`authoring-gradle-builds`**: changing the build definition: modules and settings, convention plugins, dependencies and catalogs, toolchains, custom tasks, publishing and CI.
 - **`advanced-gradle-dependencies`**: diagnosing, then fixing, hard dependency problems: variant selection, verification metadata, substitution and composite builds, repository governance, why a version was chosen, and what depends on what.
 - **`interacting-with-project-runtime`**: running code against the project's classes with the [REPL](../project-runtime/README.md).
-- **`verifying-compose-ui`**: rendering Compose UI through the REPL and checking it visually.
+- **`verifying-compose-ui`**: checking Compose UI through the REPL: rendering a screen and its states at a chosen size and density, reading detail from crops and the semantics tree, driving it with keys, pointer and clock, and measuring contrast and alignment.
 
 Each skill's description, which agents see before loading it, says what the skill does in the words a request for it would contain and names the neighbouring skills to use instead. Skills send agents to Gradle documentation as `gradle_docs` calls, never as URLs, and every topic with relevant Gradle docs carries such a pointer.
 
@@ -69,11 +69,8 @@ For the maintainer, each Gradle release is ingested by hand: upgrade the wrapper
 - Not a Gradle textbook. What a capable model already knows about Gradle stays out; a skill carries what an agent gets wrong and points at the docs for the rest.
 - No build audits. Auditing a build against Gradle's best practices is Gradle's `gradle-best-practices` skill, which we suggest rather than ship, vendor or fetch at install.
 - Not for keeping a developer's own edits to installed copies. An update replaces our copies as shipped.
+- No UI review workflow or UI tests. The Compose skill checks a screen and keeps its renders when the developer wants them; how renders are reviewed, and flow tests or screenshot baselines in the project, are the developer's own.
 
 ## Where it's heading
 
 - Skills served through the MCP server itself, replacing installation and its upkeep: an agent gets the skills that match the server it's talking to, with nothing for the developer to install, update or clean up. The docs site lists it as future work. MCP's skills extension, in beta, now allows it; it waits on the Kotlin SDK supporting the extension ([research](../research/mcp-clients.md)).
-
-## Notes
-
-- When the skills directory can't be written to, `install_gradle_skills` has already removed the old copies before it fails partway through copying, so some skills are left missing; the call does return the error. Read from the code (`SkillTools.kt:52-60,85`), not run.
