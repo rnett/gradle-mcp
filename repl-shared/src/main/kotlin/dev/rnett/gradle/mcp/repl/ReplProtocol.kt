@@ -17,13 +17,25 @@ data class ReplConfig(
     val compilerArgs: List<String> = emptyList(),
     val env: Map<String, String> = emptyMap(),
     /** The Kotlin version of the session's compiler, which the project's Gradle put on the worker's classpath. */
-    val kotlinVersion: String? = null
+    val kotlinVersion: String? = null,
+    /** How long the worker waits with no snippet in flight before it exits. Only tests shorten it; nothing an agent passes reaches it. */
+    val idleLimitMillis: Long = 15 * 60 * 1000L
 )
 
+/**
+ * What the server sends the worker. Neither carries an ID: the server sends a [Run] only once the previous snippet's result
+ * has come back, so a [Cancel] always means the snippet in flight (design/invariants.md, "A session has one snippet in flight").
+ * Encode them as [ReplRequest], so the JSON names the subclass.
+ */
 @Serializable
-data class ReplRequest(
-    val code: String
-)
+sealed class ReplRequest {
+    @Serializable
+    data class Run(val code: String) : ReplRequest()
+
+    /** Interrupts the snippet in flight; with none in flight, it does nothing. */
+    @Serializable
+    data object Cancel : ReplRequest()
+}
 
 @Serializable
 sealed class ReplResponse {

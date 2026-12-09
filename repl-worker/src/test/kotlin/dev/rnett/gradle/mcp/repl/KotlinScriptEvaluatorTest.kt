@@ -2,7 +2,13 @@ package dev.rnett.gradle.mcp.repl
 
 import dev.rnett.gradle.mcp.repl.testplugin.ThrowingIrExtension
 import dev.rnett.gradle.mcp.repl.testplugin.ThrowingPluginRegistrar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -10,6 +16,7 @@ import java.io.File
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.time.Duration.Companion.minutes
 
 class KotlinScriptEvaluatorTest {
 
@@ -514,6 +521,87 @@ class KotlinScriptEvaluatorTest {
         assert(evaluator.evaluate("render(byteArrayOf(1, 2), \"image/png\")") is KotlinScriptEvaluator.EvalResult.Success)
         assert(evaluator.evaluate("render(\"x\", \"text/custom\")") is KotlinScriptEvaluator.EvalResult.Success)
         assert(sent == listOf(ReplResponse.Data("AQI=", "image/png"), ReplResponse.Data("x", "text/custom"))) { "$sent" }
+    }
+
+    private inline fun capturingStdout(block: () -> Unit): String {
+        val original = System.out
+        val captured = java.io.ByteArrayOutputStream()
+        System.setOut(java.io.PrintStream(captured, true))
+        try {
+            block()
+        } finally {
+            System.setOut(original)
+        }
+        return captured.toString()
+    }
+
+    private fun assertInterrupted(result: KotlinScriptEvaluator.EvalResult) {
+        assert(result is KotlinScriptEvaluator.EvalResult.RuntimeError && "java.lang.InterruptedException" in result.stackTrace.orEmpty()) { "expected an interrupted snippet, got $result" }
+    }
+
+    @Test
+    fun `a snippet cancelled while it compiles is still evaluated, stops at its first wait and never runs again`() = runTest {
+        val evaluator = newEvaluator()
+        val cancellation = SnippetCancellation().apply { cancel() }
+
+        val cancelledOutput = capturingStdout {
+            assertInterrupted(evaluator.evaluate("println(\"cancelled ran\"); Thread.sleep(Long.MAX_VALUE)", cancellation))
+        }
+        assert("cancelled ran" in cancelledOutput) { "the cancelled snippet should have been evaluated: $cancelledOutput" }
+
+        // The sleep would throw if the cancel's interrupt had reached this snippet.
+        val nextOutput = capturingStdout {
+            val next = evaluator.evaluate("println(\"next ran\"); Thread.sleep(1); 1 + 1")
+            assert(next == success("2")) { "$next" }
+        }
+        assert("next ran" in nextOutput && "cancelled ran" !in nextOutput) { nextOutput }
+    }
+
+    @Test
+    fun `a cancel interrupts a snippet while it evaluates, and the session keeps its earlier state`() = runTest {
+        val evaluator = newEvaluator()
+        evaluator.evaluate("val a = 1")
+        val startedProperty = "gradle-mcp.test.snippet-started.${System.nanoTime()}"
+        val cancellation = SnippetCancellation()
+
+        val cancelled = coroutineScope {
+            val evaluation = async(Dispatchers.IO) {
+                evaluator.evaluate("val b = 2; System.setProperty(\"$startedProperty\", \"yes\"); Thread.sleep(Long.MAX_VALUE)", cancellation)
+            }
+            withContext(Dispatchers.Default) {
+                withTimeout(1.minutes) { while (System.getProperty(startedProperty) == null) delay(10) }
+            }
+            cancellation.cancel()
+            evaluation.await()
+        }
+        assertInterrupted(cancelled)
+
+        assertUnresolved(evaluator.evaluate("b"), "b")
+        val a = evaluator.evaluate("Thread.sleep(1); a")
+        assert(a == success("1")) { "$a" }
+    }
+
+    @Test
+    fun `a cancelled snippet that catches the interrupt and runs to its end leaves no declarations`() = runTest {
+        val evaluator = newEvaluator()
+        val cancellation = SnippetCancellation().apply { cancel() }
+
+        val caught = evaluator.evaluate("val caught = try { Thread.sleep(Long.MAX_VALUE); 1 } catch (e: InterruptedException) { 2 }\ncaught", cancellation)
+        assert(caught == success("2")) { "$caught" }
+
+        assertUnresolved(evaluator.evaluate("caught"), "caught")
+    }
+
+    @Test
+    fun `a cancel after the snippet finished does nothing`() = runTest {
+        val evaluator = newEvaluator()
+        val cancellation = SnippetCancellation()
+        assert(evaluator.evaluate("val kept = 1", cancellation) is KotlinScriptEvaluator.EvalResult.Success)
+
+        cancellation.cancel()
+
+        val next = evaluator.evaluate("Thread.sleep(1); kept + 1")
+        assert(next == success("2")) { "$next" }
     }
 
     @Test

@@ -4,14 +4,25 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import ch.qos.logback.core.read.ListAppender
+import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.TestFixturesBuildConfig
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
@@ -21,6 +32,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class ReplManagerTest {
 
@@ -53,6 +65,8 @@ class ReplManagerTest {
     }
 
     private fun createManager(): DefaultReplManager = managerWithWorker(runningWorker)
+
+    private fun ReplManager.run(sessionId: String, code: String) = with(ProgressReporter.NONE) { runSnippet(sessionId, code) }
 
     @Test
     fun `startSession creates new process when none exists`() = runTest {
@@ -333,7 +347,7 @@ class ReplManagerTest {
             val process = manager.startSession("session1", config1, "java", emptyList()).process
             process.waitFor()
 
-            val responses = manager.sendRequest("session1", ReplRequest("1 + 1")).toList()
+            val responses = manager.run("session1", "1 + 1").toList()
 
             val error = responses.single() as ReplResponse.Result.InternalError
             kotlin.test.assertEquals(
@@ -378,7 +392,7 @@ class ReplManagerTest {
         )
         manager.startSession("session1", config1, "java", emptyList())
 
-        val responses = manager.sendRequest("session1", ReplRequest("print 1\nresult 2")).toList()
+        val responses = manager.run("session1", "print 1\nresult 2").toList()
 
         assert(responses.size == 2)
         assert(responses[0] is ReplResponse.Output.Stdout)
@@ -390,6 +404,119 @@ class ReplManagerTest {
         assert(result.data.value == "2")
 
         manager.closeAll()
+    }
+
+    /**
+     * Answers a snippet with its code as the value, after a moment. `hang-stoppable` and `hang-stubborn` print `started` and run until
+     * cancelled; a cancel stops only the first, which answers with `cancelled result`.
+     */
+    private val snippetWorker = """
+        import java.util.Scanner;
+        public class ReplWorker {
+            static void send(String json) { System.out.println("${ReplResponse.RPC_PREFIX}" + json); System.out.flush(); }
+            static void result(String value) { send("{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.Success\",\"data\":{\"value\":\"" + value + "\",\"mime\":\"text/plain\"}}"); }
+            public static void main(String[] args) throws Exception {
+                Scanner scanner = new Scanner(System.in);
+                if (scanner.hasNextLine()) scanner.nextLine(); // config
+                $READY_JAVA
+                String running = null;
+                while (scanner.hasNextLine()) {
+                    String line = scanner.nextLine();
+                    if (line.contains("ReplRequest.Cancel")) {
+                        if ("hang-stoppable".equals(running)) result("cancelled result");
+                        running = null;
+                    } else if (line.contains("ReplRequest.Run")) {
+                        String code = line.substring(line.indexOf("\"code\":\"") + 8, line.lastIndexOf('"'));
+                        if (code.startsWith("hang")) {
+                            running = code;
+                            send("{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Output.Stdout\",\"data\":\"started\"}");
+                        } else {
+                            Thread.sleep(200);
+                            result(code);
+                        }
+                    }
+                }
+            }
+        }
+    """.trimIndent()
+
+    private fun success(value: String) = ReplResponse.Result.Success(ReplResponse.Data(value))
+
+    /** Runs [code] until its snippet prints, as the stand-in's `hang` snippets do once running, in a job the test then cancels or awaits. */
+    private suspend fun CoroutineScope.runUntilStarted(manager: ReplManager, code: String): Deferred<List<ReplResponse>> {
+        val started = CompletableDeferred<Unit>()
+        val run = async(Dispatchers.Default) {
+            manager.run("session1", code).onEach { if (it is ReplResponse.Output.Stdout) started.complete(Unit) }.toList()
+        }
+        withContext(Dispatchers.Default) { withTimeout(30.seconds) { started.await() } }
+        return run
+    }
+
+    @Test
+    fun `two runs sent together each get their own result`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            manager.startSession("session1", config1, "java", emptyList())
+
+            val results = listOf("first", "second").map { code -> async(Dispatchers.Default) { manager.run("session1", code).toList() } }.awaitAll()
+
+            assertEquals(listOf(listOf(success("first")), listOf(success("second"))), results)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a cancelled run stops its snippet before the next run sends its own`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            manager.startSession("session1", config1, "java", emptyList())
+
+            // The cancelled run's job ends only once the worker has answered the cancel.
+            runUntilStarted(manager, "hang-stoppable").cancelAndJoin()
+
+            assertEquals(listOf(success("next")), manager.run("session1", "next").toList())
+            assertTrue(manager.getSession("session1") is ReplSession.Running)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a cancelled snippet that won't stop ends its worker, and the session says why`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            val worker = manager.startSession("session1", config1, "java", emptyList()).process
+
+            runUntilStarted(manager, "hang-stubborn").cancelAndJoin()
+
+            assertFalse(worker.isAlive, "the worker of a snippet that didn't stop should be ended")
+            assertTrue(manager.getSession("session1") is ReplSession.Terminated, "the session should keep its ID")
+            val error = manager.run("session1", "next").toList().single() as ReplResponse.Result.InternalError
+            assertTrue(error.message.startsWith("The REPL session ended because a cancelled snippet didn't stop within 5 seconds"), error.message)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `restarting or stopping a session answers the snippet running in it`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            manager.startSession("session1", config1, "java", emptyList())
+
+            val restarted = runUntilStarted(manager, "hang-stubborn")
+            manager.startSession("session1", config1, "java", emptyList())
+            val restartedError = withContext(Dispatchers.Default) { withTimeout(10.seconds) { restarted.await() } }.last() as ReplResponse.Result.InternalError
+            assertEquals("The REPL session was restarted by `start` while this `run` was in progress, and now has fresh state.", restartedError.message)
+
+            val stopped = runUntilStarted(manager, "hang-stubborn")
+            manager.terminateSession("session1")
+            val stoppedError = withContext(Dispatchers.Default) { withTimeout(10.seconds) { stopped.await() } }.last() as ReplResponse.Result.InternalError
+            assertEquals("The REPL session was stopped with `stop` while this `run` was in progress.", stoppedError.message)
+        } finally {
+            manager.closeAll()
+        }
     }
 
     @Test
@@ -407,7 +534,7 @@ class ReplManagerTest {
         val process = manager.startSession("session1", config1, "java", emptyList()).process
         process.waitFor()
 
-        val responses = manager.sendRequest("session1", ReplRequest("1 + 1")).toList()
+        val responses = manager.run("session1", "1 + 1").toList()
 
         assert(responses.size == 1)
         assert(responses[0] is ReplResponse.Result.InternalError)

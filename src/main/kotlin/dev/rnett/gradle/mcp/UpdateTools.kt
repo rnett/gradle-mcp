@@ -32,7 +32,6 @@ import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.repl.ReplConfig
 import dev.rnett.gradle.mcp.repl.ReplConfigWithJava
 import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
-import dev.rnett.gradle.mcp.repl.ReplRequest
 import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplSession
 import dev.rnett.gradle.mcp.tools.PaginationInput
@@ -321,10 +320,8 @@ private object ThrowingReplManager : dev.rnett.gradle.mcp.repl.ReplManager {
     override suspend fun closeAll() {
     }
 
-    override suspend fun sendRequest(
-        sessionId: String,
-        command: ReplRequest
-    ): Flow<ReplResponse> {
+    context(progress: ProgressReporter)
+    override fun runSnippet(sessionId: String, code: String): Flow<ReplResponse> {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 }

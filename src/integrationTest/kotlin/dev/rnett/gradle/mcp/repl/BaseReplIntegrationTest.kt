@@ -15,16 +15,25 @@ import dev.rnett.gradle.mcp.tools.ToolNames
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
 import org.koin.core.scope.Scope
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Base class for REPL integration tests.
@@ -141,6 +150,27 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
                 "code" to code
             )
         ) as CallToolResult
+
+    protected val CallToolResult.text: String get() = content.filterIsInstance<TextContent>().joinToString("\n") { it.text!! }
+
+    /** A file no snippet has created yet, for [signalStarted] and [awaitStarted]. */
+    protected fun startMarker(): File = Files.createTempFile(tempDir, "snippet-started", ".marker").toFile().also { it.delete() }
+
+    /** A snippet statement that creates [marker], so a test knows the snippet is running. */
+    protected fun signalStarted(marker: File): String = "java.io.File(\"${marker.absolutePath.replace("\\", "/")}\").createNewFile()"
+
+    protected suspend fun awaitStarted(marker: File) = withContext(Dispatchers.Default) {
+        withTimeout(2.minutes) {
+            while (!marker.exists()) delay(20)
+        }
+    }
+
+    /** Runs [code], which signals through [marker] that it's running, and cancels the call once it is, as a client does. */
+    protected suspend fun runAndCancel(code: String, marker: File, sessionId: String = this.sessionId!!) = coroutineScope {
+        val call = async(Dispatchers.Default) { callRun(code, sessionId) }
+        awaitStarted(marker)
+        call.cancelAndJoin()
+    }
 
     override fun Scope.createProvider(): GradleProvider {
         return DefaultGradleProvider(

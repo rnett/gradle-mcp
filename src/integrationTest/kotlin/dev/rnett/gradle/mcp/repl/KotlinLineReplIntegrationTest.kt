@@ -146,6 +146,19 @@ abstract class KotlinLineReplIntegrationTest(
         )
     }
 
+    @Test
+    @Order(5)
+    fun `a cancelled snippet stops and the session keeps its state`() = runTest(timeout = 10.minutes) {
+        runSnippet("val a = 1")
+        val marker = startMarker()
+        runAndCancel("val b = 2; ${signalStarted(marker)}; Thread.sleep(Long.MAX_VALUE)", marker)
+
+        val a = runSnippet("a")
+        assertTrue(a.trim() == "1", "Expected the session's earlier value, but got: $a")
+        val b = callRun("b")
+        assertTrue(b.isError == true && "Unresolved reference" in b.text, "Expected the cancelled snippet's declaration to be gone, but got: ${b.text}")
+    }
+
     private fun composeDesktopTarget(): String {
         val os = System.getProperty("os.name").lowercase().let {
             when {

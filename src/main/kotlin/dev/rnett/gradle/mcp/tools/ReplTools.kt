@@ -7,8 +7,8 @@ import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.ReplManager
-import dev.rnett.gradle.mcp.repl.ReplRequest
 import dev.rnett.gradle.mcp.repl.ReplResponse
+import dev.rnett.gradle.mcp.repl.ReplSessionBusyException
 import dev.rnett.gradle.mcp.repl.ReplStartException
 import dev.rnett.gradle.mcp.shortRandomId
 import dev.rnett.gradle.mcp.utils.EnvProvider
@@ -69,13 +69,13 @@ class ReplTools(
         """
             |Runs Kotlin snippets against one source set's classes and dependencies in a separate JVM, to see what code actually does: call a function on real input, probe state, try an API or render Compose UI.
             |To learn an API's shape or signature, read its source with `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` or `${ToolNames.READ_DEPENDENCY_SOURCES}` instead; that needs no JVM.
-            |Each session is known by the ID `start` returns, so agents sharing the server each keep their own; a session idle for 15 minutes ends, and `start` with its ID brings it back.
+            |Each session is known by the ID `start` returns, so agents sharing the server each keep their own. A session runs one snippet at a time, so snippets side by side need a second session. A session idle for 15 minutes ends, and `start` with its ID brings it back.
         """.trimMargin()
     ) { args, progressReporter ->
         val result = when (args.command) {
             ReplCommand.start -> startRepl(args, progressReporter)
             ReplCommand.stop -> stopRepl(args)
-            ReplCommand.run -> runRepl(args)
+            ReplCommand.run -> with(progressReporter) { runRepl(args) }
         }
         ToolCallResult(result)
     }
@@ -157,6 +157,7 @@ class ReplTools(
         return CallToolResult(listOf(TextContent("REPL session stopped.")))
     }
 
+    context(progress: ProgressReporter)
     private suspend fun runRepl(args: ReplArgs): CallToolResult {
         val sessionId = args.sessionId ?: return missingSessionId(ReplCommand.run)
         if (args.code == null) {
@@ -194,40 +195,44 @@ class ReplTools(
         }
 
         var isError = false
-        replManager.sendRequest(sessionId, ReplRequest(args.code)).collect {
-            when (it) {
-                is ReplResponse.Output.Stdout -> appendOutput("STDOUT", it.data)
-                is ReplResponse.Output.Stderr -> appendOutput("STDERR", it.data)
-                is ReplResponse.Data -> handleData(it)
-                is ReplResponse.Result.Success -> {
-                    if (it.data.mime != "text/plain") {
-                        handleData(it.data)
-                    } else if (it.data.value.isNotBlank()) {
-                        textBuffer.append(it.data.value)
+        try {
+            replManager.runSnippet(sessionId, args.code).collect {
+                when (it) {
+                    is ReplResponse.Output.Stdout -> appendOutput("STDOUT", it.data)
+                    is ReplResponse.Output.Stderr -> appendOutput("STDERR", it.data)
+                    is ReplResponse.Data -> handleData(it)
+                    is ReplResponse.Result.Success -> {
+                        if (it.data.mime != "text/plain") {
+                            handleData(it.data)
+                        } else if (it.data.value.isNotBlank()) {
+                            textBuffer.append(it.data.value)
+                        }
+                    }
+
+                    is ReplResponse.Result.CompilationError -> {
+                        isError = true
+                        textBuffer.appendLine("\n\nCompilation Error:\n${it.message}${it.location?.let { location -> " at $location" } ?: ""}")
+                    }
+
+                    is ReplResponse.Result.RuntimeError -> {
+                        isError = true
+                        textBuffer.appendLine("\n\nRuntime Error: ${it.message}${it.stackTrace?.let { "\n$it" } ?: ""}")
+                    }
+
+
+                    is ReplResponse.Result.InternalError -> {
+                        isError = true
+                        LOGGER.error("Internal error from REPL worker: {} with stack trace {}", it.message, it.stackTrace)
+                        textBuffer.appendLine("\n\nInternal Error: ${it.message}")
+                    }
+
+                    is ReplResponse.Logging, is ReplResponse.Ready -> {
+                        // handled in manager
                     }
                 }
-
-                is ReplResponse.Result.CompilationError -> {
-                    isError = true
-                    textBuffer.appendLine("\n\nCompilation Error:\n${it.message}${it.location?.let { location -> " at $location" } ?: ""}")
-                }
-
-                is ReplResponse.Result.RuntimeError -> {
-                    isError = true
-                    textBuffer.appendLine("\n\nRuntime Error: ${it.message}${it.stackTrace?.let { "\n$it" } ?: ""}")
-                }
-
-
-                is ReplResponse.Result.InternalError -> {
-                    isError = true
-                    LOGGER.error("Internal error from REPL worker: {} with stack trace {}", it.message, it.stackTrace)
-                    textBuffer.appendLine("\n\nInternal Error: ${it.message}")
-                }
-
-                is ReplResponse.Logging, is ReplResponse.Ready -> {
-                    // handled in manager
-                }
             }
+        } catch (e: ReplSessionBusyException) {
+            return CallToolResult(listOf(TextContent(e.message!!)), isError = true)
         }
         flushText()
         return CallToolResult(contents, isError = isError)

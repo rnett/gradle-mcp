@@ -126,7 +126,7 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
     private val lastSnippetId = AtomicInt(0)
 
     @OptIn(ExperimentalAtomicApi::class)
-    suspend fun evaluate(code: String): EvalResult {
+    suspend fun evaluate(code: String, cancellation: SnippetCancellation = SnippetCancellation()): EvalResult {
         val snippetId = lastSnippetId.addAndFetch(1)
 
         val snippet = object : SourceCode {
@@ -153,6 +153,8 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
             return when (compileResult) {
                 is ResultWithDiagnostics.Success -> {
                     val compiledSnippet = compileResult.value
+                    // Evaluated even when cancelled while compiling: the compiler has chained it, and the evaluator would run it in front of the next snippet.
+                    cancellation.evaluationStarting()
                     val evalResult = try {
                         evaluator.eval(compiledSnippet, evaluationConfiguration)
                     } catch (e: CancellationException) {
@@ -207,7 +209,9 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
                 }
             }
         } finally {
-            if (!ranToEnd) snippetHistory.truncateTo(historySize)
+            // A cancelled snippet leaves nothing behind, even one that caught the interrupt and ran to its end.
+            val cancelled = cancellation.finish()
+            if (!ranToEnd || cancelled) snippetHistory.truncateTo(historySize)
         }
     }
 
