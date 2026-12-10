@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
-class Kotlin23ReplIntegrationTest : KotlinLineReplIntegrationTest(TestFixturesBuildConfig.KOTLIN_2_3_VERSION, composeVersion = "1.10.3", serializationVersion = "1.10.0") {
+class Kotlin23ReplIntegrationTest : KotlinLineReplIntegrationTest(TestFixturesBuildConfig.KOTLIN_2_3_20_VERSION, composeVersion = "1.10.3", serializationVersion = "1.10.0") {
 
     @Test
     @Order(10)

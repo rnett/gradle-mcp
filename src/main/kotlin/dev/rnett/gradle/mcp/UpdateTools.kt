@@ -102,7 +102,8 @@ object UpdateTools {
             ThrowingSourcesService,
             ThrowingGradleSourceService,
             ThrowingSourceIndexService,
-            emptyList()
+            emptyList(),
+            ThrowingBundledJarProvider
         ).mapNotNull {
             val file = directory?.resolve("${it.name.replace(" ", "_").uppercase()}.md")
             executeForComponent(it, file, verify)
@@ -297,6 +298,11 @@ private object ThrowingReplEnvironmentService : ReplEnvironmentService {
     ): ReplConfigWithJava {
         throw UnsupportedOperationException("Not supported in UpdateTools")
     }
+}
+
+private object ThrowingBundledJarProvider : dev.rnett.gradle.mcp.gradle.BundledJarProvider {
+    override fun extractAllJars(): List<java.nio.file.Path> = throw UnsupportedOperationException("Not used for tool listing")
+    override fun extractJar(resourceName: String): java.nio.file.Path = throw UnsupportedOperationException("Not used for tool listing")
 }
 
 private object ThrowingReplManager : dev.rnett.gradle.mcp.repl.ReplManager {

@@ -1,5 +1,8 @@
 package dev.rnett.gradle.mcp.repl
 
+import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplCompilationState
 import org.jetbrains.kotlin.scripting.compiler.plugin.impl.K2ReplCompiler
 import kotlin.script.experimental.api.CompiledSnippet
@@ -41,14 +44,37 @@ internal object KotlinReplApi {
     }
 
     /**
+     * Registers [extension] from a compiler plugin. The descriptor `registerExtension` takes is a `ProjectExtensionDescriptor` up to
+     * 2.3 and an `ExtensionPointDescriptor` from 2.4, so the overload is picked by what [IrGenerationExtension]'s companion is.
+     */
+    @OptIn(ExperimentalCompilerApi::class)
+    fun registerIrGenerationExtension(storage: CompilerPluginRegistrar.ExtensionStorage, extension: IrGenerationExtension) {
+        val descriptor: Any = IrGenerationExtension
+        storage.javaClass.methods
+            .single { it.name == "registerExtension" && it.parameterTypes.size == 2 && it.parameterTypes[0].isInstance(descriptor) }
+            .invoke(storage, descriptor, extension)
+    }
+
+    /**
      * What to report for [failure], thrown while setting up Kotlin's REPL or compiling a snippet, when it's a [LinkageError] on a
      * Kotlin newer than [newestSupported]: that release's REPL changed in a way this worker doesn't know. Null otherwise.
+     * When [valueClassFixLoaded], the value-class fix's compiler plugin may be what broke, so it also says how to turn it off.
      */
-    fun unsupportedKotlinMessage(failure: Throwable, sessionKotlinVersion: String?, newestSupported: String = WorkerBuildConfig.KOTLIN_VERSION): String? {
+    fun unsupportedKotlinMessage(
+        failure: Throwable,
+        sessionKotlinVersion: String?,
+        valueClassFixLoaded: Boolean,
+        newestSupported: String = WorkerBuildConfig.KOTLIN_VERSION
+    ): String? {
         if (sessionKotlinVersion == null || !isNewer(sessionKotlinVersion, newestSupported)) return null
         val linkageError = generateSequence(failure) { it.cause }.firstOrNull { it is LinkageError } ?: return null
+        val valueClassFixAdvice = if (valueClassFixLoaded) {
+            " Until then, `start` the session again with `valueClassFix` set to `false`: the compiler plugin behind that fix may be what this Kotlin broke."
+        } else {
+            ""
+        }
         return "Kotlin $sessionKotlinVersion is newer than this gradle-mcp supports (up to $newestSupported), and its REPL changed in a way " +
-                "this gradle-mcp can't use. Update gradle-mcp to a release that supports Kotlin $sessionKotlinVersion. The error was: $linkageError"
+                "this gradle-mcp can't use. Update gradle-mcp to a release that supports Kotlin $sessionKotlinVersion.$valueClassFixAdvice The error was: $linkageError"
     }
 
     private fun isNewer(version: String, than: String): Boolean {

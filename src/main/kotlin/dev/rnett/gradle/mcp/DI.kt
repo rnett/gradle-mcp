@@ -169,6 +169,7 @@ object DI {
             val gradleSourceService: GradleSourceService = get()
             val indexService: SourceIndexService = get()
             val searchProviders: List<SearchProvider> = getAll()
+            val bundledJarProvider: BundledJarProvider = get()
             components(
                 provider,
                 replManager,
@@ -181,7 +182,8 @@ object DI {
                 sourcesService,
                 gradleSourceService,
                 indexService,
-                searchProviders
+                searchProviders,
+                bundledJarProvider
             )
         }
 
@@ -210,10 +212,11 @@ object DI {
         sourcesService: SourcesService,
         gradleSourceService: GradleSourceService,
         indexService: SourceIndexService,
-        searchProviders: List<SearchProvider>
+        searchProviders: List<SearchProvider>,
+        bundledJarProvider: BundledJarProvider
     ): List<McpServerComponent> = listOf(
         GradleExecutionTools(provider),
-        ReplTools(provider, replManager, replEnvironmentService, envProvider),
+        ReplTools(provider, replManager, replEnvironmentService, envProvider, bundledJarProvider),
         GradleBuildLookupTools(provider.buildManager),
         GradleDocsTools(gradleDocsService, gradleVersionService),
         GradleDependencyTools(gradleDependencyService),

@@ -13,20 +13,30 @@ class KotlinReplApiTest {
         assertEquals(
             "Kotlin 2.6.0 is newer than this gradle-mcp supports (up to 2.5.0), and its REPL changed in a way this gradle-mcp can't use. " +
                     "Update gradle-mcp to a release that supports Kotlin 2.6.0. The error was: java.lang.NoSuchMethodError: K2ReplCompiler.<init>",
-            KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.6.0", newestSupported = "2.5.0")
+            KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.6.0", valueClassFixLoaded = false, newestSupported = "2.5.0")
+        )
+    }
+
+    @Test
+    fun `a LinkageError on a newer Kotlin with the value-class fix loaded says how to turn the fix off`() {
+        assertEquals(
+            "Kotlin 2.6.0 is newer than this gradle-mcp supports (up to 2.5.0), and its REPL changed in a way this gradle-mcp can't use. " +
+                    "Update gradle-mcp to a release that supports Kotlin 2.6.0. Until then, `start` the session again with `valueClassFix` set to `false`: " +
+                    "the compiler plugin behind that fix may be what this Kotlin broke. The error was: java.lang.NoSuchMethodError: K2ReplCompiler.<init>",
+            KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.6.0", valueClassFixLoaded = true, newestSupported = "2.5.0")
         )
     }
 
     @Test
     fun `a LinkageError on a supported Kotlin is reported as it is`() {
-        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.5.0", newestSupported = "2.5.0"))
-        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.2.21", newestSupported = "2.5.0"))
-        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.5.0-RC", newestSupported = "2.5.0"))
+        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.5.0", valueClassFixLoaded = true, newestSupported = "2.5.0"))
+        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.2.21", valueClassFixLoaded = true, newestSupported = "2.5.0"))
+        assertNull(KotlinReplApi.unsupportedKotlinMessage(linkageError, "2.5.0-RC", valueClassFixLoaded = true, newestSupported = "2.5.0"))
     }
 
     @Test
     fun `other failures on a newer Kotlin are reported as they are`() {
-        assertNull(KotlinReplApi.unsupportedKotlinMessage(IllegalStateException("boom"), "2.6.0", newestSupported = "2.5.0"))
+        assertNull(KotlinReplApi.unsupportedKotlinMessage(IllegalStateException("boom"), "2.6.0", valueClassFixLoaded = true, newestSupported = "2.5.0"))
     }
 
     @Test

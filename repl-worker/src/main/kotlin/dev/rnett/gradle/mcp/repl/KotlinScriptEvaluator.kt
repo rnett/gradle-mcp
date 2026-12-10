@@ -70,6 +70,8 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         }
         // Otherwise the scripting compiler puts its own stdlib and kotlin-reflect on the classpath after the project's.
         compilerOptions.append("-no-stdlib", "-no-reflect")
+        // Ahead of the project's plugins, so they see a snippet's declarations as members (design/invariants.md, "Project runtime").
+        compilerOptions.append(listOfNotNull(config.valueClassFixPlugin?.let { "-Xplugin=${File(it).absolutePath}" }))
         compilerOptions.append(
             config.pluginsClasspath.distinct()
                 .map { File(it).absoluteFile }
@@ -147,7 +149,7 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
                 throw e
             } catch (e: Throwable) {
                 Logger.error(KotlinScriptEvaluator::class, "The compiler failed on snippet ${snippet.name}", e)
-                val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion) ?: "The compiler failed on this snippet: ${compilerCrashTrace(e)}"
+                val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion, config.valueClassFixPlugin != null) ?: "The compiler failed on this snippet: ${compilerCrashTrace(e)}"
                 return EvalResult.CompilationError(message, null)
             }
             return when (compileResult) {

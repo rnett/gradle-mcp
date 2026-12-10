@@ -1,5 +1,6 @@
 package dev.rnett.gradle.mcp.tools
 
+import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
@@ -23,7 +24,10 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
+import kotlin.io.path.absolutePathString
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -53,6 +57,9 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
     }
 
     private val environmentService = FakeReplEnvironmentService()
+
+    /** The config of each worker started, in order. */
+    private val startedConfigs = CopyOnWriteArrayList<ReplConfig>()
 
     private val replManager: ReplManager get() = server.koin.get()
 
@@ -103,7 +110,11 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
             )
             val provider = mockk<BundledJarProvider>()
             every { provider.extractJar(any()) } returns jar
-            DefaultReplManager(provider)
+            val manager = DefaultReplManager(provider)
+            object : ReplManager by manager {
+                override suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>) =
+                    manager.startSession(sessionId, config, javaExecutable, workerClasspath).also { startedConfigs += config }
+            }
         }
     }
 
@@ -112,7 +123,7 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
 
     private val CallToolResult.text get() = content.filterIsInstance<TextContent>().joinToString("\n") { it.text!! }
 
-    private suspend fun start(sessionId: String? = null, env: Map<String, String> = emptyMap(), envSource: String? = null): CallToolResult = call(
+    private suspend fun start(sessionId: String? = null, env: Map<String, String> = emptyMap(), envSource: String? = null, valueClassFix: Boolean? = null): CallToolResult = call(
         *listOfNotNull(
             "command" to "start",
             sessionId?.let { "sessionId" to it },
@@ -120,7 +131,8 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
             "projectPath" to ":app",
             "sourceSet" to "main",
             "env" to env,
-            envSource?.let { "envSource" to it }
+            envSource?.let { "envSource" to it },
+            valueClassFix?.let { "valueClassFix" to it }
         ).toTypedArray()
     )
 
@@ -223,6 +235,21 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
 
         assertEquals("REPL session restarted with ID: $id", start(sessionId = id).text)
         assertEquals("ok", call("command" to "run", "sessionId" to id, "code" to "1").text)
+    }
+
+    @Test
+    fun `start gives the worker the value-class fix's jar unless the agent turns the fix off`() = runTest {
+        val id = startNew()
+        val fixJar = startedConfigs.last().valueClassFixPlugin
+        val expectedJar = server.koin.get<BundledJarProvider>().extractJar(BuildConfig.REPL_VALUE_CLASS_FIX_JAR).absolutePathString()
+        assertEquals(expectedJar, fixJar)
+        val registrar = ZipFile(fixJar).use { zip ->
+            zip.getInputStream(zip.getEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar")).reader().readText().trim()
+        }
+        assertEquals("dev.rnett.gradle.mcp.repl.ValueClassFixRegistrar", registrar)
+
+        assertEquals("REPL session restarted with ID: $id", start(sessionId = id, valueClassFix = false).text)
+        assertNull(startedConfigs.last().valueClassFixPlugin)
     }
 
     @Test

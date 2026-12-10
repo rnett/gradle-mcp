@@ -90,21 +90,23 @@ Read alignment from the nodes' bounds, not from an image: `onNodeWithText("Name"
 Compute the WCAG contrast ratio in the REPL:
 
 ```kotlin
-// From relative luminances, which `Color.luminance()` (androidx.compose.ui.graphics) gives.
-fun contrast(a: Float, b: Float): Double = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+
+fun contrast(a: Color, b: Color): Double {
+    val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
+    return (light + 0.05) / (dark + 0.05)
+}
 ```
 
-It takes luminances rather than `Color`s so later snippets can call it: see "`NoSuchMethodError` for a function an earlier snippet declared" in `troubleshooting.md`.
-
-When the colours are known, use them: `contrast(scheme.onSurface.luminance(), scheme.surface.luminance())`. Otherwise measure a node crop from a scene at density 2, where each stroke is twice as wide and anti-aliasing leaves more of it at its full colour than at density 1:
+When the colours are known, use them: `contrast(scheme.onSurface, scheme.surface)`. Otherwise measure a node crop from a scene at density 2, where each stroke is twice as wide and anti-aliasing leaves more of it at its full colour than at density 1:
 
 ```kotlin
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 
 val pixels = onNodeWithText("Notify me").captureToImage().toPixelMap()
-val luminances = (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { y -> pixels[x, y].luminance() } }
-responder.render("contrast ${contrast(luminances.max(), luminances.min())}")
+val colors = (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { y -> pixels[x, y] } }
+responder.render("contrast ${contrast(colors.maxBy { it.luminance() }, colors.minBy { it.luminance() })}")
 ```
 
 Never judge contrast from an image you were shown, which the client may have shrunk and re-encoded. WCAG AA asks for 4.5:1 for normal text and 3:1 for large text and for controls.

@@ -344,6 +344,82 @@ class KotlinScriptEvaluatorTest {
         assert(result == success("2")) { "$result" }
     }
 
+    /** A session with the value-class fix, loaded from the jar the server ships. */
+    private fun newEvaluatorWithValueClassFix(): KotlinScriptEvaluator {
+        val fixJar = System.getProperty("value.class.fix.jar") ?: error("The build passes the value-class fix's jar as value.class.fix.jar")
+        return newEvaluator(ReplConfig(classpath = stdlibPaths, valueClassFixPlugin = fixJar))
+    }
+
+    /** Runs each snippet in order, expecting its value, so later ones use what earlier ones declared. */
+    private suspend fun assertSnippets(evaluator: KotlinScriptEvaluator, vararg snippets: Pair<String, String>) {
+        for ((snippet, expected) in snippets) {
+            val result = evaluator.evaluate(snippet)
+            assert(result == success(expected)) { "`$snippet`: expected $expected, got $result" }
+        }
+    }
+
+    @Test
+    fun `with the value-class fix, later snippets use what an earlier one declared with its own value class`() = runTest {
+        val evaluator = newEvaluatorWithValueClassFix()
+        assertSnippets(
+            evaluator,
+            """
+            @JvmInline
+            value class Meters(val value: Int) {
+                fun doubled() = Meters(value * 2)
+            }
+            fun take(m: Meters) = m.value
+            fun Meters.plusOne() = value + 1
+            fun make(v: Int): Meters = Meters(v)
+            fun withDefault(m: Meters = Meters(7)) = m.value
+            val held = Meters(5)
+            class Holder(val m: Meters) {
+                fun take(other: Meters) = m.value + other.value
+            }
+            data class Box(val m: Meters)
+            interface Taker {
+                fun take(m: Meters): Int
+            }
+            fun useTaker(t: Taker) = t.take(Meters(3))
+            fun over(m: Meters) = "meters"
+            fun over(x: Int) = "int"
+            "declared"
+            """.trimIndent() to "declared",
+            "take(Meters(2))" to "2",
+            "Meters(4).plusOne()" to "5",
+            "make(9).value" to "9",
+            "withDefault()" to "7",
+            "held.value" to "5",
+            "Holder(Meters(3)).take(Meters(1))" to "4",
+            "Holder(Meters(3)).m.value" to "3",
+            "Box(Meters(1)).copy(m = Meters(6)).component1().value" to "6",
+            "useTaker(object : Taker { override fun take(m: Meters) = m.value * 10 })" to "30",
+            "Meters(3).doubled().value" to "6",
+            "over(Meters(1)) + over(1)" to "metersint",
+        )
+    }
+
+    @Test
+    fun `with the value-class fix, later snippets use what an earlier one declared with the stdlib's value classes`() = runTest {
+        val evaluator = newEvaluatorWithValueClassFix()
+        assertSnippets(
+            evaluator,
+            """
+            import kotlin.time.Duration
+            import kotlin.time.Duration.Companion.seconds
+            fun takeU(u: UInt) = u.toInt() + 1
+            fun makeU(): UInt = 5u
+            val heldDuration = 3.seconds
+            fun twice(d: Duration) = d * 2
+            "declared"
+            """.trimIndent() to "declared",
+            "takeU(1u)" to "2",
+            "makeU().toString()" to "5",
+            "heldDuration.inWholeSeconds" to "3",
+            "twice(2.seconds).inWholeSeconds" to "4",
+        )
+    }
+
     @TempDir
     lateinit var tempDir: Path
 

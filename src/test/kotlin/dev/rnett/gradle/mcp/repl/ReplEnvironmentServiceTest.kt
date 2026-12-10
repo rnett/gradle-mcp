@@ -232,7 +232,7 @@ class ReplEnvironmentServiceTest {
     @Test
     fun `a source set with no Kotlin compiles with the floor's Kotlin and gets its kotlin-stdlib`() = runTest(timeout = 300.seconds) {
         val env = resolveEnv(complexProject, projectPath = ":java-only")
-        val floor = TestFixturesBuildConfig.KOTLIN_2_2_VERSION
+        val floor = TestFixturesBuildConfig.KOTLIN_2_2_20_VERSION
         kotlin.test.assertEquals(floor, env.config.kotlinVersion)
         val stdlib = env.config.classpath.map { File(it).name }.filter { it.startsWith("kotlin-stdlib-") }
         kotlin.test.assertEquals(listOf("kotlin-stdlib-$floor.jar"), stdlib, "Classpath: ${env.config.classpath}")

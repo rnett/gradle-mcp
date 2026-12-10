@@ -15,7 +15,7 @@ import kotlin.time.Duration.Companion.minutes
  */
 class FloorLineReplIntegrationTest : BaseReplIntegrationTest() {
 
-    private val firstFloorRelease = TestFixturesBuildConfig.KOTLIN_2_2_VERSION.substringBeforeLast('.') + ".0"
+    private val firstFloorRelease = TestFixturesBuildConfig.KOTLIN_2_2_20_VERSION.substringBeforeLast('.') + ".0"
 
     @BeforeAll
     fun setupProject() = runBlocking {

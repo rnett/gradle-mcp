@@ -1,6 +1,8 @@
 package dev.rnett.gradle.mcp.tools
 
+import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.EnvSource
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
@@ -20,13 +22,15 @@ import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
+import kotlin.io.path.absolutePathString
 import kotlin.time.ExperimentalTime
 
 class ReplTools(
     val gradle: GradleProvider,
     val replManager: ReplManager,
     val replEnvironmentService: ReplEnvironmentService,
-    private val envProvider: EnvProvider
+    private val envProvider: EnvProvider,
+    private val bundledJarProvider: BundledJarProvider
 ) : McpServerComponent("REPL Tools", "Tools for interacting with a Kotlin REPL session.") {
     companion object {
         val LOGGER = LoggerFactory.getLogger(ReplTools::class.java)!!
@@ -59,7 +63,9 @@ class ReplTools(
         @Description("Annotations to opt in to, such as `kotlinx.coroutines.ExperimentalCoroutinesApi`.")
         val optIn: List<String> = emptyList(),
         @Description("The Kotlin snippet to execute. Required for `run`.")
-        val code: String? = null
+        val code: String? = null,
+        @Description("From Kotlin 2.3.20, a snippet can't use anything an earlier snippet declared with a value class in its signature, such as a function taking Compose's `Color` or `Dp`, or a `val` holding a `Duration`: it fails with `NoSuchMethodError` on a mangled name. `start` works around it by default with a small compiler plugin. Set to `false` if `start` reports `ValueClassFixRegistrar` failing to load, or snippets fail inside `ValueClassFixIrExtension`.")
+        val valueClassFix: Boolean = true
     )
 
     init {
@@ -134,7 +140,8 @@ class ReplTools(
 
         val config = envResult.config.copy(
             env = mergedEnv,
-            compilerArgs = envResult.config.compilerArgs + optInArgs
+            compilerArgs = envResult.config.compilerArgs + optInArgs,
+            valueClassFixPlugin = if (args.valueClassFix) bundledJarProvider.extractJar(BuildConfig.REPL_VALUE_CLASS_FIX_JAR).absolutePathString() else null
         )
 
         val started = try {

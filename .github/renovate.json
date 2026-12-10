@@ -24,7 +24,7 @@
       "separateMinorPatch": true
     },
     {
-      "description": "kotlin-stdlib in the catalog pins the older Kotlin lines the REPL is tested on, so a line's version takes only patch updates",
+      "description": "kotlin-stdlib in the catalog pins the older Kotlin feature releases the REPL is tested on, so a line's version takes only patch updates",
       "matchPackageNames": [
         "org.jetbrains.kotlin:kotlin-stdlib"
       ],
@@ -33,6 +33,14 @@
         "minor"
       ],
       "enabled": false
+    },
+    {
+      "description": "A language release's line (x.y.0 to x.y.1x) stays inside it, rather than taking x.y.2x, a patch update by semver that would leave the language release untested",
+      "matchPackageNames": [
+        "org.jetbrains.kotlin:kotlin-stdlib"
+      ],
+      "matchCurrentVersion": "/^\\d+\\.\\d+\\.1?\\d$/",
+      "allowedVersions": "/^\\d+\\.\\d+\\.1?\\d$/"
     },
     {
       "matchPackageNames": [

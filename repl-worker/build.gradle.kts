@@ -45,6 +45,13 @@ buildConfig {
     buildConfigField("KOTLIN_VERSION", libs.versions.kotlin.get())
 }
 
+// Only the service file naming the value-class fix's registrar, whose classes are in the worker's jar. It stays out of that jar,
+// since with no `-Xplugin` the compiler loads every registrar on its own class path (design/invariants.md, "Project runtime").
+val valueClassFixJar = tasks.register<Jar>("valueClassFixJar") {
+    archiveBaseName.set("repl-value-class-fix")
+    from(layout.projectDirectory.dir("src/valueClassFix"))
+}
+
 val testKotlinStdlib2 by configurations.creating
 
 dependencies {
@@ -60,6 +67,8 @@ tasks.test {
     }
     systemProperty("kotlin.stdlib.kotlin2.path", testKotlinStdlib2.joinToString(File.pathSeparator) { it.absolutePath })
     systemProperty("GRADLE_MCP_LOG_DIR", layout.buildDirectory.dir("test-logs").get().asFile.absolutePath)
+    inputs.file(valueClassFixJar.flatMap { it.archiveFile }).withPropertyName("valueClassFixJar")
+    systemProperty("value.class.fix.jar", valueClassFixJar.get().archiveFile.get().asFile.absolutePath)
 }
 
 tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {

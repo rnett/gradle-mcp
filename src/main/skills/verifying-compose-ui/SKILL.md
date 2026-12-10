@@ -4,7 +4,7 @@ description: Checks Compose UI from a project's JVM or desktop source sets throu
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Checking Compose UI
@@ -53,7 +53,7 @@ runSkikoComposeUiTest(size = Size(1280 * d, 800 * d), density = Density(d)) {
 - Capture the whole scene with the block's own `captureToImage()`, not `onRoot().captureToImage()`. It always returns the full frame, open popups, menus and dialogs included, where `onRoot()` fails while one is open.
 - Everything else goes in the same block, in the order the check needs: what has to be set before the first composition, such as holding the clock, goes before `setContent`; captures, input and semantics after it. To compare states, hold the state in a `mutableStateOf` outside `setContent`, change it, call `waitForIdle()` and capture again.
 
-If you re-render many states, a small function of your own that wraps this call saves retyping it. Give it plain parameters, such as the width and height in dp as `Float`s rather than a `Size` or `Dp`, so later snippets can call it (see `references/troubleshooting.md`), and pass `runSkikoComposeUiTest` a lambda written in place rather than a function value, which compiles whether its block is `suspend` (Compose 1.9 and later) or not.
+If you re-render many states, a small function of your own that wraps this call saves retyping it. Pass `runSkikoComposeUiTest` a lambda written in place rather than a function value, which compiles whether its block is `suspend` (Compose 1.9 and later) or not.
 
 ## Images
 

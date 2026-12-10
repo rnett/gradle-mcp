@@ -42,6 +42,6 @@ class PreFloorLineReplIntegrationTest : BaseReplIntegrationTest() {
 
     @Test
     fun `the session compiles with the floor's Kotlin`() = runTest(timeout = 10.minutes) {
-        assertEquals(TestFixturesBuildConfig.KOTLIN_2_2_VERSION, resolveEnvironment().config.kotlinVersion)
+        assertEquals(TestFixturesBuildConfig.KOTLIN_2_2_20_VERSION, resolveEnvironment().config.kotlinVersion)
     }
 }

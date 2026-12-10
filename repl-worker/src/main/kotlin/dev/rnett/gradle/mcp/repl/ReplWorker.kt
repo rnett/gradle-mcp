@@ -46,7 +46,7 @@ class ReplWorker(val config: ReplConfig, val scanner: Scanner) {
             KotlinScriptEvaluator(config, ::sendResponse)
         } catch (e: Throwable) {
             Logger.error(ReplWorker::class, "Setting up Kotlin's REPL failed", e)
-            val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion) ?: "The REPL worker couldn't set up Kotlin's REPL: $e"
+            val message = KotlinReplApi.unsupportedKotlinMessage(e, config.kotlinVersion, config.valueClassFixPlugin != null) ?: "The REPL worker couldn't set up Kotlin's REPL: $e"
             sendResponse(InternalError(message, e.stackTraceToString()))
             exitProcess(SETUP_FAILED_EXIT_CODE)
         }

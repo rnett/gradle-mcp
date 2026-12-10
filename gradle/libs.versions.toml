@@ -3,11 +3,16 @@
 
 kotlin = "2.5.0"
 kotlin2 = "2.0.21"
-# The newest patch of each older Kotlin line the REPL supports, which its tests run on (design/invariants.md, "Project
-# runtime"). Renovate takes only patch updates for them (.github/renovate.json). The first is the REPL's floor.
-kotlinLine22 = "2.2.21"
-kotlinLine23 = "2.3.21"
-kotlinLine24 = "2.4.21"
+# The newest bug-fix release of each older Kotlin feature release (x.y.0 or x.y.20) the REPL supports, which its tests run
+# on (design/invariants.md, "Project runtime"). Each is named for its feature release: kotlinLine22r0 is 2.2.0's line,
+# kotlinLine22r20 2.2.20's. Renovate keeps each line to its own feature release (.github/renovate.json). The first is the
+# floor's first release; the REPL's fallback compiler is kotlinLine22r20's (build.gradle.kts).
+kotlinLine22r0 = "2.2.10"
+kotlinLine22r20 = "2.2.21"
+kotlinLine23r0 = "2.3.10"
+kotlinLine23r20 = "2.3.21"
+kotlinLine24r0 = "2.4.10"
+kotlinLine24r20 = "2.4.21"
 ktor = "3.6.3"
 logback = "1.6.10"
 caffeine = "3.3.1"
@@ -104,10 +109,16 @@ androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "androi
 #noinspection UnusedVersionCatalogEntry
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivityCompose" }
 #noinspection UnusedVersionCatalogEntry
-kotlin-stdlib-line22 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine22" }
+kotlin-stdlib-line22r0 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine22r0" }
 #noinspection UnusedVersionCatalogEntry
-kotlin-stdlib-line23 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine23" }
+kotlin-stdlib-line22r20 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine22r20" }
 #noinspection UnusedVersionCatalogEntry
-kotlin-stdlib-line24 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine24" }
+kotlin-stdlib-line23r0 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine23r0" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line23r20 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine23r20" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line24r0 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine24r0" }
+#noinspection UnusedVersionCatalogEntry
+kotlin-stdlib-line24r20 = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinLine24r20" }
 #noinspection UnusedVersionCatalogEntry
 android-gradle-plugin-nine-dummy = { module = "com.android.tools.build:gradle", version.ref = "agp9" }

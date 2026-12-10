@@ -12,10 +12,10 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * The REPL's floor line, whose compiler and evaluator the worker creates by reflection, and whose compiler doesn't roll back a
- * failed snippet itself.
+ * Kotlin 2.2.20, the compiler projects older than the floor fall back to. On Kotlin 2.2 the worker creates the compiler and
+ * evaluator by reflection, and the compiler doesn't roll back a failed snippet itself.
  */
-class Kotlin22ReplIntegrationTest : KotlinLineReplIntegrationTest(TestFixturesBuildConfig.KOTLIN_2_2_VERSION, composeVersion = "1.9.3", serializationVersion = "1.9.0") {
+class Kotlin22ReplIntegrationTest : KotlinLineReplIntegrationTest(TestFixturesBuildConfig.KOTLIN_2_2_20_VERSION, composeVersion = "1.9.3", serializationVersion = "1.9.0") {
 
     private fun textOf(result: CallToolResult) =
         result.content.filterIsInstance<TextContent>().joinToString("\n") { it.text!! }

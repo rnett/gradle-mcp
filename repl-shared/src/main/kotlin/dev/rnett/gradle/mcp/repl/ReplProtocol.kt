@@ -18,6 +18,8 @@ data class ReplConfig(
     val env: Map<String, String> = emptyMap(),
     /** The Kotlin version of the session's compiler, which the project's Gradle put on the worker's classpath. */
     val kotlinVersion: String? = null,
+    /** The jar naming the worker's fix for Kotlin's value-class bug in snippets, which loads it as a compiler plugin; null when the session turned it off. */
+    val valueClassFixPlugin: String? = null,
     /** How long the worker waits with no snippet in flight before it exits. Only tests shorten it; nothing an agent passes reaches it. */
     val idleLimitMillis: Long = 15 * 60 * 1000L
 )

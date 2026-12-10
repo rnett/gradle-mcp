@@ -228,8 +228,9 @@ val testParallelism = if (isCI) "4" else "10"
 tasks.test {
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", testParallelism)
     maxHeapSize = "2g"
-    // KotlinLinesCatalogTest reads the catalog's Kotlin lines.
+    // KotlinLinesCatalogTest reads the catalog's Kotlin lines and finds each line's test class in the integration tests.
     inputs.file("gradle/libs.versions.toml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("versionCatalog")
+    inputs.dir("src/integrationTest/kotlin").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("integrationTestSources")
 }
 
 // The tests of OS-specific code, the only ones CI runs on Windows and macOS. Not part of check: test already runs them.
@@ -441,9 +442,12 @@ buildConfig {
     sourceSets.named("testFixtures") {
         useKotlinOutput { internalVisibility = false }
         buildConfigField("KOTLIN_VERSION", libs.versions.kotlin.get())
-        buildConfigField("KOTLIN_2_2_VERSION", libs.versions.kotlinLine22.get())
-        buildConfigField("KOTLIN_2_3_VERSION", libs.versions.kotlinLine23.get())
-        buildConfigField("KOTLIN_2_4_VERSION", libs.versions.kotlinLine24.get())
+        buildConfigField("KOTLIN_2_2_0_VERSION", libs.versions.kotlinLine22r0.get())
+        buildConfigField("KOTLIN_2_2_20_VERSION", libs.versions.kotlinLine22r20.get())
+        buildConfigField("KOTLIN_2_3_0_VERSION", libs.versions.kotlinLine23r0.get())
+        buildConfigField("KOTLIN_2_3_20_VERSION", libs.versions.kotlinLine23r20.get())
+        buildConfigField("KOTLIN_2_4_0_VERSION", libs.versions.kotlinLine24r0.get())
+        buildConfigField("KOTLIN_2_4_20_VERSION", libs.versions.kotlinLine24r20.get())
         buildConfigField("KOTLINX_SERIALIZATION_VERSION", libs.versions.kotlinxSerializationJson.get())
         buildConfigField("SLF4J_VERSION", libs.versions.slf4j.get())
         buildConfigField("GUAVA_VERSION", libs.versions.guava.get())
@@ -466,9 +470,10 @@ buildConfig {
     // need to manage manually
     buildConfigField("REPL_WORKER_JAR", "repl-worker.jar")
     buildConfigField("REPL_API_JAR", "repl-api.jar")
-    buildConfigField("BUNDLED_JARS", "repl-worker.jar,repl-api.jar")
+    buildConfigField("REPL_VALUE_CLASS_FIX_JAR", "repl-value-class-fix.jar")
+    buildConfigField("BUNDLED_JARS", "repl-worker.jar,repl-api.jar,repl-value-class-fix.jar")
     // The REPL's floor: the Kotlin a session compiles with when the project's is older or its source set has no Kotlin.
-    buildConfigField("REPL_FALLBACK_KOTLIN_VERSION", libs.versions.kotlinLine22.get())
+    buildConfigField("REPL_FALLBACK_KOTLIN_VERSION", libs.versions.kotlinLine22r20.get())
     // The worker's libraries as `group:module:version`, `;`-separated, which the project's Gradle resolves beside the session's compiler.
     buildConfigField("REPL_WORKER_DEPENDENCIES", replWorkerRuntimeClasspath.flatMap { it.incoming.resolutionResult.rootComponent }.map { root ->
         val components = mutableSetOf<ResolvedComponentResult>()
@@ -496,6 +501,9 @@ tasks.processResources {
     }
     from(project(":repl-api").tasks.named("jar")) {
         rename { "repl-api.jar" }
+    }
+    from(project(":repl-worker").tasks.named("valueClassFixJar")) {
+        rename { "repl-value-class-fix.jar" }
     }
 }
 

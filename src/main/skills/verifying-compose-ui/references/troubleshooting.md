@@ -39,7 +39,7 @@ The theme wasn't pinned, so the content followed the operating system's dark or 
 
 ## `NoSuchMethodError` for a function an earlier snippet declared
 
-On some Kotlin versions, 2.4 and 2.5 among them, a later snippet can't call a function an earlier snippet declared when its parameters are value classes, such as `Color`, `Dp` or `Size`; the error names the function with a mangled suffix, like `contrast--OWjLjI(long, long)`. Give a function you'll call again plain parameters (`Float`, `Int`, `Long`) and convert inside it, or declare it in the snippet that calls it.
+From Kotlin 2.3.20, a later snippet can't use what an earlier snippet declared with a value class, such as `Color`, `Dp` or `Size`, in its signature; the error names the function with a mangled suffix, like `contrast--OWjLjI(long, long)`. `start` works around this by default, so you see it only when the session was started with `valueClassFix` set to `false`, or when `start` reported a compiler plugin failing to load, which takes the fix down with it. Fix or drop the plugin that failed and `start` again with the fix on; if you can't, give a function you'll call again plain parameters (`Float`, `Int`, `Long`) and convert inside it, or declare it in the snippet that calls it.
 
 ## `The compiler failed on this snippet: java.util.NoSuchElementException: List is empty`
 

@@ -43,7 +43,7 @@ class KotlinDslReplIntegrationTest : BaseReplIntegrationTest() {
 
     @Test
     fun `a snippet using a Gradle Action with a receiver compiles`() = runTest(timeout = 10.minutes) {
-        assertEquals(TestFixturesBuildConfig.KOTLIN_2_2_VERSION, resolveEnvironment().config.kotlinVersion)
+        assertEquals(TestFixturesBuildConfig.KOTLIN_2_2_20_VERSION, resolveEnvironment().config.kotlinVersion)
 
         // `this` is the task only with sam-with-receiver; without it, the lambda has no receiver and this doesn't compile.
         runSnippet(
