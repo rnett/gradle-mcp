@@ -208,7 +208,7 @@ class KotlinScriptEvaluatorTest {
     @Test
     fun `test responder access`() = runTest {
         val evaluator = newEvaluator()
-        val result = evaluator.evaluate("markdown(\"test\")") // Using implicit receiver
+        val result = evaluator.evaluate("responder.markdown(\"test\")")
         assert(result is KotlinScriptEvaluator.EvalResult.Success)
     }
 
@@ -488,7 +488,7 @@ class KotlinScriptEvaluatorTest {
     @Test
     fun `test custom mime type`() = runTest {
         val evaluator = newEvaluator()
-        val result = evaluator.evaluate("render(\"test\", \"text/custom\")") // Using implicit receiver
+        val result = evaluator.evaluate("responder.render(\"test\", \"text/custom\")")
         assert(result is KotlinScriptEvaluator.EvalResult.Success)
         // Since respond calls evaluator.renderResult, and the script's call to responder.render
         // will go to the mockResponder which does nothing, this test doesn't check the data.
@@ -568,9 +568,9 @@ class KotlinScriptEvaluatorTest {
         val failed = evaluator.evaluate(
             """
             $unencodableImageSnippet
-            render(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB))
+            responder.render(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB))
             val declared = 1
-            render(floatImage)
+            responder.render(floatImage)
             """.trimIndent()
         )
         assert(
@@ -588,14 +588,14 @@ class KotlinScriptEvaluatorTest {
         val sent = mutableListOf<ReplResponse>()
         val evaluator = newEvaluator(sender = { sent += it })
 
-        val failed = evaluator.evaluate("render(\"x\", \"image/png\")")
+        val failed = evaluator.evaluate("responder.render(\"x\", \"image/png\")")
         assert(failed is KotlinScriptEvaluator.EvalResult.RuntimeError && failed.message.startsWith("An image type takes the image's bytes, not java.lang.String")) { "$failed" }
-        val failedNull = evaluator.evaluate("render(null, \"image/png\")")
+        val failedNull = evaluator.evaluate("responder.render(null, \"image/png\")")
         assert(failedNull is KotlinScriptEvaluator.EvalResult.RuntimeError && failedNull.message.startsWith("An image type takes the image's bytes, not null")) { "$failedNull" }
         assert(sent.isEmpty()) { "$sent" }
 
-        assert(evaluator.evaluate("render(byteArrayOf(1, 2), \"image/png\")") is KotlinScriptEvaluator.EvalResult.Success)
-        assert(evaluator.evaluate("render(\"x\", \"text/custom\")") is KotlinScriptEvaluator.EvalResult.Success)
+        assert(evaluator.evaluate("responder.render(byteArrayOf(1, 2), \"image/png\")") is KotlinScriptEvaluator.EvalResult.Success)
+        assert(evaluator.evaluate("responder.render(\"x\", \"text/custom\")") is KotlinScriptEvaluator.EvalResult.Success)
         assert(sent == listOf(ReplResponse.Data("AQI=", "image/png"), ReplResponse.Data("x", "text/custom"))) { "$sent" }
     }
 

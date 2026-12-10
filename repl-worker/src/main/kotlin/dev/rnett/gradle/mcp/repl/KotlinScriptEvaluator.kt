@@ -28,7 +28,6 @@ import kotlin.script.experimental.api.ScriptEvaluationConfiguration
 import kotlin.script.experimental.api.SourceCode
 import kotlin.script.experimental.api.compilerOptions
 import kotlin.script.experimental.api.defaultImports
-import kotlin.script.experimental.api.implicitReceivers
 import kotlin.script.experimental.api.repl
 import kotlin.script.experimental.host.ScriptingHostConfiguration
 import kotlin.script.experimental.jvm.baseClassLoader
@@ -83,8 +82,9 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
         compilerOptions.append(config.compilerPluginOptions.distinct().map { "plugin:${it.pluginId}:${it.optionName}=${it.value}" }.flatMap { listOf("-P", it) })
         compilerOptions.append(config.compilerArgs)
 
+        // Not also an implicit receiver: before Kotlin 2.3.20 the compiler crashes on a snippet function that binds one,
+        // as `runCatching { }` and other extensions on any type do.
         defaultImports("${GlobalResponder::class.java.name}.responder")
-        implicitReceivers(Responder::class)
     }
 
     private val evaluationConfiguration = ScriptEvaluationConfiguration {
@@ -92,7 +92,6 @@ class KotlinScriptEvaluator(val config: ReplConfig, val responseSender: (ReplRes
             baseClassLoader(executionClassLoader)
             loadDependencies(true)
         }
-        implicitReceivers(responder)
     }
 
     private val rootDisposable = Disposer.newDisposable("KotlinScriptEvaluator")

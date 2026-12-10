@@ -263,7 +263,7 @@ abstract class KotlinLineReplIntegrationTest(
                 fun measure(d: Duration): Long
             }
             fun useMeasurer(m: Measurer) = m.measure(3.seconds)
-            fun parsed(s: String): Result<Int> = s.toIntOrNull()?.let { Result.success(it) } ?: Result.failure(NumberFormatException(s))
+            fun parsed(s: String): Result<Int> = runCatching { s.toInt() }
             """.trimIndent()
         )
         // On its own, since without the fix these two clash in the snippet that declares them.
