@@ -62,7 +62,7 @@ class ReplTools(
         val envSource: EnvSource = EnvSource.INHERIT,
         @Description("Annotations to opt in to, such as `kotlinx.coroutines.ExperimentalCoroutinesApi`.")
         val optIn: List<String> = emptyList(),
-        @Description("The Kotlin snippet to execute. Required for `run`.")
+        @Description("The Kotlin snippet to execute. Required for `run`. It compiles with the project's compiler plugins but not its annotation processors (KSP, kapt or Java), so a class it declares gets no generated code; put such a class, like a Room entity, a Dagger component or a Moshi `@JsonClass`, in the project's sources and call `start` with the session's ID to pick it up.")
         val code: String? = null,
         @Description("From Kotlin 2.3.20, a snippet can't use anything an earlier snippet declared with a value class in its signature, such as a function taking Compose's `Color` or `Dp`, or a `val` holding a `Duration`: it fails with `NoSuchMethodError` on a mangled name. `start` works around it by default with a small compiler plugin, which on Kotlin 2.2 also stops Compose's compiler crashing on a call to a constructor an earlier snippet declared. Set to `false` if `start` reports `ValueClassFixRegistrar` failing to load, or snippets fail inside `ValueClassFixIrExtension`.")
         val valueClassFix: Boolean = true

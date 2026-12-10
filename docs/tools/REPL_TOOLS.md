@@ -87,7 +87,7 @@ Each session is known by the ID `start` returns, so agents sharing the server ea
         "string",
         "null"
       ],
-      "description": "The Kotlin snippet to execute. Required for `run`."
+      "description": "The Kotlin snippet to execute. Required for `run`. It compiles with the project's compiler plugins but not its annotation processors (KSP, kapt or Java), so a class it declares gets no generated code; put such a class, like a Room entity, a Dagger component or a Moshi `@JsonClass`, in the project's sources and call `start` with the session's ID to pick it up."
     },
     "valueClassFix": {
       "type": "boolean",

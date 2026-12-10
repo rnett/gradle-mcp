@@ -4,7 +4,7 @@ description: Runs Kotlin snippets against a project's own classes and dependenci
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.4.2"
+  version: "1.5.0"
 ---
 
 # Running code in the project's runtime
@@ -20,6 +20,7 @@ metadata:
 - The worker runs on the project's JVM toolchain, or on the JVM running Gradle when the project sets none, with the default heap; nothing caps it below that.
 - Only the injected `responder` is imported for you. Import project and library classes explicitly; wildcard imports work.
 - Snippets compile with the project's own Kotlin compiler, its compiler arguments and its plugins, so compiler-plugin code (serialization, Compose) behaves as it does in the build. A project older than Kotlin 2.2, or a source set with no Kotlin, compiles with Kotlin 2.2 instead, at the project's language and API versions, with Kotlin's own plugins moved to 2.2; a third-party plugin built for the older compiler may not load in it. The first session on a Kotlin version this machine hasn't built with downloads that compiler through the project's repositories. `start` lists anything the compiler couldn't set up, such as a plugin that didn't load. Pass `optIn` for experimental APIs the source set doesn't already opt into; on Kotlin 2.2, an annotation on a snippet's top-level expression (`@OptIn(X::class) call()`) crashes the compiler with `List is empty`, so opt in through `start` or annotate a declaration instead.
+- Annotation processors (KSP, kapt or Java's) don't run on snippet code; only compiler plugins do. A class a snippet declares for a processor gets no generated code, and fails the way a missing processor would: Moshi's "Failed to find the generated JsonAdapter class", Room's "_Impl does not exist", or an unresolved `Dagger…` or `create`. Classes already in the project's sources work, since the code generated for them is on the classpath. For a new class, use the library's reflective route where it has one (Moshi's `KotlinJsonAdapterFactory`, Retrofit, `arrow-optics-reflect`); otherwise put the class in the sources, with the developer's approval, call `start` with your `sessionId`, and use that class from snippets rather than redeclaring it.
 - Snippets see only the source set's classpath and the `responder`, nothing of the worker's own: a library the project doesn't have, such as kotlinx-coroutines, is an unresolved reference until you add it with `additionalDependencies`.
 
 ## Choosing the source set
