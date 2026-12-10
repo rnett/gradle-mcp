@@ -137,24 +137,61 @@ class GradleBuildLookupConsolePagingTest : BaseMcpServerTest() {
         val output = readConsole(id)
         val window = window(output)
 
-        assertTrue(window.length < MAX_TEXT_PAGE_CHARS, "window was ${window.length} characters")
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
         assertTrue(window.endsWith("Line 20 ${"x".repeat(2_000)}"), "the tail should end with the last line")
         assertContains(output, "of 20")
     }
 
     @Test
     fun `an unlimited read from an offset stops at the budget and names a concrete limit`() = runTest {
-        val longLines = (1..50).joinToString("") { "Line $it ${"x".repeat(2_000)}\n" }
+        // Long enough that the budget cuts the page, short enough that it holds more lines than the offset.
+        val longLines = (1..50).joinToString("") { "Line $it ${"x".repeat(500)}\n" }
         val id = storeBuild(longLines)
 
         val output = readConsole(id, offset = 5, limit = Int.MAX_VALUE)
         val window = window(output)
         val shown = window.lines().size
 
-        assertTrue(window.length < MAX_TEXT_PAGE_CHARS, "window was ${window.length} characters")
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
         assertTrue(window.startsWith("Line 6 "), "the window should start at offset 5")
         assertContains(output, "To see later lines, use: `offset=${5 + shown}`, `limit=$shown`")
         assertContains(output, "To see earlier lines, use: `offset=0`, `limit=5`")
+    }
+
+    /** Calls `query_build` for the console lines matching [query]. */
+    private suspend fun searchConsole(buildId: BuildId, query: String, outputFile: String? = null): String {
+        val response = server.client.callTool("query_build", buildJsonObject {
+            put("buildId", buildId.id)
+            put("kind", "CONSOLE")
+            put("query", query)
+            outputFile?.let { put("outputFile", it) }
+        }) as CallToolResult
+        return requireNotNull((response.content.first() as TextContent).text)
+    }
+
+    @Test
+    fun `a search whose matches are long stops under 10 KB and offers the next offset`() = runTest {
+        val longLines = (1..20).joinToString("") { "Line $it ${"語".repeat(500)}\n" }
+        val id = storeBuild(longLines)
+
+        val output = searchConsole(id, "Line")
+
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
+        val shown = Regex("""Showing matched lines 1 to (\d+) of 20\.""").find(output)?.groupValues?.get(1)?.toInt()
+        assertTrue(shown != null && shown < 20, output.takeLast(300))
+        assertContains(output, "`offset=$shown`, `limit=20`")
+    }
+
+    @Test
+    fun `a search written to outputFile holds every match`() = runTest {
+        val longLines = (1..20).joinToString("") { "Line $it ${"語".repeat(500)}\n" }
+        val id = storeBuild(longLines)
+        val file = Path(tempDir.toString(), "matches.txt")
+
+        searchConsole(id, "Line", outputFile = file.toString())
+        val content = file.readText()
+
+        assertEquals((1..20).map { "$it: Line $it" }, content.lines().filter { it.contains(": Line ") }.map { it.substringBefore(" 語") })
     }
 
     @Test

@@ -63,7 +63,7 @@ With no arguments it lists the sections and their tags. Search with `query`, the
           "maximum": 2147483647
         }
       },
-      "description": "Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a search shows 20 results."
+      "description": "Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 10 KB with the next offset in the output, and a search shows 20 results."
     }
   },
   "required": [],

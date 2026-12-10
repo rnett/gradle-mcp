@@ -39,7 +39,7 @@ class PaginationTest {
 
     @Test
     fun `a line longer than the budget still comes back whole`() {
-        val longLine = "x".repeat(MAX_TEXT_PAGE_CHARS + 10)
+        val longLine = "x".repeat(MAX_TEXT_PAGE_BYTES + 10)
         val page = pageLines("$longLine\nnext", PaginationInput.ALL_LINES)
 
         assertEquals(longLine, page.window)
@@ -47,12 +47,25 @@ class PaginationTest {
     }
 
     @Test
-    fun `a page of items stops before the item that would pass maxChars`() {
+    fun `a page of multi-byte lines stops within the budget in bytes`() {
+        // Each line is 100 characters but 300 bytes of UTF-8, so a count of characters would take three times too many.
+        val text = List(200) { "語".repeat(100) }.joinToString("\n")
+
+        val page = pageLines(text, PaginationInput.ALL_LINES)
+
+        val shown = page.window.lines().size
+        assertTrue(page.window.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Window was ${page.window.utf8Size()} bytes")
+        assertEquals(MAX_TEXT_PAGE_BYTES / 301, shown)
+        assertContains(page.footer, "`offset=$shown`, `limit=$shown`")
+    }
+
+    @Test
+    fun `a page of items stops before the item that would pass maxBytes`() {
         val items = List(10) { "$it".repeat(80) }
 
-        val output = component.paginate(items, PaginationInput(limit = 10), itemName = "rows", maxChars = 300)
+        val output = component.paginate(items, PaginationInput(limit = 10), itemName = "rows", maxBytes = 300)
 
-        assertTrue(output.length <= 300, "Output was ${output.length} characters:\n$output")
+        assertTrue(output.utf8Size() <= 300, "Output was ${output.utf8Size()} bytes:\n$output")
         assertContains(output, items[1])
         assertFalse(output.contains(items[2]), "Output:\n$output")
         assertContains(output, "rows 1 to 2 of 10")
@@ -60,18 +73,40 @@ class PaginationTest {
     }
 
     @Test
-    fun `an item longer than maxChars on its own is cut at a line and says so`() {
+    fun `a page of items stops within the page budget by default`() {
+        val items = List(20) { "é".repeat(1_000) }
+
+        val output = component.paginate(items, PaginationInput.DEFAULT_ITEMS, itemName = "rows")
+
+        assertTrue(output.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Output was ${output.utf8Size()} bytes")
+        assertContains(output, "rows 1 to 4 of 20")
+        assertContains(output, "`offset=4`, `limit=20`")
+    }
+
+    @Test
+    fun `an item longer than maxBytes on its own is cut at a line and says so`() {
         val big = List(100) { "line $it" }.joinToString("\n")
 
-        val output = component.paginate(listOf(big, "next"), PaginationInput.DEFAULT_ITEMS, itemName = "rows", maxChars = 400, cutHint = " Narrow it.") { it }
+        val output = component.paginate(listOf(big, "next"), PaginationInput.DEFAULT_ITEMS, itemName = "rows", maxBytes = 400, cutHint = " Narrow it.") { it }
 
-        assertTrue(output.length <= 400, "Output was ${output.length} characters:\n$output")
+        assertTrue(output.utf8Size() <= 400, "Output was ${output.utf8Size()} bytes:\n$output")
         assertTrue(output.startsWith("line 0\nline 1\n"), "Output:\n$output")
         assertContains(output, "\n[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to. Narrow it.]")
         assertFalse(output.contains("line 99"), "Output:\n$output")
         assertFalse(output.contains("\nnext"), "Output:\n$output")
         assertContains(output, "rows 1 to 1 of 2")
         assertContains(output, "`offset=1`")
+    }
+
+    @Test
+    fun `a one-line item longer than maxBytes still comes back whole, without the cut note`() {
+        val longLine = "x".repeat(20_000)
+
+        val output = component.paginate(listOf(longLine, "next"), PaginationInput.DEFAULT_ITEMS, itemName = "rows") { it }
+
+        assertTrue(output.startsWith("$longLine\n"), "Output started: ${output.take(100)}")
+        assertFalse(output.contains("[Cut here:"), "Output ended: ${output.takeLast(300)}")
+        assertContains(output, "rows 1 to 1 of 2")
     }
 
     @Test

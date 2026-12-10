@@ -6,8 +6,9 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleConfigurationDependencies
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleProjectDependencies
-import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
+import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_BYTES
 import dev.rnett.gradle.mcp.tools.PaginationInput
+import dev.rnett.gradle.mcp.tools.utf8Size
 import io.mockk.mockk
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -769,14 +770,14 @@ class GradleDependencyFormatterTest {
     )
 
     @Test
-    fun `a page of large projects stops before 30,000 characters and the next page carries on`() {
-        // About 12,000 characters each, so three would pass the limit.
-        val report = GradleDependencyReport(List(5) { projectWithDependencies(":p$it", 300) })
+    fun `a page of large projects stops under 10 KB and the next page carries on`() {
+        // About 3,600 bytes each, so three would pass the limit.
+        val report = GradleDependencyReport(List(5) { projectWithDependencies(":p$it", 90) })
 
         val first = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
         val second = tools.formatDependencyReport(report, PaginationInput(offset = 2))
 
-        assertTrue(first.length <= MAX_TEXT_PAGE_CHARS, "First page was ${first.length} characters")
+        assertTrue(first.utf8Size() <= MAX_TEXT_PAGE_BYTES, "First page was ${first.utf8Size()} bytes")
         assertTrue(first.contains("Project: :p1\n") && !first.contains("Project: :p2\n"), "Output:\n$first")
         assertTrue(first.contains("Showing projects 1 to 2 of 5.\nTo see more results, use: `offset=2`, `limit=20`."), "Output:\n$first")
         assertTrue(second.contains("Project: :p2\n"), "Output:\n$second")
@@ -788,7 +789,7 @@ class GradleDependencyFormatterTest {
 
         val result = tools.formatDependencyReport(report, PaginationInput.DEFAULT_ITEMS)
 
-        assertTrue(result.length <= MAX_TEXT_PAGE_CHARS, "Page was ${result.length} characters")
+        assertTrue(result.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Page was ${result.utf8Size()} bytes")
         assertTrue(result.contains("Project: :big\n"), "Output:\n$result")
         assertFalse(result.contains("library-number-1999"), "Output:\n$result")
         assertTrue(
@@ -799,12 +800,12 @@ class GradleDependencyFormatterTest {
     }
 
     @Test
-    fun `a page of the updates-only list stops before 30,000 characters`() {
+    fun `a page of the updates-only list stops under 10 KB`() {
         val report = updatesReport(*Array(1000) { GradleDependency(id = "com.example:library-number-$it:1.0", group = "com.example", name = "library-number-$it", version = "1.0", latestVersion = "2.0", updatesChecked = true) })
 
         val result = tools.formatUpdatesSummary(report, PaginationInput(limit = 1000))
 
-        assertTrue(result.length <= MAX_TEXT_PAGE_CHARS, "Page was ${result.length} characters")
+        assertTrue(result.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Page was ${result.utf8Size()} bytes")
         assertTrue(result.contains("To see more results"), "Output:\n${result.takeLast(1000)}")
     }
 }

@@ -70,7 +70,7 @@ class DependencySourceTools(
         val forceDownload: Boolean = false,
         @Description("Asks Gradle for the scope's dependencies again instead of using the last answer. Use after the project's dependencies change.")
         val fresh: Boolean = false,
-        @Description("Which lines to show: `offset` is the zero-based first line and `limit` the number of lines, and a range needs both, since `offset` alone gives 20 lines. Left out, a file is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a directory or package listing shows 100 lines.")
+        @Description("Which lines to show: `offset` is the zero-based first line and `limit` the number of lines, and a range needs both, since `offset` alone gives 20 lines. Left out, a file is read whole, in pages of whole lines that stop before 10 KB with the next offset in the output, and a directory or package listing shows 100 lines.")
         val pagination: PaginationInput? = null
     )
 

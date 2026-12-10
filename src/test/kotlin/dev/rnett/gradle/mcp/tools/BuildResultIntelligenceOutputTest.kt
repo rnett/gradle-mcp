@@ -13,6 +13,7 @@ import io.mockk.mockk
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.ExperimentalUuidApi
@@ -133,6 +134,28 @@ class BuildResultIntelligenceOutputTest {
         assertContains(output, "Task Origins:")
         assertContains(output, "org.jetbrains.kotlin.jvm: 1")
         assertContains(output, "_unknown: 1")
+    }
+
+    @Test
+    fun `a full page of tasks stays under the result budget with many task origins`() {
+        val buildManager = mockk<BuildManager>(relaxed = true)
+        val tools = GradleBuildLookupTools(buildManager)
+
+        val taskResults = (0 until 300).associate { i ->
+            val path = ":module$i:compileKotlin"
+            path to TaskResult(path, BuildComponentOutcome.SUCCESS, 1.0.seconds, null, "com.example.convention.plugin${i % 60}")
+        }
+        val origins = (0 until 60).associate { "com.example.convention.plugin$it" to 5 }
+        val build = createBuild(taskResults = taskResults, taskOriginAggregation = origins)
+
+        val output = tools.getTasksOutput(
+            build,
+            GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TASKS, pagination = GradleBuildLookupTools.QueryPagination(limit = 300))
+        )
+
+        assertTrue(output.utf8Size() < 10_000, "Output was ${output.utf8Size()} bytes")
+        assertContains(output, "com.example.convention.plugin59: 5")
+        assertContains(output, "To see more results, use: `offset=")
     }
 
     @Test

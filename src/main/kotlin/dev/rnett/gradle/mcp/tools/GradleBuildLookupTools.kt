@@ -105,6 +105,9 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         val afterCall: Boolean = false
     )
 
+    /** A result written to `outputFile` is whole, so its lists aren't held to a page. */
+    private val QueryBuildArgs.pageBytes: Int get() = if (outputFile != null) Int.MAX_VALUE else MAX_TEXT_PAGE_BYTES
+
     private fun getLatestBuildsOutput(args: QueryBuildArgs, onlyCompleted: Boolean): String {
         val maxBuilds = args.pagination.limit
         val completed = buildResults.latestFinished(maxBuilds)
@@ -218,7 +221,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
                 }
             } else if (uniqueNames.size > 1) {
-                val paged = paginate(candidates, args.pagination.fromStart(), "test results") { tr ->
+                val paged = paginate(candidates, args.pagination.fromStart(), "test results", maxBytes = args.pageBytes) { tr ->
                     "${tr.fullName} | ${tr.status} | ${tr.executionDuration}"
                 }
                 return "Multiple tests match prefix '$query':\n$paged\nPlease provide a full test name to view details.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
@@ -249,7 +252,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             } else {
                 appendLine("Total matching results: ${matched.size}")
                 appendLine("Test | Outcome | Duration | Task | Metadata")
-                val paged = paginate(matched, args.pagination.fromStart(), "test results") { tr ->
+                val paged = paginate(matched, args.pagination.fromStart(), "test results", maxBytes = args.pageBytes) { tr ->
                     "${tr.fullName} | ${tr.status} | ${tr.executionDuration} | ${tr.taskPath ?: "N/A"} | ${tr.metadata.mapValues { if (it.value.length > 20) it.value.take(20) + " ... (truncated by gradle-mcp)" else it.value }}"
                 }
                 append(paged)
@@ -320,7 +323,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${result.id}') for full logs.")
                 }
             } else if (candidates.size > 1) {
-                val paged = paginate(candidates, args.pagination.fromStart(), "tasks") { task ->
+                val paged = paginate(candidates, args.pagination.fromStart(), "tasks", maxBytes = args.pageBytes) { task ->
                     "${task.path}${task.provenance?.let { " ($it)" } ?: ""} | ${task.outcome} | ${task.duration}"
                 }
                 return "Multiple tasks match prefix '$query':\n$paged\nPlease provide a full task path to view details.\nSee query_build(kind='CONSOLE', buildId='${result.id}') for full logs."
@@ -337,17 +340,20 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     appendLine("WARNING: Task output capturing failed for this build. Task outputs may be missing or incomplete.")
                     appendLine()
                 }
-                appendLine("Task Path | Outcome | Duration")
-                val paged = paginate(tasks, args.pagination.fromStart(), "tasks") { task ->
-                    "${task.path}${task.provenance?.let { " ($it)" } ?: ""} | ${task.outcome} | ${task.duration}"
-                }
-                append(paged)
-
-                if (result.taskOriginAggregation.isNotEmpty()) {
+                val origins = if (result.taskOriginAggregation.isEmpty()) "" else buildString {
                     appendLine()
                     appendLine("Task Origins:")
                     result.taskOriginAggregation.forEach { (plugin, count) -> appendLine("  $plugin: $count") }
                 }
+                // The origins list grows with the build's plugins, so the page gives up its room.
+                val pageBytes = args.pageBytes.let { if (it == Int.MAX_VALUE) it else it - origins.utf8Size() }
+
+                appendLine("Task Path | Outcome | Duration")
+                val paged = paginate(tasks, args.pagination.fromStart(), "tasks", maxBytes = pageBytes) { task ->
+                    "${task.path}${task.provenance?.let { " ($it)" } ?: ""} | ${task.outcome} | ${task.duration}"
+                }
+                append(paged)
+                append(origins)
 
                 if (tasks.any { it.path in tasksWithTests }) {
                     appendLine()
@@ -378,7 +384,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
         return buildString {
             appendLine("Id | Message")
-            val paged = paginate(failuresList, args.pagination.fromStart(), "failures") { (id, failure) ->
+            val paged = paginate(failuresList, args.pagination.fromStart(), "failures", maxBytes = args.pageBytes) { (id, failure) ->
                 "${id.id} : ${failure.message}"
             }
             append(paged)
@@ -440,7 +446,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
         return buildString {
             appendLine("Severity | Id | Display Name | Occurrences")
-            val paged = paginate(sortedProblems, args.pagination.fromStart(), "problems") { problem ->
+            val paged = paginate(sortedProblems, args.pagination.fromStart(), "problems", maxBytes = args.pageBytes) { problem ->
                 "${problem.definition.severity} | ${problem.definition.id} | ${problem.definition.displayName ?: "N/A"} | ${problem.numberOfOccurrences}"
             }
             append(paged)
@@ -473,7 +479,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
             val pagedLines = matchingLines.drop(offset).take(limit)
             val hasMore = offset + limit < matchingLines.size
-            return paginate(pagedLines, pagination, "matched lines", total = matchingLines.size, isAlreadyPaged = true, hasMore = hasMore)
+            return paginate(pagedLines, pagination, "matched lines", total = matchingLines.size, isAlreadyPaged = true, hasMore = hasMore, maxBytes = args.pageBytes)
         }
 
         if (args.outputFile != null) return output.removeSuffix("\n")
@@ -489,11 +495,12 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         if (offset != null && offset >= total) return "No lines found at the requested offset. Total lines: $total."
 
         val window = ArrayDeque<String>()
-        var chars = 0
+        var bytes = 0
         fun fitsBudget(line: String): Boolean {
-            val added = if (window.isEmpty()) line.length else line.length + 1
-            if (window.isNotEmpty() && chars + added > MAX_TEXT_PAGE_CHARS) return false
-            chars += added
+            val size = line.utf8Size()
+            val added = if (window.isEmpty()) size else size + 1
+            if (window.isNotEmpty() && bytes + added > MAX_TEXT_PAGE_BYTES) return false
+            bytes += added
             return true
         }
 

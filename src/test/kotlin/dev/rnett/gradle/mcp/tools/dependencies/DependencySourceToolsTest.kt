@@ -20,6 +20,7 @@ import dev.rnett.gradle.mcp.dependencies.search.SearchResult
 import dev.rnett.gradle.mcp.dependencies.search.SubPackageContents
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.tools.ToolNames
+import dev.rnett.gradle.mcp.tools.utf8Size
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -432,8 +433,8 @@ class DependencySourceToolsTest : BaseMcpServerTest() {
 
         val text = readFile("lib/Long.kt")
 
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
         val window = text.substringAfter("File: lib/Long.kt\n```\n").substringBefore("\n```")
-        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
         val shown = window.lines()
         assertTrue(shown.size < 2000)
         assertEquals(content.lines().take(shown.size), shown, "Window should be whole lines from the start")

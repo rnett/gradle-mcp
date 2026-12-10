@@ -11,11 +11,12 @@ import dev.rnett.gradle.mcp.gradle.GradleProjectPath
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.tools.GradleProjectRootInput
-import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
+import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_BYTES
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.ToolNames
 import dev.rnett.gradle.mcp.tools.paginate
 import dev.rnett.gradle.mcp.tools.resolve
+import dev.rnett.gradle.mcp.tools.utf8Size
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
@@ -141,7 +142,7 @@ class GradleDependencyTools(
 
             val pagedProjects = paginate(
                 report.projects, pagination, "projects",
-                maxChars = MAX_TEXT_PAGE_CHARS - length,
+                maxBytes = MAX_TEXT_PAGE_BYTES - utf8Size(),
                 cutHint = " Narrow the report with `configuration`, `sourceSet` or `dependency`."
             ) { project ->
                 buildString {
@@ -264,7 +265,7 @@ class GradleDependencyTools(
             appendNotChecked()
             appendUpdateCheckFailures(report)
             if (groupedUpdates.isNotEmpty()) {
-                val paged = paginate(groupedUpdates, pagination, "dependency updates", maxChars = MAX_TEXT_PAGE_CHARS - length) { (key, projectSourceSets) ->
+                val paged = paginate(groupedUpdates, pagination, "dependency updates", maxBytes = MAX_TEXT_PAGE_BYTES - utf8Size()) { (key, projectSourceSets) ->
                     buildString {
                         val (dependencyId, checkFailed) = key
                         // Get current/latest version from the first update for this dependencyId

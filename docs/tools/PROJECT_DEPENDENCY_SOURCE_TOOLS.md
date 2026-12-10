@@ -88,7 +88,7 @@ The output starts with the absolute path of the sources root. Use `search_depend
           "maximum": 2147483647
         }
       },
-      "description": "Which lines to show: `offset` is the zero-based first line and `limit` the number of lines, and a range needs both, since `offset` alone gives 20 lines. Left out, a file is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a directory or package listing shows 100 lines."
+      "description": "Which lines to show: `offset` is the zero-based first line and `limit` the number of lines, and a range needs both, since `offset` alone gives 20 lines. Left out, a file is read whole, in pages of whole lines that stop before 10 KB with the next offset in the output, and a directory or package listing shows 100 lines."
     }
   },
   "required": [],

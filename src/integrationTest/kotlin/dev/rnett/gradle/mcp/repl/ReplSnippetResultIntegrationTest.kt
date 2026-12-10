@@ -1,7 +1,7 @@
 package dev.rnett.gradle.mcp.repl
 
 import dev.rnett.gradle.mcp.fixtures.gradle.testKotlinProject
-import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_CHARS
+import dev.rnett.gradle.mcp.tools.utf8Size
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -66,7 +66,7 @@ class ReplSnippetResultIntegrationTest : BaseReplIntegrationTest() {
         )
 
         assertFalse(isError, text)
-        assertTrue(text.length <= MAX_TEXT_PAGE_CHARS, "The result should fit a page, but was ${text.length} characters")
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, but was ${text.utf8Size()}")
         assertTrue(text.startsWith("STDOUT: ppp"), "The printed output's start should be kept: ${text.take(100)}")
         assertTrue("[Cut here: " in text, "The result should say it was cut")
         assertTrue("THE_END" in text.takeLast(100), "The value's end should be kept: ${text.takeLast(100)}")

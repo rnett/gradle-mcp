@@ -74,8 +74,8 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         val content = numberedLines(2000)
         val text = readPage("javadoc/index-all.md", content)
 
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
         val window = text.substringBefore("\n---\nPagination:")
-        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
         val shown = window.lines()
         assertEquals(content.lines().take(shown.size), shown)
         assertTrue(text.contains("Showing lines 1 to ${shown.size} of 2000."), text.takeLast(300))
@@ -87,8 +87,8 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         val content = "# Section: big (Big)\n\n" + numberedLines(2000)
         val text = readPage("userguide/page.md#big", content)
 
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
         val window = text.substringBefore("\n---\nPagination:")
-        assertTrue(window.length <= 30_000, "Window should stay within 30,000 characters, was ${window.length}")
         assertTrue(window.startsWith("# Section: big (Big)"))
         val shown = window.lines().size
         assertTrue(text.contains("`offset=$shown`, `limit=$shown`"), text.takeLast(300))
@@ -131,6 +131,32 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         assertTrue(text.contains("### title3"))
         assertTrue(!text.contains("### title1"))
         assertTrue(text.contains("Showing matches 2 to 3 of 5"))
+    }
+
+    @Test
+    fun `gradle_docs stops a search with long results under 10 KB and offers the next offset`() = runTest {
+        val results = (1..20).map { i ->
+            DocsSearchResult("title$i", "path$i", "snippet $i ".padEnd(1_500, 'x'), "tag$i")
+        }
+
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.searchDocs("long", any())
+            }
+        } returns DocsSearchResponse(results)
+
+        val response = server.client.callTool(
+            ToolNames.GRADLE_DOCS, buildJsonObject {
+                put("query", "long")
+            }
+        ) as CallToolResult
+
+        val text = (response.content.first() as TextContent).text!!
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
+        val shown = Regex("""Showing matches 1 to (\d+) of 20\.""").find(text)?.groupValues?.get(1)?.toInt()
+        assertTrue(shown != null && shown in 1 until 20, text.takeLast(300))
+        assertTrue(text.contains("`offset=$shown`, `limit=20`"), text.takeLast(300))
+        assertTrue(text.contains("### title$shown") && !text.contains("### title${shown + 1}\n"), "Only the shown matches should be listed")
     }
 
     @Test

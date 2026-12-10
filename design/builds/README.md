@@ -61,7 +61,7 @@ The agent controls the build's environment: whether it inherits the server's env
 - **Tasks**: each task's outcome, the verbatim reason Gradle gave for skipping it, and the plugin or build script that registered it.
 - **Tests**: pass, fail and skip counts, failed tests grouped by suite, each test's output and stack trace, filtering by task, and tests still running or interrupted by a cancel shown as such.
 - **Failures** and **problems**: Gradle's failures and its problems report. For a failed build, the problems report is where an agent looks before reading build files.
-- **Console**: the last lines by default, lines matching a regex with their line numbers, or the whole console written to a file. A range of lines is read by an `offset` counted from the first line, `0` included, and the last lines by leaving `offset` out; each page says which lines it shows out of how many, names the offset of the lines before it, and stops before 30,000 characters.
+- **Console**: the last lines by default, lines matching a regex with their line numbers, or the whole console written to a file. A range of lines is read by an `offset` counted from the first line, `0` included, and the last lines by leaving `offset` out; each page says which lines it shows out of how many, names the offset of the lines before it, and stays under 10 KB.
 
 A name or prefix that matches exactly one item expands it; an exact name wins over longer names it is a prefix of. A finished build that wrote a configuration-cache report gives the report's path for the agent to open.
 

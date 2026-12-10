@@ -30,7 +30,7 @@ class GradleDocsTools(
         val version: String? = null,
         @Description("The project whose wrapper version picks the docs when `version` is left out. Defaults to `GRADLE_MCP_PROJECT_ROOT`.")
         val projectRoot: GradleProjectRootInput? = null,
-        @Description("Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 30,000 characters with the next offset in the output, and a search shows 20 results.")
+        @Description("Which lines of a page, or which search results, to show: `offset` is the zero-based first one and `limit` the count, and a range needs both, since `offset` alone gives 20. Left out, a page is read whole, in pages of whole lines that stop before 10 KB with the next offset in the output, and a search shows 20 results.")
         val pagination: PaginationInput? = null
     )
 
