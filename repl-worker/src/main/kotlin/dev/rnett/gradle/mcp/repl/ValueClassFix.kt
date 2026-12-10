@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalCompilerApi::class)
+@file:OptIn(ExperimentalCompilerApi::class, UnsafeDuringIrConstructionAPI::class)
 
 package dev.rnett.gradle.mcp.repl
 
@@ -7,13 +7,16 @@ import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.KotlinCompilerVersion
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOriginImpl
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
 /**
- * Loads [ValueClassFixIrExtension]. The server's `repl-value-class-fix.jar` names it, and the worker passes that jar to
- * `-Xplugin` ahead of the project's plugins (design/invariants.md, "Project runtime").
+ * Loads [ValueClassFixIrExtension], and on Kotlin 2.2 [ExtraConstructorArgumentFixIrExtension]. The server's
+ * `repl-value-class-fix.jar` names it, and the worker passes that jar to `-Xplugin` ahead of the project's plugins
+ * (design/invariants.md, "Project runtime").
  */
 class ValueClassFixRegistrar : CompilerPluginRegistrar() {
     override val pluginId: String = "dev.rnett.gradle.mcp.repl.value-class-fix"
@@ -21,6 +24,9 @@ class ValueClassFixRegistrar : CompilerPluginRegistrar() {
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         KotlinReplApi.registerIrGenerationExtension(this, ValueClassFixIrExtension())
+        if (KotlinCompilerVersion.getVersion()?.startsWith("2.2.") == true) {
+            KotlinReplApi.registerIrGenerationExtension(this, ExtraConstructorArgumentFixIrExtension())
+        }
     }
 }
 

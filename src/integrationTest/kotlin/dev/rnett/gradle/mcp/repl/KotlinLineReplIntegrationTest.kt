@@ -257,8 +257,6 @@ abstract class KotlinLineReplIntegrationTest(
                 fun widen(by: Dp) = (width + by).value
             }
             data class Swatch(val color: Color)
-            fun panelOf(width: Dp) = Panel(width)
-            fun swatchOf(color: Color) = Swatch(color)
             interface Measurer {
                 fun measure(d: Duration): Long
             }
@@ -275,11 +273,7 @@ abstract class KotlinLineReplIntegrationTest(
         )
     }
 
-    /**
-     * [onKotlin22]: the snippet to run before Kotlin 2.3.0 instead, building the class an earlier snippet declared through that
-     * snippet's factory, since Kotlin 2.2's Compose compiler crashes on the constructor call (design/known-issues.md).
-     */
-    class ValueClassCase(val name: String, val snippet: String, val expected: String, val onKotlin22: String? = null) {
+    class ValueClassCase(val name: String, val snippet: String, val expected: String) {
         override fun toString() = name
     }
 
@@ -289,23 +283,13 @@ abstract class KotlinLineReplIntegrationTest(
         ValueClassCase("a return type", "makeU(9).toString()", "9"),
         ValueClassCase("a default argument", "withDefault()", "7"),
         ValueClassCase("a top-level val", "heldDp.value", "5.0"),
-        ValueClassCase(
-            "a snippet class's method",
-            "import androidx.compose.ui.unit.dp\nPanel(3.dp).widen(1.dp)",
-            "4.0",
-            onKotlin22 = "import androidx.compose.ui.unit.dp\npanelOf(3.dp).widen(1.dp)"
-        ),
-        ValueClassCase(
-            "a snippet class's property",
-            "import androidx.compose.ui.unit.dp\nPanel(3.dp).width.value",
-            "3.0",
-            onKotlin22 = "import androidx.compose.ui.unit.dp\npanelOf(3.dp).width.value"
-        ),
+        // On Kotlin 2.2 these three also show the worker's fix for KT-80062, which made Compose crash on the constructor calls.
+        ValueClassCase("a snippet class's method", "import androidx.compose.ui.unit.dp\nPanel(3.dp).widen(1.dp)", "4.0"),
+        ValueClassCase("a snippet class's property", "import androidx.compose.ui.unit.dp\nPanel(3.dp).width.value", "3.0"),
         ValueClassCase(
             "a data class property, its copy and component1",
             "import androidx.compose.ui.graphics.Color\nSwatch(Color.Red).copy(color = Color.Blue).component1() == Color.Blue",
-            "true",
-            onKotlin22 = "import androidx.compose.ui.graphics.Color\nswatchOf(Color.Red).copy(color = Color.Blue).component1() == Color.Blue"
+            "true"
         ),
         ValueClassCase(
             "a snippet interface's method, implemented in a later snippet",
@@ -320,7 +304,7 @@ abstract class KotlinLineReplIntegrationTest(
     @MethodSource("valueClassCases")
     @Order(8)
     fun `a later snippet uses what an earlier one declared with a library value class`(case: ValueClassCase) = runTest(timeout = 10.minutes) {
-        val response = callRun(case.onKotlin22?.takeIf { isBefore(2, 3, 0) } ?: case.snippet)
+        val response = callRun(case.snippet)
         assertTrue(response.isError != true, "${case.name}: the snippet failed: ${response.text}")
         assertEquals(case.expected, response.text.trim(), case.name)
     }

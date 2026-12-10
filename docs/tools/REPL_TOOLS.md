@@ -91,7 +91,7 @@ Each session is known by the ID `start` returns, so agents sharing the server ea
     },
     "valueClassFix": {
       "type": "boolean",
-      "description": "From Kotlin 2.3.20, a snippet can't use anything an earlier snippet declared with a value class in its signature, such as a function taking Compose's `Color` or `Dp`, or a `val` holding a `Duration`: it fails with `NoSuchMethodError` on a mangled name. `start` works around it by default with a small compiler plugin. Set to `false` if `start` reports `ValueClassFixRegistrar` failing to load, or snippets fail inside `ValueClassFixIrExtension`."
+      "description": "From Kotlin 2.3.20, a snippet can't use anything an earlier snippet declared with a value class in its signature, such as a function taking Compose's `Color` or `Dp`, or a `val` holding a `Duration`: it fails with `NoSuchMethodError` on a mangled name. `start` works around it by default with a small compiler plugin, which on Kotlin 2.2 also stops Compose's compiler crashing on a call to a constructor an earlier snippet declared. Set to `false` if `start` reports `ValueClassFixRegistrar` failing to load, or snippets fail inside `ValueClassFixIrExtension`."
     }
   },
   "required": [
