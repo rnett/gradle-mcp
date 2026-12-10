@@ -6,9 +6,13 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SkillToolsTest : BaseMcpServerTest() {
@@ -145,6 +149,34 @@ class SkillToolsTest : BaseMcpServerTest() {
 
         assertTrue(skillFile.exists())
         assertTrue(skillFile.readText() != "author: https://github.com/rnett/gradle-mcp", "Content should be overwritten")
+    }
+
+    @Test
+    fun `a failure partway through an install leaves the old copies in place`() {
+        val targetDir = tempDir.resolve("failed_install_test").toFile()
+        val oldContent = "author: https://github.com/rnett/gradle-mcp\nOLD COPY"
+        expectedInventory.forEach { skillName ->
+            File(targetDir, skillName).mkdirs()
+            File(targetDir, "$skillName/SKILL.md").writeText(oldContent)
+        }
+
+        val zipBytes = javaClass.classLoader.getResourceAsStream("skills.zip")!!.use { it.readBytes() }
+        val failingStream = object : InputStream() {
+            private val delegate = ByteArrayInputStream(zipBytes)
+            private var read = 0
+
+            override fun read(): Int {
+                if (read++ >= zipBytes.size / 2) throw IOException("simulated write failure")
+                return delegate.read()
+            }
+        }
+
+        assertFailsWith<IOException> { installSkills(failingStream, targetDir, replaceOld = true) }
+
+        expectedInventory.forEach { skillName ->
+            assertEquals(oldContent, File(targetDir, "$skillName/SKILL.md").readText(), "$skillName should keep its old copy")
+        }
+        assertEquals(expectedInventory, targetDir.list()!!.toSet(), "No staging directory should be left behind")
     }
 
     @Test

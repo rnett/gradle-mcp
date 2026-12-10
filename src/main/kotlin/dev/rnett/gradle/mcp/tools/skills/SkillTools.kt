@@ -7,8 +7,8 @@ import io.github.smiley4.schemakenerator.core.annotations.Description
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.zip.ZipInputStream
 
 class SkillTools : McpServerComponent(
@@ -46,51 +46,8 @@ class SkillTools : McpServerComponent(
             throw IllegalStateException("Target directory is a file: ${targetDir.absolutePath}")
         }
 
-        if (args.replaceOld) {
-            // Remove existing skills from this repo to ensure clean update
-            val authorUrl = "https://github.com/rnett/gradle-mcp"
-            targetDir.listFiles { file -> file.isDirectory }?.forEach { skillDir ->
-                val skillFile = File(skillDir, "SKILL.md")
-                if (skillFile.exists()) {
-                    val content = skillFile.readText()
-                    if (content.contains("author: $authorUrl") ||
-                        content.contains("author: \"$authorUrl\"") ||
-                        content.contains("author: '$authorUrl'")
-                    ) {
-                        skillDir.deleteRecursively()
-                    }
-                }
-            }
-        }
-
-        val classLoader = this::class.java.classLoader
-
-        val installedSkills = mutableSetOf<String>()
-        val skippedSkills = mutableSetOf<String>()
-
-        classLoader.getResourceAsStream("skills.zip")?.use { zipStream ->
-            ZipInputStream(zipStream).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val entryName = entry.name
-                        val skillName = entryName.substringBefore("/")
-
-                        val skillDir = File(targetDir, skillName)
-                        val exists = skillDir.exists()
-
-                        if (!exists || (installedSkills.contains(skillName) && !skippedSkills.contains(skillName))) {
-                            val targetFile = File(targetDir, entryName)
-                            targetFile.parentFile.mkdirs()
-                            Files.copy(zis, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                            installedSkills.add(skillName)
-                        } else {
-                            skippedSkills.add(skillName)
-                        }
-                    }
-                    entry = zis.nextEntry
-                }
-            }
+        val (installedSkills, skippedSkills) = this::class.java.classLoader.getResourceAsStream("skills.zip")?.use { zipStream ->
+            installSkills(zipStream, targetDir, args.replaceOld)
         } ?: error("skills.zip resource not found")
 
         ToolCallResult(buildString {
@@ -110,4 +67,63 @@ class SkillTools : McpServerComponent(
         })
     }
     }
+}
+
+internal data class SkillInstallResult(val installed: Set<String>, val skipped: Set<String>)
+
+private const val AUTHOR_URL = "https://github.com/rnett/gradle-mcp"
+
+private fun isInstalledByThisServer(skillDir: File): Boolean {
+    val skillFile = File(skillDir, "SKILL.md")
+    if (!skillFile.exists()) return false
+    val content = skillFile.readText()
+    return content.contains("author: $AUTHOR_URL") ||
+            content.contains("author: \"$AUTHOR_URL\"") ||
+            content.contains("author: '$AUTHOR_URL'")
+}
+
+/**
+ * Extracts every skill into a staging directory inside [targetDir] before touching any installed skill, then swaps
+ * each one in by rename, so a failed write leaves the old copies in place rather than leaving skills missing.
+ */
+internal fun installSkills(skillsZip: InputStream, targetDir: File, replaceOld: Boolean): SkillInstallResult {
+    val target = targetDir.toPath()
+    val replaceable = if (replaceOld) {
+        targetDir.listFiles { file -> file.isDirectory }.orEmpty().filter(::isInstalledByThisServer).map { it.name }.toSet()
+    } else {
+        emptySet()
+    }
+
+    val installed = sortedSetOf<String>()
+    val skipped = sortedSetOf<String>()
+    val staging = Files.createTempDirectory(target, ".gradle-mcp-skills-")
+    try {
+        ZipInputStream(skillsZip).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    val skillName = entry.name.substringBefore("/")
+                    if (skillName in replaceable || !Files.exists(target.resolve(skillName))) {
+                        val stagedFile = staging.resolve(entry.name)
+                        Files.createDirectories(stagedFile.parent)
+                        Files.copy(zis, stagedFile)
+                        installed.add(skillName)
+                    } else {
+                        skipped.add(skillName)
+                    }
+                }
+                entry = zis.nextEntry
+            }
+        }
+
+        // Old copies that no longer ship are removed too.
+        val replaced = Files.createDirectory(staging.resolve(".replaced"))
+        (replaceable + installed).forEach { skillName ->
+            if (skillName in replaceable) Files.move(target.resolve(skillName), replaced.resolve(skillName))
+            if (skillName in installed) Files.move(staging.resolve(skillName), target.resolve(skillName))
+        }
+    } finally {
+        staging.toFile().deleteRecursively()
+    }
+    return SkillInstallResult(installed, skipped)
 }
