@@ -38,11 +38,16 @@ class PaginationTest {
     }
 
     @Test
-    fun `a line longer than the budget still comes back whole`() {
-        val longLine = "x".repeat(MAX_TEXT_PAGE_BYTES + 10)
-        val page = pageLines("$longLine\nnext", PaginationInput.ALL_LINES)
+    fun `a line longer than the budget is cut within a page and says so`() {
+        // A surrogate pair straddles the cut, so a cut counting chars rather than pairs would split it.
+        val longLine = "x".repeat(MAX_TEXT_PAGE_BYTES - 200) + "😀".repeat(1_000)
+        val page = pageLines("$longLine\nnext", PaginationInput.ALL_LINES, cutHint = " Read the file.")
 
-        assertEquals(longLine, page.window)
+        assertTrue(page.window.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Window was ${page.window.utf8Size()} bytes")
+        val (kept, note) = page.window.split("\n")
+        assertTrue(longLine.startsWith(kept), "The window should start with the line's start")
+        assertFalse(kept.last().isHighSurrogate(), "The cut split a surrogate pair")
+        assertEquals("[Cut here: this line is ${longLine.length} characters, longer than a page, and the rest of it can't be paged to. Read the file.]", note)
         assertContains(page.footer, "`offset=1`, `limit=1`")
     }
 
@@ -99,13 +104,15 @@ class PaginationTest {
     }
 
     @Test
-    fun `a one-line item longer than maxBytes still comes back whole, without the cut note`() {
+    fun `a one-line item longer than maxBytes is cut within its line and says so`() {
         val longLine = "x".repeat(20_000)
 
-        val output = component.paginate(listOf(longLine, "next"), PaginationInput.DEFAULT_ITEMS, itemName = "rows") { it }
+        val output = component.paginate(listOf(longLine, "next"), PaginationInput.DEFAULT_ITEMS, itemName = "rows", cutHint = " Narrow it.") { it }
 
-        assertTrue(output.startsWith("$longLine\n"), "Output started: ${output.take(100)}")
-        assertFalse(output.contains("[Cut here:"), "Output ended: ${output.takeLast(300)}")
+        assertTrue(output.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Output was ${output.utf8Size()} bytes")
+        assertTrue(output.startsWith("xxxx"), "Output started: ${output.take(100)}")
+        assertContains(output, "x\n[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to. Narrow it.]")
+        assertFalse(output.contains("\nnext"), "Output ended: ${output.takeLast(300)}")
         assertContains(output, "rows 1 to 1 of 2")
     }
 

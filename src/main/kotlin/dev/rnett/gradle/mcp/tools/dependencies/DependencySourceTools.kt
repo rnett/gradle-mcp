@@ -138,7 +138,7 @@ class DependencySourceTools(
             }
 
             if (targetPath.isRegularFile()) {
-                val page = pageLines(targetPath.readText(), args.pagination ?: PaginationInput.ALL_LINES)
+                val page = pageLines(targetPath.readText(), args.pagination ?: PaginationInput.ALL_LINES, cutHint = " The whole file is under the sources root above.")
                 return@tool ToolCallResult("$sourcesHeader\n\nFile: ${args.path}\n```\n${page.window}\n```${page.footer}")
             } else if (targetPath.isDirectory()) {
                 return@tool ToolCallResult("$sourcesHeader\n\n" + paginateText(walkDirectory(targetPath, 2), listingPagination))

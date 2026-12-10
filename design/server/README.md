@@ -48,7 +48,7 @@ When a client connects, the server's instructions tell the agent to use its tool
 Across every tool:
 
 - Progress notifications are sent while a call runs, but only when the client asked for them with a progress token, and never after the call returns.
-- Large results are paged with `offset` and `limit`, and the output says which range it shows, the total, and the offset for the next page. Each page, lists included, stays under 10 KB, so every client the product targets shows it whole.
+- Large results are paged with `offset` and `limit`, and the output says which range it shows, the total, and the offset for the next page. Each page, lists included, stays under 10 KB, so every client the product targets shows it whole. A line or list item longer than a page on its own keeps its start, with a note saying it was cut and, where there is one, how to get the rest.
 - A client can cancel a call, and the server stops handling it. Concurrent calls on one connection don't wait for each other.
 - The tools that change nothing outside the server's own caches are marked read-only, so clients that honour the mark run them in parallel or without asking for approval: `wait_build`, `gradle_docs`, `lookup_maven_versions`, `inspect_dependencies`, `read_dependency_sources` and `search_dependency_sources`.
 

@@ -66,7 +66,7 @@ enum class PaginationUnit {
  * @param total The total number of items available (defaults to [items] size).
  * @param isAlreadyPaged If true, the [items] list is assumed to already be a slice, and further slicing is skipped.
  * @param maxBytes The most UTF-8 bytes the result may take: the page stops before the item that would pass it, always holding at least one item,
- * and an item longer than that on its own is cut at a line, with a note ending in [cutHint], unless it is one line, which comes back whole.
+ * and an item longer than that on its own is cut at a line, or within its first line when that alone is too long, with a note ending in [cutHint].
  * [Int.MAX_VALUE] pages by count alone.
  * @param cutHint Appended to the note on a cut item, such as how to narrow the query.
  * @param formatter A function to convert each item to a string representation.
@@ -106,9 +106,10 @@ fun <T> McpServerComponent.paginate(
     if (paged.size == 1 && bytes > budget) {
         val note = "[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to.$cutHint]"
         val lines = paged[0].lines()
-        val kept = takeLinesWithin(lines.asSequence(), budget - note.utf8Size() - 1)
-        // A one-line item can't be cut at a line, so it comes back whole and without the note.
-        if (kept.size < lines.size) paged[0] = (kept + note).joinToString("\n")
+        val room = budget - note.utf8Size() - 1
+        // An item whose first line alone passes the page keeps the start of that line.
+        val kept = takeLinesWithin(lines.asSequence(), room).ifEmpty { listOf(lines[0].substring(0, lines[0].charsWithin(room))) }
+        paged[0] = (kept + note).joinToString("\n")
     }
     val end = offset + paged.size
 
@@ -177,6 +178,27 @@ internal fun Char.utf8Size(): Int = when {
     else -> 3
 }
 
+/** How many leading chars fit in [bytes] of UTF-8, never ending between the two halves of a surrogate pair, such as an emoji. */
+internal fun CharSequence.charsWithin(bytes: Int): Int {
+    var size = 0
+    var end = 0
+    while (end < length) {
+        size += this[end].utf8Size()
+        if (size > bytes) break
+        end++
+    }
+    return if (end in 1 until length && this[end - 1].isHighSurrogate()) end - 1 else end
+}
+
+/**
+ * The start of a [line] longer than a page, with a note after it saying it was cut and ending in [cutHint],
+ * the two together within [maxBytes] of UTF-8.
+ */
+internal fun cutLine(line: String, maxBytes: Int, cutHint: String = ""): String {
+    val note = "[Cut here: this line is ${line.length} characters, longer than a page, and the rest of it can't be paged to.$cutHint]"
+    return line.substring(0, line.charsWithin(maxBytes - note.utf8Size() - 1)) + "\n" + note
+}
+
 /**
  * A page of [text]'s lines and its pagination footer, kept apart so a caller can close a code fence between them.
  */
@@ -186,16 +208,17 @@ data class TextPage(val window: String, val footer: String) {
 
 /**
  * Pages [text] by whole lines: from [PaginationInput.offset], up to [PaginationInput.limit] lines,
- * stopping before the window passes [MAX_TEXT_PAGE_BYTES] bytes but always holding at least one line.
+ * stopping before the window passes [MAX_TEXT_PAGE_BYTES] bytes. A first line longer than that on its own is cut, with a note ending in [cutHint].
  * When the byte budget cuts a window whose limit is [Int.MAX_VALUE], the footer suggests the number of lines shown as the next limit.
  */
-fun pageLines(text: String, pagination: PaginationInput): TextPage {
+fun pageLines(text: String, pagination: PaginationInput, cutHint: String = ""): TextPage {
     val offset = pagination.offset
     val limit = pagination.limit
     val lines = text.lines()
     val total = lines.size
 
     val window = takeLinesWithin(lines.asSequence().drop(offset).take(limit), MAX_TEXT_PAGE_BYTES)
+        .ifEmpty { listOfNotNull(lines.getOrNull(offset)?.let { cutLine(it, MAX_TEXT_PAGE_BYTES, cutHint) }) }
 
     val end = offset + window.size
     val hasMore = end < total
@@ -210,14 +233,14 @@ fun pageLines(text: String, pagination: PaginationInput): TextPage {
     return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore))
 }
 
-/** The leading [lines] that, joined by newlines, fit in [maxBytes] bytes of UTF-8; always at least one line. */
+/** The leading [lines] that, joined by newlines, fit in [maxBytes] bytes of UTF-8; none when the first alone passes it. */
 private fun takeLinesWithin(lines: Sequence<String>, maxBytes: Int): List<String> {
     val window = mutableListOf<String>()
     var bytes = 0
     for (line in lines) {
         val size = line.utf8Size()
         val added = if (window.isEmpty()) size else size + 1
-        if (window.isNotEmpty() && bytes + added > maxBytes) break
+        if (bytes + added > maxBytes) break
         window += line
         bytes += added
     }

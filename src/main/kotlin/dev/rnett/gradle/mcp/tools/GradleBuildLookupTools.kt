@@ -30,6 +30,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
 
+private const val CONSOLE_CUT_HINT = " Use `outputFile` to get the console whole."
+
 class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponent("Lookup Tools", "Tools for looking up detailed information about past Gradle builds ran by this MCP server.") {
 
     override suspend fun close() {
@@ -479,7 +481,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
             val pagedLines = matchingLines.drop(offset).take(limit)
             val hasMore = offset + limit < matchingLines.size
-            return paginate(pagedLines, pagination, "matched lines", total = matchingLines.size, isAlreadyPaged = true, hasMore = hasMore, maxBytes = args.pageBytes)
+            return paginate(pagedLines, pagination, "matched lines", total = matchingLines.size, isAlreadyPaged = true, hasMore = hasMore, maxBytes = args.pageBytes, cutHint = CONSOLE_CUT_HINT)
         }
 
         if (args.outputFile != null) return output.removeSuffix("\n")
@@ -496,12 +498,16 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
         val window = ArrayDeque<String>()
         var bytes = 0
-        fun fitsBudget(line: String): Boolean {
+        // The line as the page shows it, cut when it alone passes the page, or null when it doesn't fit after the lines already taken.
+        fun withinBudget(line: String): String? {
             val size = line.utf8Size()
-            val added = if (window.isEmpty()) size else size + 1
-            if (window.isNotEmpty() && bytes + added > MAX_TEXT_PAGE_BYTES) return false
-            bytes += added
-            return true
+            if (window.isEmpty()) {
+                bytes = size
+                return if (size > MAX_TEXT_PAGE_BYTES) cutLine(line, MAX_TEXT_PAGE_BYTES, CONSOLE_CUT_HINT) else line
+            }
+            if (bytes + size + 1 > MAX_TEXT_PAGE_BYTES) return null
+            bytes += size + 1
+            return line
         }
 
         val start: Int
@@ -509,8 +515,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             var lineEnd = contentEnd
             while (window.size < limit && window.size < total) {
                 val lineStart = output.lastIndexOf('\n', lineEnd - 1) + 1
-                val line = output.substring(lineStart, lineEnd)
-                if (!fitsBudget(line)) break
+                val line = withinBudget(output.substring(lineStart, lineEnd)) ?: break
                 window.addFirst(line)
                 lineEnd = lineStart - 1
             }
@@ -520,8 +525,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             repeat(offset) { lineStart = output.indexOf('\n', lineStart) + 1 }
             while (window.size < limit && offset + window.size < total) {
                 val lineEnd = output.indexOf('\n', lineStart).takeIf { it >= 0 } ?: contentEnd
-                val line = output.substring(lineStart, lineEnd)
-                if (!fitsBudget(line)) break
+                val line = withinBudget(output.substring(lineStart, lineEnd)) ?: break
                 window.addLast(line)
                 lineStart = lineEnd + 1
             }

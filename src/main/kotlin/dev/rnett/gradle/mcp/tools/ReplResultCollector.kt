@@ -91,18 +91,6 @@ internal class ReplResultCollector {
     }
 }
 
-/** How many leading chars fit in [bytes] of UTF-8, never ending between the two halves of a surrogate pair, such as an emoji. */
-private fun CharSequence.charsWithin(bytes: Int): Int {
-    var size = 0
-    var end = 0
-    while (end < length) {
-        size += this[end].utf8Size()
-        if (size > bytes) break
-        end++
-    }
-    return if (end in 1 until length && this[end - 1].isHighSurrogate()) end - 1 else end
-}
-
 /**
  * Keeps the trailing chars that fit in [bytes] of UTF-8, not starting on the second half of a surrogate pair,
  * and gives back the room the longer text took.

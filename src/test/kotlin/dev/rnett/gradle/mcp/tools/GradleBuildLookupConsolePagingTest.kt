@@ -158,6 +158,33 @@ class GradleBuildLookupConsolePagingTest : BaseMcpServerTest() {
         assertContains(output, "To see earlier lines, use: `offset=0`, `limit=5`")
     }
 
+    @Test
+    fun `a last line longer than a page is cut, says so and points at the lines before`() = runTest {
+        val classpath = "-classpath " + "x".repeat(30_000)
+        val id = storeBuild("Line 1\nLine 2\n$classpath\n")
+
+        val output = readConsole(id)
+        val (kept, note) = window(output).split("\n")
+
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
+        assertTrue(classpath.startsWith(kept) && kept.length > 5_000, "the window should hold the start of the long line, but held ${kept.length} chars")
+        assertEquals("[Cut here: this line is ${classpath.length} characters, longer than a page, and the rest of it can't be paged to. Use `outputFile` to get the console whole.]", note)
+        assertContains(output, "lines 3 to 3 of 3")
+        assertContains(output, "To see earlier lines, use: `offset=0`, `limit=2`")
+    }
+
+    @Test
+    fun `a line longer than a page read from an offset is cut and the next line is on the next page`() = runTest {
+        val id = storeBuild("Line 1\n${"x".repeat(30_000)}\nLine 3\n")
+
+        val output = readConsole(id, offset = 1)
+
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
+        assertContains(output, "longer than a page, and the rest of it can't be paged to.")
+        assertEquals(emptyList(), shownLineNumbers(output))
+        assertContains(output, "To see later lines, use: `offset=2`")
+    }
+
     /** Calls `query_build` for the console lines matching [query]. */
     private suspend fun searchConsole(buildId: BuildId, query: String, outputFile: String? = null): String {
         val response = server.client.callTool("query_build", buildJsonObject {
@@ -180,6 +207,18 @@ class GradleBuildLookupConsolePagingTest : BaseMcpServerTest() {
         val shown = Regex("""Showing matched lines 1 to (\d+) of 20\.""").find(output)?.groupValues?.get(1)?.toInt()
         assertTrue(shown != null && shown < 20, output.takeLast(300))
         assertContains(output, "`offset=$shown`, `limit=20`")
+    }
+
+    @Test
+    fun `a search whose first match is longer than a page cuts it and says so`() = runTest {
+        val id = storeBuild("Line 1 ${"x".repeat(30_000)}\nLine 2\n")
+
+        val output = searchConsole(id, "Line")
+
+        assertTrue(output.utf8Size() < 10_000, "the result was ${output.utf8Size()} bytes")
+        assertContains(output, "1: Line 1 xxx")
+        assertContains(output, "[Cut here: this one is longer than a page on its own, and the rest of it can't be paged to. Use `outputFile` to get the console whole.]")
+        assertContains(output, "matched lines 1 to 1 of 2")
     }
 
     @Test
