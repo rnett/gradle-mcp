@@ -113,7 +113,9 @@ class DefaultReplManager(
         @Volatile
         var lastActivity: Instant = Instant.fromEpochMilliseconds(System.currentTimeMillis())
         val outputBuffer: java.util.Queue<String> = java.util.concurrent.ConcurrentLinkedQueue()
-        private val _responses: MutableSharedFlow<ReplResponse> = MutableSharedFlow(200, extraBufferCapacity = 50, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        // A `run` that reads more slowly than the worker prints holds back the reader, and through the pipe the snippet, rather than
+        // losing lines; with no `run` reading, nothing waits and only the newest frames are kept.
+        private val _responses: MutableSharedFlow<ReplResponse> = MutableSharedFlow(200, extraBufferCapacity = 50, onBufferOverflow = BufferOverflow.SUSPEND)
         val responses = _responses.asSharedFlow()
 
         /**

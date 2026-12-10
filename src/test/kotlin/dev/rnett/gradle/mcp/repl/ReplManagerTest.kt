@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
@@ -514,6 +515,56 @@ class ReplManagerTest {
             manager.terminateSession("session1")
             val stoppedError = withContext(Dispatchers.Default) { withTimeout(10.seconds) { stopped.await() } }.last() as ReplResponse.Result.InternalError
             assertEquals("The REPL session was stopped with `stop` while this `run` was in progress.", stoppedError.message)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a run that reads slowly gets every line its snippet printed`() = runTest {
+        val lineCount = 5000
+        val printedAll = tempDir.resolve("printed-all")
+        val manager = managerWithWorker(
+            """
+            import java.nio.file.*;
+            import java.util.Scanner;
+            public class ReplWorker {
+                public static void main(String[] args) throws Exception {
+                    Scanner scanner = new Scanner(System.in);
+                    if (scanner.hasNextLine()) scanner.nextLine(); // config
+                    $READY_JAVA
+                    if (scanner.hasNextLine()) {
+                        scanner.nextLine();
+                        for (int i = 0; i < $lineCount; i++) {
+                            System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Output.Stdout\",\"data\":\"line " + i + "\"}");
+                        }
+                        System.out.flush();
+                        Files.writeString(Paths.get("${printedAll.toString().replace("\\", "/")}"), "");
+                        System.out.println("${ReplResponse.RPC_PREFIX}{\"type\":\"dev.rnett.gradle.mcp.repl.ReplResponse.Result.Success\",\"data\":{\"value\":\"done\",\"mime\":\"text/plain\"}}");
+                        System.out.flush();
+                    }
+                    while (System.in.read() != -1) { }
+                }
+            }
+            """.trimIndent(), "repl-worker-flood"
+        )
+        try {
+            manager.startSession("session1", config1, "java", emptyList())
+
+            val responses = withContext(Dispatchers.Default) {
+                var waited = false
+                manager.run("session1", "flood").onEach {
+                    // The first line is held until the worker has printed everything, or for a few seconds when the worker
+                    // waits for this run to read: the run falls thousands of lines behind either way.
+                    if (!waited) {
+                        waited = true
+                        withTimeoutOrNull(3.seconds) { while (!printedAll.toFile().exists()) delay(10) }
+                    }
+                }.toList()
+            }
+
+            assertEquals((0 until lineCount).map { "line $it" }, responses.filterIsInstance<ReplResponse.Output.Stdout>().map { it.data })
+            assertEquals(success("done"), responses.last())
         } finally {
             manager.closeAll()
         }
