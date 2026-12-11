@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import org.gradle.tooling.BuildCancelledException
 import org.gradle.tooling.CancellationTokenSource
 import org.gradle.tooling.GradleConnectionException
@@ -202,9 +203,17 @@ class RunningBuild(
  * A build runs in the provider's scope, so without this a cancelled call would leave it running unseen.
  * Never use it to wait on a build the caller didn't start, such as `wait_build` on a background build.
  */
-suspend fun RunningBuild.awaitFinishedStoppingOnCancel(): FinishedBuild {
+suspend fun RunningBuild.awaitFinishedStoppingOnCancel(): FinishedBuild = stoppingOnCancel { awaitFinished() }
+
+/**
+ * Like [awaitFinishedStoppingOnCancel], but stops waiting after [bound] and returns null, leaving the build running.
+ * The bound isn't a cancel: the timeout stays inside the try, so only the caller's own cancel stops the build.
+ */
+suspend fun RunningBuild.awaitFinishedStoppingOnCancel(bound: Duration): FinishedBuild? = stoppingOnCancel { withTimeoutOrNull(bound) { awaitFinished() } }
+
+private suspend inline fun <T> RunningBuild.stoppingOnCancel(block: () -> T): T {
     try {
-        return awaitFinished()
+        return block()
     } catch (e: CancellationException) {
         stop()
         throw e

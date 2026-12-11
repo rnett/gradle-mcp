@@ -48,6 +48,7 @@ import dev.rnett.gradle.mcp.lucene.LuceneReaderCache
 import dev.rnett.gradle.mcp.maven.DefaultDepsDevService
 import dev.rnett.gradle.mcp.maven.DepsDevService
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
+import dev.rnett.gradle.mcp.mcp.clientCallBound
 import dev.rnett.gradle.mcp.repl.DefaultReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.DefaultReplManager
 import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
@@ -82,6 +83,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
+import kotlin.time.Duration
 
 object DI {
     val json = Json {
@@ -109,7 +111,7 @@ object DI {
         val GLOB = named("glob")
     }
 
-    fun createModule(config: ApplicationConfig): Module = module {
+    fun createModule(config: ApplicationConfig, sharedServer: Boolean = false): Module = module {
         single { config }
         single { json }
         single { DefaultInitScriptProvider() } bind InitScriptProvider::class
@@ -191,13 +193,19 @@ object DI {
             val components: List<McpServerComponent> = get()
             val gradleVersionService: GradleVersionService = get()
             val resolution = runBlocking { gradleVersionService.resolveLatestStable() }
-            createServer(get(), components, latestGradleVersionInstructions = latestStableGradleVersionInstructionsLine(resolution))
+            createServer(
+                get(),
+                components,
+                latestGradleVersionInstructions = latestStableGradleVersionInstructionsLine(resolution),
+                callBound = { clientCallBound(it, sharedServer) }
+            )
         }
     }
 
-    fun createKoin(config: ApplicationConfig): org.koin.core.KoinApplication = org.koin.dsl.koinApplication {
+    /** [sharedServer] is true when the server runs over HTTP rather than stdio, which changes some clients' limits on a call. */
+    fun createKoin(config: ApplicationConfig, sharedServer: Boolean): org.koin.core.KoinApplication = org.koin.dsl.koinApplication {
         allowOverride(false)
-        modules(createModule(config))
+        modules(createModule(config, sharedServer))
     }
 
     fun components(
@@ -225,7 +233,12 @@ object DI {
         SkillTools()
     )
 
-    fun createServer(json: Json, components: List<McpServerComponent>, latestGradleVersionInstructions: String = "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}."): Server {
+    fun createServer(
+        json: Json,
+        components: List<McpServerComponent>,
+        latestGradleVersionInstructions: String = "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
+        callBound: (clientName: String?) -> Duration? = { null },
+    ): Server {
         return Server(
             Implementation("gradle-mcp", BuildConfig.APP_VERSION),
             ServerOptions(
@@ -244,7 +257,7 @@ object DI {
                     "\n\n" + latestGradleVersionInstructions
             }
         ).apply {
-            components.forEach { it.register(this, json) }
+            components.forEach { it.register(this, json, callBound) }
         }
     }
 }

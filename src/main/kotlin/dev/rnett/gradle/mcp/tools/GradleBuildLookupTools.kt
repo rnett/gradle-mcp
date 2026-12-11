@@ -9,6 +9,7 @@ import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
+import dev.rnett.gradle.mcp.mcp.currentCallBound
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         @Description("The Build ID of a background build.")
         val buildId: BuildId,
 
-        @Description("Most seconds to wait. Defaults to 600.")
+        @Description("Most seconds to wait. Defaults to 600. Some clients wait less per call; call again to keep waiting.")
         val timeout: Double = 600.0,
 
         @Description("Returns when a console line matches this regex, such as a server's startup line.")
@@ -674,7 +675,8 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         if (build is RunningBuild) {
             val runningBuild = build
 
-            val waitResult = withTimeoutOrNull(args.timeout.seconds) {
+            val timeout = args.timeout.seconds.let { requested -> currentCallBound()?.coerceAtMost(requested) ?: requested }
+            val waitResult = withTimeoutOrNull(timeout) {
                 coroutineScope {
                     val progressJob = launch(Dispatchers.Default) {
                         runningBuild.progressTracker.progress.collectLatest { p ->
@@ -731,7 +733,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                 }
             }
             if (waitResult == null) {
-                return@tool ToolCallResult("Wait timed out after ${args.timeout}s. Current console tail:\n\n" + getConsoleTail(build) + "\n\nSee query_build(kind='CONSOLE', buildId='${args.buildId}') for full logs.")
+                return@tool ToolCallResult("Wait timed out after $timeout. Current console tail:\n\n" + getConsoleTail(build) + "\n\nSee query_build(kind='CONSOLE', buildId='${args.buildId}') for full logs.")
             }
             build = buildResults.getBuild(args.buildId)!!
         } else {

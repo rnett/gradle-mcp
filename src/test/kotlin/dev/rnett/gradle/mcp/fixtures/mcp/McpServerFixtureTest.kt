@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class McpServerFixtureTest {
@@ -28,9 +29,9 @@ class McpServerFixtureTest {
         var registeredServer: Server? = null
         var closeCount = 0
 
-        override fun register(server: Server, json: Json) {
+        override fun register(server: Server, json: Json, callBound: (clientName: String?) -> Duration?) {
             registeredServer = server
-            super.register(server, json)
+            super.register(server, json, callBound)
         }
 
         override suspend fun close() {

@@ -8,21 +8,24 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.Tool
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
+import kotlin.time.Duration
 
 data class ToolCallResult<O>(val content: O?, val isError: Boolean = false)
 abstract class McpServerComponent(val name: String, val description: String) {
-    open fun register(server: Server, json: Json) {
-        registrations.forEach { it(server, json) }
+    /** [callBound] picks each call's [CallBound] from the name its client gave as it connected. */
+    open fun register(server: Server, json: Json, callBound: (clientName: String?) -> Duration? = { null }) {
+        registrations.forEach { it(server, json, callBound) }
     }
 
     open suspend fun close() {}
 
     @PublishedApi
-    internal val registrations = mutableListOf<(Server, Json) -> Unit>()
+    internal val registrations = mutableListOf<(Server, Json, (String?) -> Duration?) -> Unit>()
 
     // Avoid structured output when possible; plain strings are easier for clients to consume.
     inline fun <reified I, reified O> tool(
@@ -32,7 +35,7 @@ abstract class McpServerComponent(val name: String, val description: String) {
         toolAnnotations: ToolAnnotations? = null,
         noinline handler: suspend (input: I, progressReporter: ProgressReporter) -> ToolCallResult<O>
     ) {
-        registrations += { server, json ->
+        registrations += { server, json, callBound ->
             val inputSerializer = json.serializersModule.serializer<I>()
             val outputSerializer = outputSerializer<O>(json)
             val outputConverter = outputConverter<O>(json, outputSerializer)
@@ -61,7 +64,13 @@ abstract class McpServerComponent(val name: String, val description: String) {
                         inputSerializer,
                         request.arguments ?: JsonObject(emptyMap())
                     )
-                    outputConverter(handler(input, progress.progressReporter))
+                    val bound = callBound(server.sessions[sessionId]?.clientVersion?.name)
+                    val result = if (bound == null) {
+                        handler(input, progress.progressReporter)
+                    } else {
+                        withContext(CallBound(bound)) { handler(input, progress.progressReporter) }
+                    }
+                    outputConverter(result)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -133,7 +133,7 @@ Returns the end of the console. Read the rest of the build with `query_build`.
       "type": "number",
       "minimum": -1.7976931348623157E308,
       "maximum": 1.7976931348623157E308,
-      "description": "Most seconds to wait. Defaults to 600."
+      "description": "Most seconds to wait. Defaults to 600. Some clients wait less per call; call again to keep waiting."
     },
     "waitFor": {
       "type": [

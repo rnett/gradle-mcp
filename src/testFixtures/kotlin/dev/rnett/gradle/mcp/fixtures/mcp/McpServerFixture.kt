@@ -116,7 +116,14 @@ class McpServerFixture(
      * these components when closing the server, so the owning test class closes them exactly once
      * at class teardown instead of per method. Defaults to empty = current per-method close.
      */
-    private val excludeFromClose: Set<KClass<out McpServerComponent>> = emptySet()
+    private val excludeFromClose: Set<KClass<out McpServerComponent>> = emptySet(),
+    /** The name the client gives as it connects, which the server's [callBound] reads. */
+    clientName: String = "gradle-mcp-test-client",
+    /**
+     * How long a call may run before the server hands it over, by client name. None by default, so a slow
+     * build on a cold machine never hands over in a test that doesn't expect it.
+     */
+    callBound: (clientName: String?) -> Duration? = { null },
 ) {
     private val logger = LoggerFactory.getLogger(McpServerFixture::class.java)
 
@@ -138,10 +145,11 @@ class McpServerFixture(
         components,
         latestGradleVersionInstructions = koin.getOrNull<GradleVersionService>()?.let { versionService ->
             runBlocking { latestStableGradleVersionInstructionsLine(versionService.resolveLatestStable()) }
-        } ?: "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}."
+        } ?: "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
+        callBound = callBound
     )
     private val sdkClient = Client(
-        Implementation("gradle-mcp-test-client", "test"),
+        Implementation(clientName, "test"),
         ClientOptions(clientCapabilities)
     )
     val client = McpFixtureClient(sdkClient)

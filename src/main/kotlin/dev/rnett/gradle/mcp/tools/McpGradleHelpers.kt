@@ -4,16 +4,22 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProvider
-import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
+import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import kotlinx.coroutines.FlowPreview
+import kotlin.time.Duration
 
+/**
+ * Runs a build in the foreground and waits for it, stopping it if the call is cancelled.
+ * With a [handOffAfter], a build still running then is returned as a [dev.rnett.gradle.mcp.gradle.build.RunningBuild] and left running.
+ */
 @OptIn(FlowPreview::class)
 context(progressReporter: ProgressReporter)
 suspend inline fun GradleProvider.doBuild(
     projectRoot: GradleProjectRootInput,
-    invocationArgs: GradleInvocationArguments
-): FinishedBuild {
+    invocationArgs: GradleInvocationArguments,
+    handOffAfter: Duration?
+): Build {
     progressReporter.report(0.0, 1.0, "Starting Gradle build...")
     val root = projectRoot.resolve()
     val running = runBuild(
@@ -23,7 +29,20 @@ suspend inline fun GradleProvider.doBuild(
         stderrLineHandler = { /* captured via RunningBuild.consoleOutput */ },
         progress = progressReporter
     )
-    return running.awaitFinishedStoppingOnCancel()
+    if (handOffAfter == null) return running.awaitFinishedStoppingOnCancel()
+    return running.awaitFinishedStoppingOnCancel(handOffAfter) ?: running
+}
+
+/** The result of a foreground call whose build is still running when the call has to return. */
+fun handedOffBuildMessage(id: BuildId, captureTaskOutput: String?): String = buildString {
+    appendLine("Gradle MCP Build ID: $id")
+    appendLine("The build is still running and carries on in the background, since the client may end a call that runs longer.")
+    append("Wait for it with `${ToolNames.WAIT_BUILD}(buildId=\"$id\")`, then read ")
+    if (captureTaskOutput != null) {
+        append("$captureTaskOutput's output with `${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"TASKS\", query=\"$captureTaskOutput\")`.")
+    } else {
+        append("its summary with `${ToolNames.QUERY_BUILD}(buildId=\"$id\")`.")
+    }
 }
 
 fun unknownBuildIdError(id: BuildId) = IllegalArgumentException(

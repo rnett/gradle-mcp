@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-10` — `./gradlew check` (1078 tests: 1067 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
-- **Context**: cancelling a call stops the Gradle run it started for itself (`BuildCallCancellationIntegrationTest`)
+- **Last verified**: `2026-12-10` — `./gradlew check` (1084 tests: 1073 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: a foreground build still running shortly before its client would end the call is handed to the background (`BuildCallHandOffIntegrationTest`)

@@ -144,7 +144,7 @@ class Application(val args: Array<String>, val transport: Transport) {
     }
 
     private val config = CommandLineConfig(args)
-    internal val koinApp: org.koin.core.KoinApplication = DI.createKoin(config.rootConfig.environment.config)
+    internal val koinApp: org.koin.core.KoinApplication = DI.createKoin(config.rootConfig.environment.config, sharedServer = transport !is Transport.Stdio)
     val koinContext: org.koin.core.Koin = koinApp.koin
     val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob() + CoroutineExceptionHandler { context, throwable ->
         LOGGER.error("Unhandled exception in coroutine", throwable)

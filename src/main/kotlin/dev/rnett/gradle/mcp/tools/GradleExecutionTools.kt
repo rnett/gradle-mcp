@@ -4,9 +4,11 @@ import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
+import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
+import dev.rnett.gradle.mcp.mcp.currentCallBound
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import kotlinx.serialization.Serializable
 import kotlin.time.ExperimentalTime
@@ -45,6 +47,7 @@ class GradleExecutionTools(
             |Runs a Gradle command line in the project, in place of `./gradlew`.
             |A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers, parallel work and long builds.
             |A foreground build stops if its call is cancelled, which some clients do on their own after a minute or a few, so run a build that may take longer in the background.
+            |When the client would end the call before the build finishes, the build carries on in the background and the call returns its Build ID.
             |With the Build ID, `${ToolNames.QUERY_BUILD}` reads the build's tasks, tests, failures, problems and console, and `${ToolNames.WAIT_BUILD}` waits on a background build.
             |Prefer `--rerun`, which reruns the task it follows, to `--rerun-tasks`, which reruns every task, included builds too.
             |To read Gradle's own source, use `${ToolNames.READ_DEPENDENCY_SOURCES}` or `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` with `gradleOwnSource`.
@@ -76,11 +79,16 @@ class GradleExecutionTools(
             )
             return@tool ToolCallResult(running.id.toString())
         } else {
-            val finished = with(progressReporter) {
+            val build = with(progressReporter) {
                 gradleProvider.doBuild(
                     it.projectRoot,
-                    invocationArgs
+                    invocationArgs,
+                    handOffAfter = currentCallBound()
                 )
+            }
+            val finished = when (build) {
+                is FinishedBuild -> build
+                is RunningBuild -> return@tool ToolCallResult(handedOffBuildMessage(build.id, it.captureTaskOutput))
             }
 
             val isSpecial = finished.args.isHelp || finished.args.isVersion
