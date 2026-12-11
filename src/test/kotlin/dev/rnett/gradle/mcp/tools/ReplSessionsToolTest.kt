@@ -5,6 +5,7 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.fixtures.mcp.BaseMcpServerTest
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.repl.DefaultReplManager
 import dev.rnett.gradle.mcp.repl.READY_JAVA
 import dev.rnett.gradle.mcp.repl.ReplConfig
@@ -33,6 +34,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 
 /**
  * Sessions addressed by ID, against a stand-in worker that answers every snippet with `ok`, or exits as an idle worker would when started with [IDLE_ENV] set.
@@ -48,11 +50,12 @@ class ReplSessionsToolTest : BaseMcpServerTest() {
             projectRoot: GradleProjectRoot,
             projectPath: String,
             sourceSet: String,
-            additionalDependencies: List<String>
-        ): ReplConfigWithJava {
+            additionalDependencies: List<String>,
+            handOffAfter: Duration?
+        ): BoundedWait<ReplConfigWithJava> {
             resolveCount++
             failure?.let { throw RuntimeException(it) }
-            return ReplConfigWithJava(ReplConfig(), "java", emptyList())
+            return BoundedWait.Finished(ReplConfigWithJava(ReplConfig(), "java", emptyList()))
         }
     }
 

@@ -7,13 +7,17 @@ import dev.rnett.gradle.mcp.dependencies.normalizeDependencyFilter
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleProjectDependencies
+import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleProjectPath
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
+import dev.rnett.gradle.mcp.mcp.currentCallBound
 import dev.rnett.gradle.mcp.tools.GradleProjectRootInput
 import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_BYTES
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.ToolNames
+import dev.rnett.gradle.mcp.tools.handedOffMessage
 import dev.rnett.gradle.mcp.tools.paginate
 import dev.rnett.gradle.mcp.tools.resolve
 import dev.rnett.gradle.mcp.tools.utf8Size
@@ -65,6 +69,7 @@ class GradleDependencyTools(
         """
             |Shows the project's resolved dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It shows each configuration's direct dependencies unless the full tree is asked for with `onlyDirect` false. It can also check for newer versions and show what depends on each dependency.
             |While the build's files are unchanged, a question an earlier report already holds the answer to is answered from that report, and says so.
+            |When the client would end the call before the report's Gradle run finishes, the run carries on in the background and the call returns its Build ID, to wait on with `${ToolNames.WAIT_BUILD}` before asking again.
             |`${ToolNames.LOOKUP_MAVEN_VERSIONS}` lists a library's released versions, and running `dependencyInsight` with `${ToolNames.GRADLE}` explains why a version was selected.
         """.trimMargin(),
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
@@ -76,7 +81,7 @@ class GradleDependencyTools(
         // includeConsumers implies full-graph processing: force onlyDirect=false so inversion
         // sees the whole resolved graph (mirrors how updatesOnly forces checkUpdates).
         val onlyDirectEnabled = it.onlyDirect && !it.includeConsumers
-        val answer = with(progressReporter) {
+        val run = with(progressReporter) {
             keptReports.answer(
                 projectRoot = root,
                 projectPath = it.projectPath?.path,
@@ -95,8 +100,13 @@ class GradleDependencyTools(
                     detectJdk = false
                 ),
                 question = it.copy(pagination = PaginationInput.DEFAULT_ITEMS, fresh = false),
-                isLaterPage = it.pagination.offset > 0
+                isLaterPage = it.pagination.offset > 0,
+                handOffAfter = currentCallBound()
             )
+        }
+        val answer = when (run) {
+            is BoundedWait.Finished -> run.value
+            is BoundedWait.HandedOff -> return@tool ToolCallResult(handedOffReportMessage(run.buildId))
         }
         val report = answer.keptReportStartedAt?.let { answer.report.copy(notes = listOf(reuseNote(it)) + answer.report.notes) } ?: answer.report
 
@@ -109,6 +119,13 @@ class GradleDependencyTools(
         )
     }
     }
+
+    private fun handedOffReportMessage(id: BuildId): String = handedOffMessage(
+        id,
+        "The dependency report",
+        "ask the same question again, which Gradle's caches usually make quick. " +
+            "If that is handed off too, narrow the question with `projectPath`, `configuration`, `sourceSet` or `dependency`."
+    )
 
     private fun reuseNote(reportStartedAt: Instant): String {
         val age = when (val minutes = (Clock.System.now() - reportStartedAt).inWholeMinutes) {

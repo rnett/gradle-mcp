@@ -206,10 +206,11 @@ class RunningBuild(
 suspend fun RunningBuild.awaitFinishedStoppingOnCancel(): FinishedBuild = stoppingOnCancel { awaitFinished() }
 
 /**
- * Like [awaitFinishedStoppingOnCancel], but stops waiting after [bound] and returns null, leaving the build running.
+ * Like [awaitFinishedStoppingOnCancel], but stops waiting after [bound] and returns null, leaving the build running; a null [bound] waits until the build finishes.
  * The bound isn't a cancel: the timeout stays inside the try, so only the caller's own cancel stops the build.
  */
-suspend fun RunningBuild.awaitFinishedStoppingOnCancel(bound: Duration): FinishedBuild? = stoppingOnCancel { withTimeoutOrNull(bound) { awaitFinished() } }
+suspend fun RunningBuild.awaitFinishedStoppingOnCancel(bound: Duration?): FinishedBuild? =
+    stoppingOnCancel { if (bound == null) awaitFinished() else withTimeoutOrNull(bound) { awaitFinished() } }
 
 private suspend inline fun <T> RunningBuild.stoppingOnCancel(block: () -> T): T {
     try {

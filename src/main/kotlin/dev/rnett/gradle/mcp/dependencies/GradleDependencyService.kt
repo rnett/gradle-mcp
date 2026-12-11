@@ -11,11 +11,14 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleSourceSetDependencyReport
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
+import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import dev.rnett.gradle.mcp.tools.InitScriptNames
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration
 
 /**
  * Service that orchestrates retrieving dependency and repository information from a Gradle build
@@ -42,13 +45,15 @@ interface GradleDependencyService {
      * with [narrowDependencyReport], so that a kept report can answer narrower questions.
      *
      * @param projectPath The Gradle path of the project to report, or null for every project of the build.
+     * @param handOffAfter how long to wait on the report's run before returning its Build ID and leaving it running, or null to wait until it finishes.
      */
     context(progress: ProgressReporter)
     suspend fun runDependencyReport(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
-        options: DependencyRequestOptions
-    ): PrintedDependencyReport
+        options: DependencyRequestOptions,
+        handOffAfter: Duration?
+    ): BoundedWait<PrintedDependencyReport>
 
     /**
      * Runs the custom dependency report task and returns a parsed [GradleSourceSetDependencyReport].
@@ -390,22 +395,30 @@ class DefaultGradleDependencyService(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
         options: DependencyRequestOptions
-    ): GradleDependencyReport = narrowDependencyReport(parseStructuredOutput(runReport(projectRoot, projectPath, options)), options)
+    ): GradleDependencyReport {
+        val finished = startReport(projectRoot, projectPath, options).awaitFinishedStoppingOnCancel()
+        return narrowDependencyReport(parseStructuredOutput(reportOutput(finished)), options)
+    }
 
     context(progress: ProgressReporter)
     override suspend fun runDependencyReport(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
-        options: DependencyRequestOptions
-    ): PrintedDependencyReport = parsePrintedReport(runReport(projectRoot, projectPath, options))
+        options: DependencyRequestOptions,
+        handOffAfter: Duration?
+    ): BoundedWait<PrintedDependencyReport> {
+        val running = startReport(projectRoot, projectPath, options)
+        val finished = running.awaitFinishedStoppingOnCancel(handOffAfter) ?: return BoundedWait.HandedOff(running.id)
+        return BoundedWait.Finished(parsePrintedReport(reportOutput(finished)))
+    }
 
-    /** Runs the report and returns the build's console output. */
+    /** Starts the report's Gradle run. */
     context(progress: ProgressReporter)
-    private suspend fun runReport(
+    private fun startReport(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
         options: DependencyRequestOptions
-    ): String {
+    ): RunningBuild {
         progress.report(0.0, 1.0, "Preparing dependency report...")
         val dependencyFilter = normalizeDependencyFilter(options.dependency)
         // An invalid filter fails before the build starts.
@@ -453,16 +466,17 @@ class DefaultGradleDependencyService(
 
         args = args.copy(additionalArguments = args.additionalArguments + additional)
 
-        val running: RunningBuild = gradle.runBuild(
+        return gradle.runBuild(
             projectRoot = projectRoot,
             args = args,
             stdoutLineHandler = { /* captured via RunningBuild.consoleOutput; handlers optional */ },
             stderrLineHandler = { /* same */ },
             progress = progress
         )
+    }
 
-        // Wait for build to complete so console output is finalized
-        val finished = running.awaitFinishedStoppingOnCancel()
+    /** The finished report's console output, or the failure it ended with. */
+    private fun reportOutput(finished: FinishedBuild): String {
         if (finished.outcome is BuildOutcome.Failed) {
             val failure = (finished.outcome as BuildOutcome.Failed).failures.firstOrNull()
             val allMessages = failure?.flatten()?.mapNotNull { it.message }?.joinToString("; ") ?: "Unknown error"
@@ -479,7 +493,7 @@ class DefaultGradleDependencyService(
             )
         }
 
-        return running.consoleOutput.toString()
+        return finished.consoleOutput.toString()
     }
 
     context(progress: ProgressReporter)

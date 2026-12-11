@@ -3,12 +3,14 @@ package dev.rnett.gradle.mcp.dependencies
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.EffectiveGradleUserHomeResolver
 import dev.rnett.gradle.mcp.tools.GradlePathUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -48,6 +50,7 @@ class KeptDependencyReports(
      * @param question the whole question as the agent asked it, pagination and `fresh` aside: a later page of a question with an update check
      *   is answered from the report its first page made only when this is equal
      * @param isLaterPage whether the question asks for a page after the first
+     * @param handOffAfter how long to wait on Gradle before returning its run's Build ID, keeping nothing, or null to wait until it finishes
      */
     context(progress: ProgressReporter)
     suspend fun answer(
@@ -55,8 +58,9 @@ class KeptDependencyReports(
         projectPath: String?,
         options: DependencyRequestOptions,
         question: Any,
-        isLaterPage: Boolean
-    ): Answer {
+        isLaterPage: Boolean,
+        handOffAfter: Duration?
+    ): BoundedWait<Answer> {
         val root = GradlePathUtils.getExistingDirPath(projectRoot)
         val normalizedPath = projectPath?.let(DefaultGradleDependencyService::normalizeProjectPath)
         // Taken before Gradle starts, so an edit made while it runs leaves the new report stale at once.
@@ -68,14 +72,17 @@ class KeptDependencyReports(
                 val printed = kept.printed.narrowedTo(kept.projectPath, kept.options, normalizedPath, options) ?: continue
                 val report = narrowDependencyReport(printed, options)
                 markUsed(root, kept)
-                return Answer(report, kept.startedAt)
+                return BoundedWait.Finished(Answer(report, kept.startedAt))
             }
         }
 
         val startedAt = Clock.System.now()
-        val printed = dependencyService.runDependencyReport(projectRoot, projectPath, options)
+        val printed = when (val run = dependencyService.runDependencyReport(projectRoot, projectPath, options, handOffAfter)) {
+            is BoundedWait.HandedOff -> return run
+            is BoundedWait.Finished -> run.value
+        }
         keep(root, KeptReport(normalizedPath, options, question, printed, snapshot, startedAt, Clock.System.now()))
-        return Answer(narrowDependencyReport(printed.report, options), null)
+        return BoundedWait.Finished(Answer(narrowDependencyReport(printed.report, options), null))
     }
 
     private fun KeptReport.covers(projectPath: String?, options: DependencyRequestOptions, question: Any, isLaterPage: Boolean): Boolean {

@@ -8,6 +8,7 @@ Tools for querying Gradle dependencies and checking for updates.
 
 Shows the project's resolved dependencies, plugins and the versions Gradle actually selected, which reading build files misses. It shows each configuration's direct dependencies unless the full tree is asked for with `onlyDirect` false. It can also check for newer versions and show what depends on each dependency.
 While the build's files are unchanged, a question an earlier report already holds the answer to is answered from that report, and says so.
+When the client would end the call before the report's Gradle run finishes, the run carries on in the background and the call returns its Build ID, to wait on with `wait_build` before asking again.
 `lookup_maven_versions` lists a library's released versions, and running `dependencyInsight` with `gradle` explains why a version was selected.
 
 <details>

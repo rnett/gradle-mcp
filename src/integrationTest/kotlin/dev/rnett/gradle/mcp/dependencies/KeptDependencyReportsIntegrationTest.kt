@@ -12,6 +12,7 @@ import dev.rnett.gradle.mcp.gradle.BuildManager
 import dev.rnett.gradle.mcp.gradle.DefaultGradleProvider
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -22,6 +23,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -86,7 +88,10 @@ class KeptDependencyReportsIntegrationTest {
         projectRoot: GradleProjectRoot = root,
         isLaterPage: Boolean = false
     ): KeptDependencyReports.Answer =
-        with(ProgressReporter.PRINTLN) { answer(projectRoot, projectPath, options, projectPath to options.copy(fresh = false), isLaterPage) }
+        with(ProgressReporter.PRINTLN) {
+            val run = answer(projectRoot, projectPath, options, projectPath to options.copy(fresh = false), isLaterPage, handOffAfter = null)
+            assertIs<BoundedWait.Finished<KeptDependencyReports.Answer>>(run).value
+        }
 
     /** What a run of the question itself gives, from a store with nothing kept. */
     private suspend fun freshAnswer(projectPath: String?, options: DependencyRequestOptions): GradleDependencyReport =

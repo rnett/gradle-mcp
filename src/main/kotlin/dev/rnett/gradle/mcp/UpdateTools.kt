@@ -25,6 +25,7 @@ import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.GradleResult
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.maven.DepsDevService
 import dev.rnett.gradle.mcp.maven.DepsDevVersion
@@ -51,6 +52,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.reflect.KClass
+import kotlin.time.Duration
 
 object UpdateTools {
     private val START = "[//]: # (<<TOOLS_LIST_START>>)\n"
@@ -294,8 +296,9 @@ private object ThrowingReplEnvironmentService : ReplEnvironmentService {
         projectRoot: GradleProjectRoot,
         projectPath: String,
         sourceSet: String,
-        additionalDependencies: List<String>
-    ): ReplConfigWithJava {
+        additionalDependencies: List<String>,
+        handOffAfter: Duration?
+    ): BoundedWait<ReplConfigWithJava> {
         throw UnsupportedOperationException("Not supported in UpdateTools")
     }
 }
@@ -371,8 +374,9 @@ private object ThrowingGradleDependencyService : GradleDependencyService {
     override suspend fun runDependencyReport(
         projectRoot: GradleProjectRoot,
         projectPath: String?,
-        options: DependencyRequestOptions
-    ): PrintedDependencyReport {
+        options: DependencyRequestOptions,
+        handOffAfter: Duration?
+    ): BoundedWait<PrintedDependencyReport> {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 

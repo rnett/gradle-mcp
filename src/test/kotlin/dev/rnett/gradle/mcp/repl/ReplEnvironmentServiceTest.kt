@@ -10,6 +10,7 @@ import dev.rnett.gradle.mcp.gradle.DefaultGradleProvider
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.tools.toOutputString
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import java.io.File
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -374,9 +376,10 @@ class ReplEnvironmentServiceTest {
                 projectRoot = projectRoot,
                 projectPath = projectPath,
                 sourceSet = sourceSet,
-                additionalDependencies = additionalDependencies
+                additionalDependencies = additionalDependencies,
+                handOffAfter = null
             )
         }
-        return env
+        return assertIs<BoundedWait.Finished<ReplConfigWithJava>>(env).value
     }
 }

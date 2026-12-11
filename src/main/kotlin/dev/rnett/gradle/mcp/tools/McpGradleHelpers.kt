@@ -29,20 +29,28 @@ suspend inline fun GradleProvider.doBuild(
         stderrLineHandler = { /* captured via RunningBuild.consoleOutput */ },
         progress = progressReporter
     )
-    if (handOffAfter == null) return running.awaitFinishedStoppingOnCancel()
     return running.awaitFinishedStoppingOnCancel(handOffAfter) ?: running
 }
 
 /** The result of a foreground call whose build is still running when the call has to return. */
-fun handedOffBuildMessage(id: BuildId, captureTaskOutput: String?): String = buildString {
-    appendLine("Gradle MCP Build ID: $id")
-    appendLine("The build is still running and carries on in the background, since the client may end a call that runs longer.")
-    append("Wait for it with `${ToolNames.WAIT_BUILD}(buildId=\"$id\")`, then read ")
+fun handedOffBuildMessage(id: BuildId, captureTaskOutput: String?): String = handedOffMessage(
+    id,
+    "The build",
     if (captureTaskOutput != null) {
-        append("$captureTaskOutput's output with `${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"TASKS\", query=\"$captureTaskOutput\")`.")
+        "read $captureTaskOutput's output with `${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"TASKS\", query=\"$captureTaskOutput\")`."
     } else {
-        append("its summary with `${ToolNames.QUERY_BUILD}(buildId=\"$id\")`.")
+        "read its summary with `${ToolNames.QUERY_BUILD}(buildId=\"$id\")`."
     }
+)
+
+/**
+ * The result of a call whose own Gradle run, named by [run], is still running when the call has to return.
+ * [then] says what the agent does once the run has finished.
+ */
+fun handedOffMessage(id: BuildId, run: String, then: String): String = buildString {
+    appendLine("Gradle MCP Build ID: $id")
+    appendLine("$run is still running and carries on in the background, since the client may end a call that runs longer.")
+    append("Wait for it with `${ToolNames.WAIT_BUILD}(buildId=\"$id\")`, then $then")
 }
 
 fun unknownBuildIdError(id: BuildId) = IllegalArgumentException(

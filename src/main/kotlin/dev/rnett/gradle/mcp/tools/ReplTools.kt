@@ -2,16 +2,20 @@ package dev.rnett.gradle.mcp.tools
 
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
 import dev.rnett.gradle.mcp.gradle.EnvSource
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
+import dev.rnett.gradle.mcp.mcp.currentCallBound
 import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.ReplManager
 import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplSessionBusyException
 import dev.rnett.gradle.mcp.repl.ReplStartException
+import dev.rnett.gradle.mcp.runCatchingExceptCancellation
 import dev.rnett.gradle.mcp.shortRandomId
 import dev.rnett.gradle.mcp.utils.EnvProvider
 import dev.rnett.gradle.mcp.utils.mergeEnvironment
@@ -76,6 +80,7 @@ class ReplTools(
             |Runs Kotlin snippets against one source set's classes and dependencies in a separate JVM, to see what code actually does: call a function on real input, probe state, try an API or render Compose UI.
             |To learn an API's shape or signature, read its source with `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` or `${ToolNames.READ_DEPENDENCY_SOURCES}` instead; that needs no JVM.
             |Each session is known by the ID `start` returns, so agents sharing the server each keep their own. A session runs one snippet at a time, so snippets side by side need a second session. A session idle for 15 minutes ends, and `start` with its ID brings it back.
+            |When the client would end a `start` before the session's Gradle build finishes, the build carries on in the background and the call returns its Build ID, to wait on with `${ToolNames.WAIT_BUILD}` before calling `start` again.
         """.trimMargin()
     ) { args, progressReporter ->
         val result = when (args.command) {
@@ -114,17 +119,22 @@ class ReplTools(
 
         val projectRoot = args.projectRoot.resolve()
 
-        val envResult = try {
+        val resolved = runCatchingExceptCancellation {
             with(progressReporter) {
                 replEnvironmentService.resolveReplEnvironment(
                     projectRoot,
                     projectPath,
                     sourceSet,
-                    args.additionalDependencies
+                    args.additionalDependencies,
+                    handOffAfter = currentCallBound()
                 )
             }
-        } catch (e: Exception) {
+        }.getOrElse { e ->
             return CallToolResult(listOf(TextContent(e.message ?: "Failed to resolve REPL environment")), isError = true)
+        }
+        val envResult = when (resolved) {
+            is BoundedWait.Finished -> resolved.value
+            is BoundedWait.HandedOff -> return CallToolResult(listOf(TextContent(handedOffStartMessage(resolved.buildId, args.sessionId))))
         }
 
         val sessionId = args.sessionId ?: shortRandomId("s-")
@@ -156,6 +166,16 @@ class ReplTools(
         }
         return CallToolResult(contents)
     }
+
+    private fun handedOffStartMessage(id: BuildId, sessionId: String?): String = handedOffMessage(
+        id,
+        "The session's Gradle build",
+        if (sessionId == null) {
+            "call `start` again, which Gradle's caches make quick. No session was started."
+        } else {
+            "call `start` with `sessionId=\"$sessionId\"` again, which Gradle's caches make quick. Until then the session runs on unchanged."
+        }
+    )
 
     private suspend fun stopRepl(args: ReplArgs): CallToolResult {
         val sessionId = args.sessionId ?: return missingSessionId(ReplCommand.stop)

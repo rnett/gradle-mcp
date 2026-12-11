@@ -10,6 +10,7 @@ import dev.rnett.gradle.mcp.gradle.DefaultGradleProvider
 import dev.rnett.gradle.mcp.gradle.GradleConnectionService
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.BuildExecutionService
 import dev.rnett.gradle.mcp.tools.ToolNames
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.TestInstance
 import org.koin.core.scope.Scope
 import java.io.File
 import java.nio.file.Files
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.minutes
@@ -139,7 +141,9 @@ abstract class BaseReplIntegrationTest : BaseMcpServerTest() {
     /** What `start` resolves for [project]'s source set, without starting a session. */
     protected suspend fun resolveEnvironment(projectPath: String = ":", sourceSet: String = "main"): ReplConfigWithJava =
         with(ProgressReporter.PRINTLN) {
-            server.koin.get<ReplEnvironmentService>().resolveReplEnvironment(GradleProjectRoot(project.pathString()), projectPath, sourceSet, emptyList())
+            val resolved = server.koin.get<ReplEnvironmentService>()
+                .resolveReplEnvironment(GradleProjectRoot(project.pathString()), projectPath, sourceSet, emptyList(), handOffAfter = null)
+            assertIs<BoundedWait.Finished<ReplConfigWithJava>>(resolved).value
         }
 
     protected suspend fun callRun(code: String, sessionId: String = this.sessionId!!): CallToolResult =

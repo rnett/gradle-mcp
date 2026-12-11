@@ -31,7 +31,7 @@ class ReplEnvironmentServiceCancellationTest {
 
         val call = launch {
             with(ProgressReporter.NONE) {
-                service.resolveReplEnvironment(GradleProjectRoot("."), ":", "main", emptyList())
+                service.resolveReplEnvironment(GradleProjectRoot("."), ":", "main", emptyList(), handOffAfter = null)
             }
         }
         waiting.await()

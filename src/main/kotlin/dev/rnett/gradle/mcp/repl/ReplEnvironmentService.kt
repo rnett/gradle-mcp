@@ -5,20 +5,28 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.BoundedWait
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import dev.rnett.gradle.mcp.tools.InitScriptNames
 import dev.rnett.gradle.mcp.tools.toOutputString
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration
 
 interface ReplEnvironmentService {
+    /**
+     * Runs the project's Gradle build that compiles the source set and prints the session's classpaths.
+     *
+     * @param handOffAfter how long to wait on that build before returning its Build ID and leaving it running, or null to wait until it finishes
+     */
     context(progress: ProgressReporter)
     suspend fun resolveReplEnvironment(
         projectRoot: GradleProjectRoot,
         projectPath: String,
         sourceSet: String,
-        additionalDependencies: List<String>
-    ): ReplConfigWithJava
+        additionalDependencies: List<String>,
+        handOffAfter: Duration?
+    ): BoundedWait<ReplConfigWithJava>
 }
 
 data class ReplConfigWithJava(
@@ -39,8 +47,9 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
         projectRoot: GradleProjectRoot,
         projectPath: String,
         sourceSet: String,
-        additionalDependencies: List<String>
-    ): ReplConfigWithJava {
+        additionalDependencies: List<String>,
+        handOffAfter: Duration?
+    ): BoundedWait<ReplConfigWithJava> {
         progress.report(0.0, 1.0, "Resolving REPL environment...")
         val taskPath = if (projectPath == ":") ":resolveReplEnvironment" else "$projectPath:resolveReplEnvironment"
 
@@ -60,7 +69,7 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
             progress = progress
         )
 
-        val finished = running.awaitFinishedStoppingOnCancel()
+        val finished = running.awaitFinishedStoppingOnCancel(handOffAfter) ?: return BoundedWait.HandedOff(running.id)
         if (finished.outcome !is BuildOutcome.Success) {
             throw RuntimeException("Failed to resolve REPL environment because Gradle task failed:\n${finished.toOutputString()}")
         }
@@ -73,7 +82,7 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
                         "and that the source set exists."
             )
 
-        return ReplConfigWithJava(environment.toConfig(), javaExecutable, environment.workerClasspath)
+        return BoundedWait.Finished(ReplConfigWithJava(environment.toConfig(), javaExecutable, environment.workerClasspath))
     }
 }
 

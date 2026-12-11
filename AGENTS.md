@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-10` — `./gradlew check` (1084 tests: 1073 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
-- **Context**: a foreground build still running shortly before its client would end the call is handed to the background (`BuildCallHandOffIntegrationTest`)
+- **Last verified**: `2026-12-10` — `./gradlew check` (1090 tests: 1079 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: a dependency report or REPL `start` still running shortly before its client would end the call returns its run's Build ID (`ReportAndStartHandOffIntegrationTest`)
