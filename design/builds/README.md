@@ -49,7 +49,7 @@ These are beyond the product's own.
 
 ## What it does
 
-The `gradle` tool runs any Gradle command line in a project. By default it runs in the foreground: the agent sees progress while it runs and gets a summary when it finishes. With `background` it returns a Build ID straight away, for dev servers, long builds and parallel work, and a background build can be stopped by its ID. Instead of the summary, an agent can ask for one task's own output, which comes back led by the Build ID and trimmed to its last 100 lines, with a clear message when that task is still running or doesn't exist.
+The `gradle` tool runs any Gradle command line in a project. By default it runs in the foreground: the agent sees progress while it runs and gets a summary when it finishes. Cancelling a foreground call stops its build, which ends as cancelled (not built yet). With `background` it returns a Build ID straight away, for dev servers, long builds and parallel work, and a background build can be stopped by its ID. Instead of the summary, an agent can ask for one task's own output, which comes back led by the Build ID and trimmed to its last 100 lines, with a clear message when that task is still running or doesn't exist.
 
 The agent controls the build's environment: whether it inherits the server's environment, reads a fresh shell's, or starts empty, plus extra environment variables, system properties, JVM arguments and Gradle arguments. The build runs on the JVM the agent names with `javaHome`; otherwise on the JVM the project's own daemon JVM settings ask for; otherwise on `JAVA_HOME`; otherwise on the Tooling API's default. A `javaHome` that doesn't exist is an error, never a silent fallback. Asking for a build scan publishes one with the terms of service accepted and returns its URL.
 
@@ -87,5 +87,4 @@ The changes already decided for Builds are on the [roadmap](../roadmap.md).
 
 - Asking for one task's output used to warn when the task ran for more than ten seconds, a hint to use the build's other views. That warning is gone from the code.
 - The scans init script always accepts the terms of service on any Develocity or Gradle Enterprise extension it finds, even when the build already configures one.
-- A foreground build whose one long task reports nothing sends no progress, since progress comes only from Gradle's events, and Claude Code aborts a call that has been silent for 30 minutes ([research](../research/mcp-clients.md)). Found 2026-12-05.
 - On a Gradle version older than a view needs, the view is empty without saying why: there's no problems report before 8.4, and no registering plugin before 5.1 ([research](../research/gradle-builds.md)). Found 2026-12-05.

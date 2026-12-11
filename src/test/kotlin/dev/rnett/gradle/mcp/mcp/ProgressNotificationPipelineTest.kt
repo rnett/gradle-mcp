@@ -13,6 +13,11 @@ import io.modelcontextprotocol.kotlin.sdk.types.ServerNotification
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -26,6 +31,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProgressNotificationPipelineTest {
     @Test
     fun `pipeline coroutine paths do not use Java monitor locking`() {
@@ -85,6 +91,7 @@ class ProgressNotificationPipelineTest {
         assertEquals(4, ProgressNotificationPipeline.ANIMATION_STEPS)
         assertEquals(500L, ProgressNotificationPipeline.ANIMATION_DELAY_MILLIS)
         assertEquals(100L, ProgressNotificationPipeline.SAMPLE_PERIOD_MILLIS)
+        assertEquals(15_000L, ProgressNotificationPipeline.KEEP_ALIVE_MILLIS)
     }
 
     @Test
@@ -182,6 +189,128 @@ class ProgressNotificationPipelineTest {
         pipeline.close()
 
         assertEquals(listOf("work", "work.", "work..", "work..."), messages)
+    }
+
+    @Test
+    fun `silence after a report re-sends the latest progress every fifteen seconds with a rising value`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(RequestId("progress"), sent)
+        try {
+            pipeline.progressReporter.report(0.5, 1.0, "compiling")
+            advanceTimeBy(40_000)
+            runCurrent()
+        } finally {
+            pipeline.close()
+        }
+
+        val resends = sent.filter { it.second.message == "compiling" && it.first > 2_000 }
+        assertEquals(listOf(16_600L, 31_600L), resends.map { it.first })
+        assertTrue(resends.all { it.second.total == 1.0 })
+        assertTrue(0.5 < resends[0].second.progress)
+        assertTrue(resends[0].second.progress < resends[1].second.progress)
+    }
+
+    @Test
+    fun `a new report restarts the keep alive wait`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(RequestId("progress"), sent)
+        try {
+            pipeline.progressReporter.report(0.1, 1.0, "first")
+            advanceTimeBy(10_000)
+            pipeline.progressReporter.report(0.2, 1.0, "second")
+            advanceTimeBy(20_000)
+            runCurrent()
+        } finally {
+            pipeline.close()
+        }
+
+        assertTrue(sent.none { it.first > 2_000 && it.second.message == "first" }, "a new report must cancel the earlier keep-alive")
+        assertEquals(listOf(26_600L), sent.filter { it.first > 12_000 && it.second.message == "second" }.map { it.first })
+    }
+
+    @Test
+    fun `a call that reports nothing sends progress zero after fifteen seconds`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(RequestId("progress"), sent)
+        try {
+            pipeline.progressReporter
+            advanceTimeBy(14_000)
+            runCurrent()
+            assertTrue(sent.isEmpty(), "nothing is sent before the first fifteen seconds")
+            advanceTimeBy(2_000)
+            runCurrent()
+        } finally {
+            pipeline.close()
+        }
+
+        assertEquals(1, sent.size)
+        assertEquals(0.0, sent.single().second.progress)
+        assertEquals(ProgressNotificationPipeline.KEEP_ALIVE_INITIAL_MESSAGE, sent.single().second.message)
+    }
+
+    @Test
+    fun `keep alive sends nothing without a progress token`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(null, sent)
+        try {
+            pipeline.progressReporter.report(0.5, 1.0, "work")
+            advanceTimeBy(40_000)
+            runCurrent()
+        } finally {
+            pipeline.close()
+        }
+
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun `keep alive sends nothing after close`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(RequestId("progress"), sent)
+        pipeline.progressReporter.report(0.5, 1.0, "work")
+        advanceTimeBy(5_000)
+        runCurrent()
+        val beforeClose = sent.size
+        pipeline.close()
+        advanceTimeBy(40_000)
+        runCurrent()
+
+        assertEquals(beforeClose, sent.size)
+    }
+
+    @Test
+    fun `keep alive runs with sampling disabled`() = runTest {
+        val sent = mutableListOf<Pair<Long, ProgressNotificationParams>>()
+        val pipeline = virtualTimePipeline(RequestId("progress"), sent, disableSampling = true)
+        try {
+            pipeline.progressReporter.report(0.5, 1.0, "work")
+            advanceTimeBy(20_000)
+            runCurrent()
+        } finally {
+            pipeline.close()
+        }
+
+        assertEquals(listOf(0L, 15_000L), sent.map { it.first })
+        assertEquals(0.5, sent[0].second.progress)
+        assertTrue(sent[1].second.progress > 0.5)
+    }
+
+    private fun TestScope.virtualTimePipeline(
+        progressToken: RequestId?,
+        sent: MutableList<Pair<Long, ProgressNotificationParams>>,
+        disableSampling: Boolean = false
+    ): ProgressNotificationPipeline {
+        val extra = mockk<RequestHandlerExtra>()
+        coEvery { extra.sendNotification(any()) } coAnswers {
+            sent += testScheduler.currentTime to (firstArg<ServerNotification>() as ProgressNotification).params
+        }
+        return ProgressNotificationPipeline.createForTest(
+            mockk(relaxed = true),
+            progressToken,
+            extra,
+            disableSampling = disableSampling,
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
     }
 
     @Test

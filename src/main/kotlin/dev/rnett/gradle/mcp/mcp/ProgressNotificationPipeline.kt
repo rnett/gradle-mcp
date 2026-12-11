@@ -18,11 +18,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
+
+private typealias Progress = Triple<Double, Double?, String?>
 
 class ProgressNotificationPipeline private constructor(
     private val clientConnection: ClientConnection,
@@ -42,7 +47,7 @@ class ProgressNotificationPipeline private constructor(
         capacity = NOTIFICATION_REPLAY + NOTIFICATION_EXTRA_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
-    private val progressQueue = Channel<Triple<Double, Double?, String?>>(
+    private val progressQueue = Channel<Progress>(
         capacity = PROGRESS_REPLAY + PROGRESS_EXTRA_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
@@ -52,15 +57,26 @@ class ProgressNotificationPipeline private constructor(
     val progressReporter: ProgressReporter by lazy {
         if (progressToken != null) {
             scope.launch {
-                val progressEvents = progressQueue.receiveAsFlow()
-                val animated = progressEvents.transformLatest { (progress, total, message) ->
-                    repeat(ANIMATION_STEPS) { step ->
-                        val suffix = ".".repeat(step)
-                        emit(Triple(progress, total, message?.plus(suffix)))
-                        delay(ANIMATION_DELAY_MILLIS)
+                // null stands for "nothing reported yet", so the keep-alive wait runs from the call's start.
+                val progressEvents: Flow<Progress?> = progressQueue.receiveAsFlow()
+                val withKeepAlive = progressEvents.onStart { emit(null) }.transformLatest<Progress?, Progress> { event ->
+                    if (event == null) {
+                        keepAlive(0.0, null, KEEP_ALIVE_INITIAL_MESSAGE)
+                    } else {
+                        val (progress, total, message) = event
+                        if (disableSampling) {
+                            emit(event)
+                        } else {
+                            repeat(ANIMATION_STEPS) { step ->
+                                if (step > 0) delay(ANIMATION_DELAY_MILLIS)
+                                emit(Triple(progress, total, message?.plus(".".repeat(step))))
+                            }
+                        }
+                        // The protocol requires progress values to increase, so a client holding to it would drop a plain repeat.
+                        keepAlive(Math.nextUp(progress), total, message)
                     }
                 }
-                val sampled = if (disableSampling) progressEvents else animated.sample(SAMPLE_PERIOD_MILLIS)
+                val sampled = if (disableSampling) withKeepAlive else withKeepAlive.sample(SAMPLE_PERIOD_MILLIS)
                 sampled.collect { (progress, total, message) ->
                     emitProgressNotification(progress, total, message)
                 }
@@ -71,6 +87,15 @@ class ProgressNotificationPipeline private constructor(
             if (progressToken != null) {
                 progressQueue.trySend(Triple(progress, total, message))
             }
+        }
+    }
+
+    private suspend fun FlowCollector<Progress>.keepAlive(firstValue: Double, total: Double?, message: String?): Nothing {
+        var value = firstValue
+        while (true) {
+            delay(KEEP_ALIVE_MILLIS)
+            emit(Triple(value, total, message))
+            value = Math.nextUp(value)
         }
     }
 
@@ -123,6 +148,8 @@ class ProgressNotificationPipeline private constructor(
         const val ANIMATION_STEPS = 4
         const val ANIMATION_DELAY_MILLIS = 500L
         const val SAMPLE_PERIOD_MILLIS = 100L
+        const val KEEP_ALIVE_MILLIS = 15_000L
+        const val KEEP_ALIVE_INITIAL_MESSAGE = "Working"
 
         private val LOGGER = LoggerFactory.getLogger(ProgressNotificationPipeline::class.java)
     }
