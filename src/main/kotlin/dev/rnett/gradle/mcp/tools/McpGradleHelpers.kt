@@ -5,6 +5,7 @@ import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
+import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import kotlinx.coroutines.FlowPreview
 
 @OptIn(FlowPreview::class)
@@ -22,7 +23,7 @@ suspend inline fun GradleProvider.doBuild(
         stderrLineHandler = { /* captured via RunningBuild.consoleOutput */ },
         progress = progressReporter
     )
-    return running.awaitFinished()
+    return running.awaitFinishedStoppingOnCancel()
 }
 
 fun unknownBuildIdError(id: BuildId) = IllegalArgumentException(

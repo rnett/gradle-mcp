@@ -12,6 +12,11 @@ import dev.rnett.gradle.mcp.gradle.build.TestResults
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
@@ -73,6 +78,27 @@ class GradleDependencyServiceCancellationTest {
         }
 
         assertContains(error.message!!, "cancel")
+    }
+
+    @Test
+    fun `cancelling the call stops the report's Gradle run`() = runTest {
+        val waiting = CompletableDeferred<Unit>()
+        val running = mockk<RunningBuild>(relaxed = true)
+        coEvery { running.awaitFinished() } coAnswers {
+            waiting.complete(Unit)
+            awaitCancellation()
+        }
+        every { gradleProvider.runBuild(any(), any(), any(), any(), any(), any()) } returns running
+
+        val call = launch {
+            with(ProgressReporter.NONE) {
+                service.getDependencies(GradleProjectRoot("."), null, DependencyRequestOptions())
+            }
+        }
+        waiting.await()
+        call.cancelAndJoin()
+
+        verify(exactly = 1) { running.stop() }
     }
 
     @Test

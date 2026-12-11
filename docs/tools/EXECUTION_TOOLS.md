@@ -7,7 +7,8 @@ Tools for executing Gradle tasks and running tests.
 ## gradle
 
 Runs a Gradle command line in the project, in place of `./gradlew`.
-A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers and parallel work.
+A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers, parallel work and long builds.
+A foreground build stops if its call is cancelled, which some clients do on their own after a minute or a few, so run a build that may take longer in the background.
 With the Build ID, `query_build` reads the build's tasks, tests, failures, problems and console, and `wait_build` waits on a background build.
 Prefer `--rerun`, which reruns the task it follows, to `--rerun-tasks`, which reruns every task, included builds too.
 To read Gradle's own source, use `read_dependency_sources` or `search_dependency_sources` with `gradleOwnSource`.
@@ -36,7 +37,7 @@ To read Gradle's own source, use `read_dependency_sources` or `search_dependency
     },
     "background": {
       "type": "boolean",
-      "description": "Returns the Build ID at once and runs the build in the background, for servers and parallel work."
+      "description": "Returns the Build ID at once and runs the build in the background, for servers, parallel work and long builds."
     },
     "stopBuildId": {
       "type": [

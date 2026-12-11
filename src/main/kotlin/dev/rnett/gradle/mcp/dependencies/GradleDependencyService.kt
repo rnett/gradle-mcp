@@ -13,6 +13,7 @@ import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
+import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import dev.rnett.gradle.mcp.tools.InitScriptNames
 import org.slf4j.LoggerFactory
 
@@ -461,7 +462,7 @@ class DefaultGradleDependencyService(
         )
 
         // Wait for build to complete so console output is finalized
-        val finished = running.awaitFinished()
+        val finished = running.awaitFinishedStoppingOnCancel()
         if (finished.outcome is BuildOutcome.Failed) {
             val failure = (finished.outcome as BuildOutcome.Failed).failures.firstOrNull()
             val allMessages = failure?.flatten()?.mapNotNull { it.message }?.joinToString("; ") ?: "Unknown error"

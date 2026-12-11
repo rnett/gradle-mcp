@@ -6,6 +6,7 @@ import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
+import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import dev.rnett.gradle.mcp.tools.InitScriptNames
 import dev.rnett.gradle.mcp.tools.toOutputString
 import org.slf4j.LoggerFactory
@@ -59,7 +60,7 @@ class DefaultReplEnvironmentService(private val gradle: GradleProvider) : ReplEn
             progress = progress
         )
 
-        val finished = running.awaitFinished()
+        val finished = running.awaitFinishedStoppingOnCancel()
         if (finished.outcome !is BuildOutcome.Success) {
             throw RuntimeException("Failed to resolve REPL environment because Gradle task failed:\n${finished.toOutputString()}")
         }

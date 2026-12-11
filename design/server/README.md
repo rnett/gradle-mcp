@@ -49,7 +49,7 @@ Across every tool:
 
 - Progress notifications are sent while a call runs, but only when the client asked for them with a progress token, and never after the call returns. A call with nothing new to report for 15 seconds sends its latest progress again, so a client that ends silent calls, such as pi after a minute, keeps waiting.
 - Large results are paged with `offset` and `limit`, and the output says which range it shows, the total, and the offset for the next page. Each page, lists included, stays under 10 KB, so every client the product targets shows it whole. A line or list item longer than a page on its own keeps its start, with a note saying it was cut and, where there is one, how to get the rest.
-- A client can cancel a call, and the server stops handling it. A Gradle run the call started for itself, such as a foreground build, a dependency report or a REPL session's setup, stops with it, while a background build runs on until it's stopped (not built yet). Concurrent calls on one connection don't wait for each other.
+- A client can cancel a call, and the server stops handling it. A Gradle run the call started for itself, such as a foreground build, a dependency report or a REPL session's setup, stops with it, while a background build runs on until it's stopped. Concurrent calls on one connection don't wait for each other.
 - The tools that change nothing outside the server's own caches are marked read-only, so clients that honour the mark run them in parallel or without asking for approval: `wait_build`, `gradle_docs`, `lookup_maven_versions`, `inspect_dependencies`, `read_dependency_sources` and `search_dependency_sources`.
 
 ## Not this

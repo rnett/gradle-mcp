@@ -197,6 +197,20 @@ class RunningBuild(
 
 }
 
+/**
+ * Awaits a build the caller started for itself, stopping the build if the wait is cancelled.
+ * A build runs in the provider's scope, so without this a cancelled call would leave it running unseen.
+ * Never use it to wait on a build the caller didn't start, such as `wait_build` on a background build.
+ */
+suspend fun RunningBuild.awaitFinishedStoppingOnCancel(): FinishedBuild {
+    try {
+        return awaitFinished()
+    } catch (e: CancellationException) {
+        stop()
+        throw e
+    }
+}
+
 private class RefFinishedBuild(
     val runningBuild: RunningBuild,
     override val finishTime: Instant,

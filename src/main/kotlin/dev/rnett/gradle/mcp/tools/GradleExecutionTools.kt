@@ -27,7 +27,7 @@ class GradleExecutionTools(
         val projectRoot: GradleProjectRootInput = GradleProjectRootInput.DEFAULT,
         @Description("The Gradle command line, as arguments: `:task` runs it in the root project, `task` in every project, `:app:task` in `:app`. Required unless stopping a build.")
         val commandLine: List<String>? = null,
-        @Description("Returns the Build ID at once and runs the build in the background, for servers and parallel work.")
+        @Description("Returns the Build ID at once and runs the build in the background, for servers, parallel work and long builds.")
         val background: Boolean = false,
         @Description("Stops the running background build with this Build ID; every other argument is ignored.")
         val stopBuildId: BuildId? = null,
@@ -43,7 +43,8 @@ class GradleExecutionTools(
         ToolNames.GRADLE,
         """
             |Runs a Gradle command line in the project, in place of `./gradlew`.
-            |A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers and parallel work.
+            |A build runs in the foreground by default, reporting progress and ending with a summary that leads with its Build ID; `background` is for servers, parallel work and long builds.
+            |A foreground build stops if its call is cancelled, which some clients do on their own after a minute or a few, so run a build that may take longer in the background.
             |With the Build ID, `${ToolNames.QUERY_BUILD}` reads the build's tasks, tests, failures, problems and console, and `${ToolNames.WAIT_BUILD}` waits on a background build.
             |Prefer `--rerun`, which reruns the task it follows, to `--rerun-tasks`, which reruns every task, included builds too.
             |To read Gradle's own source, use `${ToolNames.READ_DEPENDENCY_SOURCES}` or `${ToolNames.SEARCH_DEPENDENCY_SOURCES}` with `gradleOwnSource`.

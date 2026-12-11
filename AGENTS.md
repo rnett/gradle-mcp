@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-10` — `./gradlew check` (1074 tests: 1063 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
-- **Context**: the progress pipeline re-sends the latest progress after 15 silent seconds (`ProgressNotificationPipelineTest`)
+- **Last verified**: `2026-12-10` — `./gradlew check` (1078 tests: 1067 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: cancelling a call stops the Gradle run it started for itself (`BuildCallCancellationIntegrationTest`)
