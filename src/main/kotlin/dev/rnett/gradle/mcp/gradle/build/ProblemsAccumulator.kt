@@ -41,7 +41,7 @@ internal class ProblemsAccumulator {
         return ProblemAggregation(
             definition = ProblemAggregation.ProblemDefinition(
                 id = definition.id.toId(),
-                displayName = definition.id.displayName,
+                displayName = definition.id.name,
                 severity = when (definition.severity.severity) {
                     0 -> ProblemSeverity.ADVICE
                     1 -> ProblemSeverity.WARNING
@@ -64,7 +64,7 @@ internal class ProblemsAccumulator {
     fun Problem.toModel(): ProblemAggregation = ProblemAggregation(
         definition = ProblemAggregation.ProblemDefinition(
             id = definition.id.toId(),
-            displayName = definition.id.displayName,
+            displayName = definition.id.name,
             severity = when (definition.severity.severity) {
                 0 -> ProblemSeverity.ADVICE
                 1 -> ProblemSeverity.WARNING
