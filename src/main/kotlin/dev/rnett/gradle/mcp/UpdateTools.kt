@@ -330,7 +330,7 @@ private object ThrowingReplManager : dev.rnett.gradle.mcp.repl.ReplManager {
     }
 
     context(progress: ProgressReporter)
-    override fun runSnippet(sessionId: String, code: String): Flow<ReplResponse> {
+    override fun runSnippet(sessionId: String, code: String, stopAfter: Duration?): Flow<ReplResponse> {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 }

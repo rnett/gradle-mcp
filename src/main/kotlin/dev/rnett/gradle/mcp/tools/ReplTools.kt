@@ -14,6 +14,7 @@ import dev.rnett.gradle.mcp.repl.ReplEnvironmentService
 import dev.rnett.gradle.mcp.repl.ReplManager
 import dev.rnett.gradle.mcp.repl.ReplResponse
 import dev.rnett.gradle.mcp.repl.ReplSessionBusyException
+import dev.rnett.gradle.mcp.repl.ReplSnippetStoppedException
 import dev.rnett.gradle.mcp.repl.ReplStartException
 import dev.rnett.gradle.mcp.runCatchingExceptCancellation
 import dev.rnett.gradle.mcp.shortRandomId
@@ -216,7 +217,7 @@ class ReplTools(
 
         var isError = false
         try {
-            replManager.runSnippet(sessionId, args.code).collect {
+            replManager.runSnippet(sessionId, args.code, stopAfter = currentCallBound()).collect {
                 when (it) {
                     is ReplResponse.Output.Stdout -> appendOutput("STDOUT", it.data)
                     is ReplResponse.Output.Stderr -> appendOutput("STDERR", it.data)
@@ -253,6 +254,10 @@ class ReplTools(
             }
         } catch (e: ReplSessionBusyException) {
             return CallToolResult(listOf(TextContent(e.message!!)), isError = true)
+        } catch (e: ReplSnippetStoppedException) {
+            // What the snippet printed before it was stopped stays in the result, as for a snippet that throws.
+            result.addText("\n\n${e.message}\n")
+            return CallToolResult(result.build(), isError = true)
         }
         return CallToolResult(result.build(), isError = isError)
     }

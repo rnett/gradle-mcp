@@ -2,6 +2,7 @@ package dev.rnett.gradle.mcp.tools
 
 import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.DocsPageContent
+import dev.rnett.gradle.mcp.dependencies.gradle.docs.GradleDocsPreparingException
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.GradleDocsService
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
@@ -45,54 +46,62 @@ class GradleDocsTools(
     ) { args, progressReporter ->
         val inputVersion = resolveVersion(args.version, args.projectRoot)
         val resolvedVersion = versionService.resolveVersion(inputVersion)
-        val result = with(progressReporter) {
-            when {
-                args.path != null -> {
-                    val content = gradleDocsService.getDocsPageContent(args.path, resolvedVersion)
-                    when (content) {
-                        is DocsPageContent.Markdown -> CallToolResult(listOf(TextContent(pageLines(content.content, args.pagination ?: PaginationInput.ALL_LINES).toString())))
-                        is DocsPageContent.Image -> CallToolResult(listOf(ImageContent(content.base64, content.mimeType)))
+        val result = try {
+            with(progressReporter) {
+                when {
+                    args.path != null -> {
+                        val content = gradleDocsService.getDocsPageContent(args.path, resolvedVersion)
+                        when (content) {
+                            is DocsPageContent.Markdown -> CallToolResult(listOf(TextContent(pageLines(content.content, args.pagination ?: PaginationInput.ALL_LINES).toString())))
+                            is DocsPageContent.Image -> CallToolResult(listOf(ImageContent(content.base64, content.mimeType)))
+                        }
                     }
-                }
 
-                args.query != null -> {
-                    val response = gradleDocsService.searchDocs(args.query, resolvedVersion)
-                    if (response.error != null) {
-                        CallToolResult(listOf(TextContent(response.error)), isError = true)
-                    } else if (response.results.isEmpty()) {
-                        CallToolResult(listOf(TextContent("No documentation matches found for '${args.query}' in Gradle $resolvedVersion.")))
-                    } else {
-                        val header = buildString {
-                            if (response.interpretedQuery != null) {
-                                appendLine("Interpreted query: `${response.interpretedQuery}`")
+                    args.query != null -> {
+                        val response = gradleDocsService.searchDocs(args.query, resolvedVersion)
+                        if (response.error != null) {
+                            CallToolResult(listOf(TextContent(response.error)), isError = true)
+                        } else if (response.results.isEmpty()) {
+                            CallToolResult(listOf(TextContent("No documentation matches found for '${args.query}' in Gradle $resolvedVersion.")))
+                        } else {
+                            val header = buildString {
+                                if (response.interpretedQuery != null) {
+                                    appendLine("Interpreted query: `${response.interpretedQuery}`")
+                                }
+                                appendLine("Search results for '${args.query}' in Gradle $resolvedVersion:\n")
                             }
-                            appendLine("Search results for '${args.query}' in Gradle $resolvedVersion:\n")
+                            val pagedResults = paginate(response.results, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "matches") { result ->
+                                "### ${result.title}\nSection: `${result.tag}` | Path: `${result.path}`\n\n${result.snippet}\n"
+                            }
+                            CallToolResult(listOf(TextContent(header + pagedResults)))
                         }
-                        val pagedResults = paginate(response.results, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "matches") { result ->
-                            "### ${result.title}\nSection: `${result.tag}` | Path: `${result.path}`\n\n${result.snippet}\n"
-                        }
-                        CallToolResult(listOf(TextContent(header + pagedResults)))
                     }
-                }
 
-                else -> {
-                    val summaries = gradleDocsService.summarizeSections(resolvedVersion)
-                    if (summaries.isEmpty()) {
-                        CallToolResult(listOf(TextContent("No documentation sections found for Gradle $resolvedVersion.")))
-                    } else {
-                        val pagedSummaries = paginate(summaries, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "sections") { section ->
-                            "- **${section.displayName}** (`tag:${section.tag}`): ${section.count} pages"
+                    else -> {
+                        val summaries = gradleDocsService.summarizeSections(resolvedVersion)
+                        if (summaries.isEmpty()) {
+                            CallToolResult(listOf(TextContent("No documentation sections found for Gradle $resolvedVersion.")))
+                        } else {
+                            val pagedSummaries = paginate(summaries, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "sections") { section ->
+                                "- **${section.displayName}** (`tag:${section.tag}`): ${section.count} pages"
+                            }
+                            val text = "Documentation sections for Gradle $resolvedVersion:\n\n$pagedSummaries" +
+                                    "\n\nUse `query=\"tag:<tag> ...\"` to search a specific section, or provide a `path` from search results to read a page."
+                            CallToolResult(listOf(TextContent(text)))
                         }
-                        val text = "Documentation sections for Gradle $resolvedVersion:\n\n$pagedSummaries" +
-                                "\n\nUse `query=\"tag:<tag> ...\"` to search a specific section, or provide a `path` from search results to read a page."
-                        CallToolResult(listOf(TextContent(text)))
                     }
                 }
             }
+        } catch (e: GradleDocsPreparingException) {
+            CallToolResult(listOf(TextContent(stillPreparingMessage(e.version))))
         }
         ToolCallResult(result)
     }
     }
+
+    private fun stillPreparingMessage(version: String) =
+        "The docs for Gradle $version are still being downloaded and indexed. This carries on in the background, since the client may end a call that runs longer; " +
+                "make the same call again shortly to read them."
 
     private fun resolveVersion(version: String?, projectRoot: GradleProjectRootInput?): String? {
         if (version != null) return version

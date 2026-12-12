@@ -61,6 +61,9 @@ class ReplStartException(message: String) : Exception(message)
 /** A snippet that couldn't run because another snippet of its session was still running after it waited, with a message saying so. */
 class ReplSessionBusyException(message: String) : Exception(message)
 
+/** A snippet stopped because it was still running when its call had to return, with a message saying so, and saying when its session ended. */
+class ReplSnippetStoppedException(message: String) : Exception(message)
+
 interface ReplManager : AutoCloseable {
     /**
      * Starts a worker for [sessionId], replacing any it had, and waits until it has set up Kotlin's REPL.
@@ -84,10 +87,11 @@ interface ReplManager : AutoCloseable {
      * Runs [code] in the session and returns what the worker sends for it, ending with its result, reporting progress while it runs.
      * A session runs one snippet at a time: this waits up to ten seconds for a snippet already running, then throws
      * [ReplSessionBusyException]. A collection that ends before the result, such as a cancelled call's, first stops the snippet,
-     * ending the worker if it won't stop.
+     * ending the worker if it won't stop. With a [stopAfter], counted from the start of the collection, a snippet still running then is
+     * stopped the same way, and the flow throws [ReplSnippetStoppedException] after what the snippet sent before.
      */
     context(progress: ProgressReporter)
-    fun runSnippet(sessionId: String, code: String): Flow<ReplResponse>
+    fun runSnippet(sessionId: String, code: String, stopAfter: Duration?): Flow<ReplResponse>
 
     override fun close() {
         kotlinx.coroutines.runBlocking {
@@ -361,13 +365,16 @@ class DefaultReplManager(
     }
 
     context(progress: ProgressReporter)
-    override fun runSnippet(sessionId: String, code: String): Flow<ReplResponse> = flow {
+    override fun runSnippet(sessionId: String, code: String, stopAfter: Duration?): Flow<ReplResponse> = flow {
+        // Counted from before the wait for the turn, so that wait never eats the margin the stop needs before the client's limit.
+        val started = TimeSource.Monotonic.markNow()
         val session = sessions[sessionId] ?: error("No active REPL session with ID $sessionId")
 
         // Twice the cancel's wait, so a run sent right after a cancel always sees how the cancelled snippet's stop ended.
         withTimeoutOrNull(TURN_WAIT) { session.turn.lock() }
             ?: throw ReplSessionBusyException(busyMessage(sessionId, session.turnTakenAt.elapsedNow()))
-        var isSent = false
+        // True from when the snippet is written until its result has come back or it has been stopped.
+        var inFlight = false
         try {
             session.turnTakenAt = TimeSource.Monotonic.markNow()
 
@@ -390,7 +397,7 @@ class DefaultReplManager(
             }
 
             try {
-                send(session, ReplRequest.Run(code)) { isSent = true }
+                send(session, ReplRequest.Run(code)) { inFlight = true }
             } catch (e: IOException) {
                 session.end(sendFailure(session, e))
                 emit(session.terminalError!!)
@@ -398,18 +405,30 @@ class DefaultReplManager(
             }
             LOGGER.info("Request written to session $sessionId")
 
-            coroutineScope {
+            val untilResult = session.responses.transformWhile {
+                emit(it)
+                it !is ReplResponse.Result
+            }
+            val finished = coroutineScope {
                 val progressTicks = launch { reportRunning() }
-                emitAll(session.responses.transformWhile {
-                    emit(it)
-                    it !is ReplResponse.Result
-                })
+                val gotResult = if (stopAfter == null) {
+                    emitAll(untilResult)
+                    true
+                } else {
+                    withTimeoutOrNull(stopAfter - started.elapsedNow()) { emitAll(untilResult) } != null
+                }
                 progressTicks.cancel()
+                gotResult
+            }
+            inFlight = false
+            if (!finished) {
+                withContext(NonCancellable) { stopSnippet(sessionId, session, endedAfterBound) }
+                throw ReplSnippetStoppedException(session.terminalError?.message ?: stoppedAtBound)
             }
         } catch (e: Throwable) {
             // Whatever ends this run before its result, the snippet stops before the turn is freed, so the next one never reads its output.
-            if (isSent) {
-                withContext(NonCancellable) { stopSnippet(sessionId, session) }
+            if (inFlight) {
+                withContext(NonCancellable) { stopSnippet(sessionId, session, endedAfterCancel) }
             }
             throw e
         } finally {
@@ -437,10 +456,10 @@ class DefaultReplManager(
 
     /**
      * Stops the snippet of a run that ended before its result: tells the worker to interrupt it and waits for its result, which is
-     * thrown away, or for the worker to exit. A snippet still running after [CANCEL_WAIT] ends the worker; the session keeps its ID,
-     * and its next run says why.
+     * thrown away, or for the worker to exit. A snippet still running after [CANCEL_WAIT] ends the worker with [endReason]; the session
+     * keeps its ID, and its next run says why.
      */
-    private suspend fun stopSnippet(sessionId: String, session: ReplSessionState) {
+    private suspend fun stopSnippet(sessionId: String, session: ReplSessionState, endReason: ReplResponse.Result.InternalError) {
         try {
             send(session, ReplRequest.Cancel)
         } catch (_: IOException) {
@@ -450,8 +469,8 @@ class DefaultReplManager(
             merge<Any>(session.responses.filter { it is ReplResponse.Result }, flow { emit(session.process.onExit().await()) }).first()
         }
         if (stopped == null) {
-            LOGGER.info("A cancelled snippet in session {} didn't stop within {}, so its worker is ended", sessionId, CANCEL_WAIT)
-            endWorker(sessionId, session, endedAfterCancel)
+            LOGGER.info("A stopped snippet in session {} didn't stop within {}, so its worker is ended", sessionId, CANCEL_WAIT)
+            endWorker(sessionId, session, endReason)
         }
     }
 
@@ -519,6 +538,16 @@ class DefaultReplManager(
         private val endedAfterCancel = ReplResponse.Result.InternalError(
             "The REPL session ended because a cancelled snippet didn't stop within ${CANCEL_WAIT.inWholeSeconds} seconds; code that never waits, such as a busy loop, " +
                     "can't be interrupted. Call `start` with its `sessionId` to bring it back with fresh state."
+        )
+
+        private const val LONGER_WORK = "Work that takes longer goes on a thread the snippet starts, kept in a value a later snippet checks on."
+
+        private val stoppedAtBound =
+            "The snippet was still running after the time this client allows a call, so it was stopped; like a snippet that throws, " +
+                    "it left nothing behind but what it had already done. $LONGER_WORK"
+        private val endedAfterBound = ReplResponse.Result.InternalError(
+            "The REPL session ended because a snippet still running after the time the client allows a call didn't stop within ${CANCEL_WAIT.inWholeSeconds} seconds; " +
+                    "code that never waits, such as a busy loop, can't be interrupted. $LONGER_WORK Call `start` with its `sessionId` to bring it back with fresh state."
         )
     }
 }

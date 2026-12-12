@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-10` — `./gradlew check` (1090 tests: 1079 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
-- **Context**: a dependency report or REPL `start` still running shortly before its client would end the call returns its run's Build ID (`ReportAndStartHandOffIntegrationTest`)
+- **Last verified**: `2026-12-11` — `./gradlew check` (1097 tests: 1086 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: a `kotlin_repl` `run` still running near its client's limit stops its snippet, and a first `gradle_docs` read returns while its preparation carries on (`ReplRunBoundIntegrationTest`, `GradleDocsFirstReadTest`)

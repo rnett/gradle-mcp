@@ -33,6 +33,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class ReplManagerTest {
@@ -67,7 +68,8 @@ class ReplManagerTest {
 
     private fun createManager(): DefaultReplManager = managerWithWorker(runningWorker)
 
-    private fun ReplManager.run(sessionId: String, code: String) = with(ProgressReporter.NONE) { runSnippet(sessionId, code) }
+    private fun ReplManager.run(sessionId: String, code: String, stopAfter: Duration? = null) =
+        with(ProgressReporter.NONE) { runSnippet(sessionId, code, stopAfter) }
 
     @Test
     fun `startSession creates new process when none exists`() = runTest {
@@ -495,6 +497,45 @@ class ReplManagerTest {
             assertTrue(manager.getSession("session1") is ReplSession.Terminated, "the session should keep its ID")
             val error = manager.run("session1", "next").toList().single() as ReplResponse.Result.InternalError
             assertTrue(error.message.startsWith("The REPL session ended because a cancelled snippet didn't stop within 5 seconds"), error.message)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a snippet still running at the bound is stopped, keeping what it printed, and the session goes on`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            manager.startSession("session1", config1, "java", emptyList())
+
+            val printed = mutableListOf<ReplResponse>()
+            val stopped = assertFailsWith<ReplSnippetStoppedException> {
+                withContext(Dispatchers.Default) { manager.run("session1", "hang-stoppable", stopAfter = 2.seconds).collect { printed += it } }
+            }
+
+            assertTrue(stopped.message!!.startsWith("The snippet was still running after the time this client allows a call, so it was stopped"), stopped.message)
+            assertEquals(listOf<ReplResponse>(ReplResponse.Output.Stdout("started")), printed)
+            assertEquals(listOf(success("next")), manager.run("session1", "next").toList())
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a snippet that won't stop at the bound ends its session, and both runs say why`() = runTest {
+        val manager = managerWithWorker(snippetWorker, "repl-worker-snippets")
+        try {
+            val worker = manager.startSession("session1", config1, "java", emptyList()).process
+
+            val stopped = assertFailsWith<ReplSnippetStoppedException> {
+                withContext(Dispatchers.Default) { manager.run("session1", "hang-stubborn", stopAfter = 2.seconds).toList() }
+            }
+
+            val endedMessage = "The REPL session ended because a snippet still running after the time the client allows a call didn't stop within 5 seconds"
+            assertTrue(stopped.message!!.startsWith(endedMessage), stopped.message)
+            assertFalse(worker.isAlive, "the worker of a snippet that didn't stop should be ended")
+            val next = manager.run("session1", "next").toList().single() as ReplResponse.Result.InternalError
+            assertTrue(next.message.startsWith(endedMessage), next.message)
         } finally {
             manager.closeAll()
         }

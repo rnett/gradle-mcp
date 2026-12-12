@@ -3,12 +3,18 @@ package dev.rnett.gradle.mcp.dependencies.gradle.docs
 import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.mcp.currentCallBound
 import dev.rnett.gradle.mcp.utils.FileLockManager
 import io.ktor.client.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.nio.file.Path
 import java.util.*
@@ -42,9 +48,16 @@ data class DocsSearchResponse(
     val error: String? = null
 )
 
+/** A version's docs still being downloaded and indexed when the call had to return; the work carries on in the background. */
+class GradleDocsPreparingException(val version: String) : Exception("The docs for Gradle $version are still being downloaded and indexed")
+
 internal fun pinDocVersionLinks(content: String, version: String): String =
     content.replace("https://docs.gradle.org/current/", "https://docs.gradle.org/$version/")
 
+/**
+ * Each read first downloads and indexes the version's docs if no one has yet. Under a tool call's bound ([currentCallBound]), a read
+ * still waiting for that when the bound comes throws [GradleDocsPreparingException] and leaves it running.
+ */
 interface GradleDocsService : AutoCloseable {
     context(progress: ProgressReporter)
     suspend fun getDocsPageContent(path: String, version: String? = null): DocsPageContent
@@ -70,14 +83,29 @@ class DefaultGradleDocsService(
 
     private val versionMutexes = ConcurrentHashMap<String, Mutex>()
 
+    /** Where a call with a bound prepares a version, so a call that returns at its bound or is cancelled leaves the work for the next. */
+    private val preparations = CoroutineScope(SupervisorJob())
+
     private suspend fun resolveVersion(version: String?): String {
         return versionService.resolveVersion(version)
     }
 
+    /** Throws [GradleDocsPreparingException] when the call's bound comes first; the preparation carries on. */
     context(progress: ProgressReporter)
     private suspend fun ensurePrepared(version: String): String {
         val resolvedVersion = resolveVersion(version)
+        val bound = currentCallBound()
+        if (bound == null) {
+            prepare(resolvedVersion)
+        } else {
+            val preparation = preparations.async { prepare(resolvedVersion) }
+            withTimeoutOrNull(bound) { preparation.await() } ?: throw GradleDocsPreparingException(resolvedVersion)
+        }
+        return resolvedVersion
+    }
 
+    context(progress: ProgressReporter)
+    private suspend fun prepare(resolvedVersion: String) {
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion)
 
         // The mutex queues waiters in this JVM, so the file lock's timeout only counts while another process holds it.
@@ -89,7 +117,6 @@ class DefaultGradleDocsService(
                 }
             }
         }
-        return resolvedVersion
     }
 
     context(progress: ProgressReporter)
@@ -321,6 +348,7 @@ class DefaultGradleDocsService(
     }
 
     override fun close() {
+        preparations.cancel()
         indexer.close()
     }
 }
