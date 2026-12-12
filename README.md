@@ -80,6 +80,18 @@ jbang run --fresh dev.rnett.gradle-mcp:gradle-mcp:+
 }
 ```
 
+For Codex, the same server goes in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.gradle]
+command = "jbang"
+args = ["run", "--quiet", "--fresh", "gradle-mcp@rnett"]
+env_vars = ["JAVA_HOME", "GRADLE_USER_HOME"]
+```
+
+Codex passes a server only a few of its own environment variables, so add to `env_vars` any other variable your builds read, such as an Android SDK path, a proxy, or a credential a build script reads.
+`env_vars` copies a variable from Codex's own environment; `env` sets a literal value and doesn't expand `${...}`, so a default project root goes in `env` as a path: `env = { GRADLE_MCP_PROJECT_ROOT = "/path/to/project" }`.
+
 > [!TIP]
 > If you experience errors related to CDS (Class Data Sharing), typically caused by native JVMTI agents from security software (e.g., SentinelOne), you can disable it by adding `--no-cds` to the `jbang` command.
 > See the [documentation](https://gradle-mcp.rnett.dev/latest/) for more details.

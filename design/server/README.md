@@ -43,6 +43,8 @@ The server needs JDK 21 or newer and is run with jbang, either from the `gradle-
 
 The developer can set a default project root with `GRADLE_MCP_PROJECT_ROOT`, so calls that omit `projectRoot` use it; a call that has neither fails with an error saying so. The server keeps its caches, locks and logs under `~/.mcps/rnett-gradle-mcp`, which `GRADLE_MCP_WORKING_DIR` and `GRADLE_MCP_LOG_DIR` can move. The log records the calls, builds and REPL sessions the server handles and its errors, but not the developer's environment, the properties, JVM arguments and command lines the agent passes, or what builds and snippets print or return, so a developer can attach it to an issue after a skim.
 
+Builds, dependency reports and REPL sessions start from the server's environment unless the agent asks for another, so the server needs the variables the developer's builds read. Codex passes a server only a short list of its own, so the docs' Codex entry forwards `JAVA_HOME` and `GRADLE_USER_HOME` and says to add any other the developer's builds read, such as an SDK path, a proxy or a credential.
+
 When a client connects, the server's instructions tell the agent to use its tools for Gradle work rather than the shell, giving the reasons: results it can query, background builds it can wait on, and sources the shell can't reach. They also state the latest stable Gradle version, which the server looks up once at startup.
 
 Across every tool:
