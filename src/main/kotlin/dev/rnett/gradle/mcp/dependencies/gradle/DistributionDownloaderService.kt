@@ -9,6 +9,7 @@ import io.ktor.client.plugins.onDownload
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -18,6 +19,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.exists
+
+/** Gradle publishes no docs archive for [version]: its download ended in a 404, so the version name is wrong rather than the network. */
+class GradleDocsNotFoundException(val version: String, val url: String) : Exception("Gradle publishes no docs archive for $version at $url")
 
 interface DistributionDownloaderService {
     context(progress: ProgressReporter)
@@ -61,6 +65,10 @@ class DefaultDistributionDownloaderService(
                             downloadProgress.report(bytesSentTotal.toDouble(), contentLength?.toDouble(), "Downloading Gradle $version documentation")
                         }
                     }.execute { response ->
+                        // A missing archive reaches its 404 through a redirect, which the client follows, so this is the final status.
+                        if (response.status == HttpStatusCode.NotFound) {
+                            throw GradleDocsNotFoundException(version, url)
+                        }
                         if (response.status.value !in 200..299) {
                             throw RuntimeException("Failed to download docs from $url: ${response.status}")
                         }

@@ -13,6 +13,10 @@ data class LatestStableGradleVersion(val version: String, val source: Source) {
     enum class Source { FETCHED_LIVE, BUNDLED_FALLBACK }
 }
 
+/** Whether [version] is an alias, `current` or `latest`, for the latest stable release. */
+fun isLatestStableAlias(version: String): Boolean =
+    version.equals("current", ignoreCase = true) || version.equals("latest", ignoreCase = true)
+
 interface GradleVersionService {
     /**
      * Resolves a Gradle version alias (like "current" or "latest") to a concrete version string (e.g., "8.6.1").
@@ -41,11 +45,9 @@ class DefaultGradleVersionService(
     private val cache = ConcurrentHashMap<String, LatestStableGradleVersion>()
 
     override suspend fun resolveVersion(version: String?): String {
-        val target = if (version == null || version.lowercase() == "current" || version.lowercase() == "latest") "current" else version
-
-        // If it's not a known alias, assume it's a concrete version
-        if (target != "current") {
-            return target
+        // Anything but an alias is taken as a concrete version.
+        if (version != null && !isLatestStableAlias(version)) {
+            return version
         }
 
         return resolveLatestStable().version

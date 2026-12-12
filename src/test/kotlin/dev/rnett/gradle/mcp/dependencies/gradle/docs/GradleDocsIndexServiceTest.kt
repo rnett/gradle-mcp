@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.PRINTLN
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.lucene.LuceneReaderCache
+import dev.rnett.gradle.mcp.tools.PaginationInput
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flow
@@ -11,6 +12,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class GradleDocsIndexServiceTest {
 
@@ -55,6 +58,43 @@ class GradleDocsIndexServiceTest {
             val rnResults = service.search("tag:release-notes", version).results
             assertEquals(1, rnResults.size)
             assertEquals("Release Notes", rnResults[0].title)
+        }
+
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `search pages past twenty hits and says when more follow`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-index-paging")
+        val environment = GradleMcpEnvironment(tempDir)
+        val version = "9.4.0"
+
+        val extractor = mockk<ContentExtractorService>()
+        every {
+            with(any<ProgressReporter>()) { extractor.extractEntries(version) }
+        } returns flow {
+            (1..25).forEach { i ->
+                emit("userguide/page$i.html" to "<html><body><h1>Page $i</h1><p>Configuration cache notes.</p></body></html>".toByteArray())
+            }
+        }
+
+        val service = DefaultGradleDocsIndexService(extractor, HtmlConverter(DefaultMarkdownService()), environment, LuceneReaderCache())
+
+        with(ProgressReporter.PRINTLN) {
+            service.ensureIndexed(version)
+
+            val first = service.search("configuration", version)
+            assertEquals(20, first.results.size)
+            assertTrue(first.hasMore, "More hits follow the first twenty")
+
+            val rest = service.search("configuration", version, PaginationInput(offset = 20, limit = 20))
+            assertEquals(5, rest.results.size)
+            assertFalse(rest.hasMore, "Nothing follows the last hit")
+            assertEquals(
+                (1..25).map { "userguide/page$it.md" }.toSet(),
+                (first.results + rest.results).map { it.path }.toSet(),
+                "The two pages together should hold every hit once"
+            )
         }
 
         tempDir.toFile().deleteRecursively()

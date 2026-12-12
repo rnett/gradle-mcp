@@ -1,9 +1,12 @@
 package dev.rnett.gradle.mcp.tools
 
 import dev.rnett.gradle.mcp.GradleVersionService
+import dev.rnett.gradle.mcp.LatestStableGradleVersion
+import dev.rnett.gradle.mcp.dependencies.gradle.GradleDocsNotFoundException
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.DocsPageContent
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.GradleDocsPreparingException
 import dev.rnett.gradle.mcp.dependencies.gradle.docs.GradleDocsService
+import dev.rnett.gradle.mcp.isLatestStableAlias
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import io.github.smiley4.schemakenerator.core.annotations.Description
@@ -12,6 +15,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import kotlinx.serialization.Serializable
+import kotlin.io.path.Path
 
 class GradleDocsTools(
     private val gradleDocsService: GradleDocsService,
@@ -44,56 +48,60 @@ class GradleDocsTools(
         """.trimMargin(),
         toolAnnotations = ToolAnnotations(readOnlyHint = true)
     ) { args, progressReporter ->
-        val inputVersion = resolveVersion(args.version, args.projectRoot)
-        val resolvedVersion = versionService.resolveVersion(inputVersion)
+        val chosen = chooseVersion(args.version, args.projectRoot)
+        val version = chosen.version
+        fun text(body: String) = CallToolResult(listOf(TextContent("${chosen.line}\n\n$body")))
         val result = try {
             with(progressReporter) {
                 when {
                     args.path != null -> {
-                        val content = gradleDocsService.getDocsPageContent(args.path, resolvedVersion)
-                        when (content) {
-                            is DocsPageContent.Markdown -> CallToolResult(listOf(TextContent(pageLines(content.content, args.pagination ?: PaginationInput.ALL_LINES).toString())))
+                        when (val content = gradleDocsService.getDocsPageContent(args.path, version)) {
+                            is DocsPageContent.Markdown -> text(pageLines(content.content, args.pagination ?: PaginationInput.ALL_LINES).toString())
                             is DocsPageContent.Image -> CallToolResult(listOf(ImageContent(content.base64, content.mimeType)))
                         }
                     }
 
                     args.query != null -> {
-                        val response = gradleDocsService.searchDocs(args.query, resolvedVersion)
+                        val pagination = args.pagination ?: PaginationInput.DEFAULT_ITEMS
+                        val response = gradleDocsService.searchDocs(args.query, version, pagination)
                         if (response.error != null) {
                             CallToolResult(listOf(TextContent(response.error)), isError = true)
-                        } else if (response.results.isEmpty()) {
-                            CallToolResult(listOf(TextContent("No documentation matches found for '${args.query}' in Gradle $resolvedVersion.")))
+                        } else if (response.results.isEmpty() && pagination.offset == 0) {
+                            text("No documentation matches found for '${args.query}'.")
                         } else {
                             val header = buildString {
                                 if (response.interpretedQuery != null) {
                                     appendLine("Interpreted query: `${response.interpretedQuery}`")
                                 }
-                                appendLine("Search results for '${args.query}' in Gradle $resolvedVersion:\n")
+                                appendLine("Search results for '${args.query}':\n")
                             }
-                            val pagedResults = paginate(response.results, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "matches") { result ->
+                            val pagedResults = paginate(response.results, pagination, "matches", isAlreadyPaged = true, hasMore = response.hasMore) { result ->
                                 "### ${result.title}\nSection: `${result.tag}` | Path: `${result.path}`\n\n${result.snippet}\n"
                             }
-                            CallToolResult(listOf(TextContent(header + pagedResults)))
+                            text(header + pagedResults)
                         }
                     }
 
                     else -> {
-                        val summaries = gradleDocsService.summarizeSections(resolvedVersion)
+                        val summaries = gradleDocsService.summarizeSections(version)
                         if (summaries.isEmpty()) {
-                            CallToolResult(listOf(TextContent("No documentation sections found for Gradle $resolvedVersion.")))
+                            text("No documentation sections found.")
                         } else {
                             val pagedSummaries = paginate(summaries, args.pagination ?: PaginationInput.DEFAULT_ITEMS, "sections") { section ->
                                 "- **${section.displayName}** (`tag:${section.tag}`): ${section.count} pages"
                             }
-                            val text = "Documentation sections for Gradle $resolvedVersion:\n\n$pagedSummaries" +
-                                    "\n\nUse `query=\"tag:<tag> ...\"` to search a specific section, or provide a `path` from search results to read a page."
-                            CallToolResult(listOf(TextContent(text)))
+                            text(
+                                "Documentation sections:\n\n$pagedSummaries" +
+                                        "\n\nUse `query=\"tag:<tag> ...\"` to search a specific section, or provide a `path` from search results to read a page."
+                            )
                         }
                     }
                 }
             }
         } catch (e: GradleDocsPreparingException) {
             CallToolResult(listOf(TextContent(stillPreparingMessage(e.version))))
+        } catch (e: GradleDocsNotFoundException) {
+            CallToolResult(listOf(TextContent(docsNotFoundMessage(e.version, e.url, versionService.resolveLatestStable().version))), isError = true)
         }
         ToolCallResult(result)
     }
@@ -103,20 +111,58 @@ class GradleDocsTools(
         "The docs for Gradle $version are still being downloaded and indexed. This carries on in the background, since the client may end a call that runs longer; " +
                 "make the same call again shortly to read them."
 
-    private fun resolveVersion(version: String?, projectRoot: GradleProjectRootInput?): String? {
-        if (version != null) return version
+    /** A concrete Gradle version and the line every text result opens with, naming it and how it was chosen. */
+    private data class ChosenVersion(val version: String, val line: String)
 
-        val root = try {
-            (projectRoot ?: GradleProjectRootInput.DEFAULT).resolve()
-        } catch (_: IllegalArgumentException) {
+    private suspend fun chooseVersion(version: String?, projectRoot: GradleProjectRootInput?): ChosenVersion {
+        if (version != null && !isLatestStableAlias(version)) return ChosenVersion(version, "Gradle $version docs.")
+
+        val because = if (version != null) {
             null
+        } else {
+            val root = try {
+                (projectRoot ?: GradleProjectRootInput.DEFAULT).resolve()
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            if (root == null) {
+                "because no project was given"
+            } else {
+                val wrapperVersion = GradlePathUtils.getGradleVersion(Path(root.projectRoot))
+                if (wrapperVersion != null) return ChosenVersion(wrapperVersion, "Gradle $wrapperVersion docs (the project's wrapper version).")
+                "because the project's wrapper doesn't name a Gradle release"
+            }
         }
 
-        if (root != null) {
-            val detected = GradlePathUtils.getGradleVersion(kotlin.io.path.Path(root.projectRoot))
-            if (detected != null) return detected
+        val latest = versionService.resolveLatestStable()
+        val how = when (latest.source) {
+            LatestStableGradleVersion.Source.FETCHED_LIVE -> listOfNotNull("the latest stable release", because).joinToString(", ")
+            LatestStableGradleVersion.Source.BUNDLED_FALLBACK -> "this server's own Gradle version, standing in because the latest release couldn't be looked up"
         }
-
-        return null
+        return ChosenVersion(latest.version, "Gradle ${latest.version} docs ($how).")
     }
+}
+
+/** Why Gradle publishes no docs archive named [version], and what to name instead, from Gradle's naming and [latestStable] alone. */
+private fun docsNotFoundMessage(version: String, url: String, latestStable: String): String {
+    val parts = version.split('.').map { it.toIntOrNull() }.takeIf { null !in it }?.filterNotNull()
+    val latestParts = latestStable.split('.').map { it.toIntOrNull() ?: 0 }
+    val noSuchRelease = "no Gradle release has that name; the latest release is $latestStable"
+    val reason = when {
+        parts == null -> noSuchRelease
+        compareVersionParts(parts, listOf(6, 1)) < 0 -> "docs archives start at Gradle 6.1, so earlier releases have none"
+        compareVersionParts(parts, latestParts) > 0 -> "it's newer than the latest release, $latestStable"
+        parts.size == 2 && parts[0] >= 9 -> "Gradle 9 and later name every release with a patch number, so try `${parts[0]}.${parts[1]}.0`"
+        parts.size == 3 && parts[0] <= 8 && parts[2] == 0 -> "Gradle 8 and earlier name a minor's first release without a patch number, so try `${parts[0]}.${parts[1]}`"
+        else -> noSuchRelease
+    }
+    return "Gradle publishes no docs for version `$version`: $reason.\nDownload URL: $url"
+}
+
+private fun compareVersionParts(a: List<Int>, b: List<Int>): Int {
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val diff = a.getOrElse(i) { 0 }.compareTo(b.getOrElse(i) { 0 })
+        if (diff != 0) return diff
+    }
+    return 0
 }

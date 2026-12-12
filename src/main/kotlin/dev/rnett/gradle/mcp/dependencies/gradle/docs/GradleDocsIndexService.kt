@@ -5,6 +5,7 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.lucene.LuceneReaderCache
 import dev.rnett.gradle.mcp.lucene.LuceneUtils
 import dev.rnett.gradle.mcp.lucene.addTextAndExact
+import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.utils.unorderedParallelForEach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +17,7 @@ import org.apache.lucene.document.Field
 import org.apache.lucene.document.StringField
 import org.apache.lucene.document.TextField
 import org.apache.lucene.search.IndexSearcher
+import org.apache.lucene.search.TopDocs
 import org.apache.lucene.search.uhighlight.DefaultPassageFormatter
 import org.apache.lucene.search.uhighlight.UnifiedHighlighter
 import java.nio.file.Files
@@ -29,7 +31,7 @@ interface GradleDocsIndexService : AutoCloseable {
     suspend fun ensureIndexed(version: String)
 
     context(progress: ProgressReporter)
-    suspend fun search(query: String, version: String, maxResults: Int = 20): DocsSearchResponse
+    suspend fun search(query: String, version: String, pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS): DocsSearchResponse
 }
 
 class DefaultGradleDocsIndexService(
@@ -123,7 +125,7 @@ class DefaultGradleDocsIndexService(
     }
 
     context(progress: ProgressReporter)
-    override suspend fun search(query: String, version: String, maxResults: Int): DocsSearchResponse {
+    override suspend fun search(query: String, version: String, pagination: PaginationInput): DocsSearchResponse {
         ensureIndexed(version)
         val indexDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(version).resolve("index")
 
@@ -145,14 +147,16 @@ class DefaultGradleDocsIndexService(
             )
         }
 
-        val topDocs = searcher.search(luceneQuery, maxResults)
+        val end = pagination.offset + pagination.limit
+        val topDocs = searcher.search(luceneQuery, end)
+        val window = TopDocs(topDocs.totalHits, topDocs.scoreDocs.drop(pagination.offset).toTypedArray())
 
         val highlighter = UnifiedHighlighter.builder(searcher, analyzer)
             .withFormatter(DefaultPassageFormatter("**", "**", "... ", false))
             .build()
-        val snippets = highlighter.highlight("body", luceneQuery, topDocs)
+        val snippets = highlighter.highlight("body", luceneQuery, window)
 
-        val results = topDocs.scoreDocs.mapIndexed { i, scoreDoc ->
+        val results = window.scoreDocs.mapIndexed { i, scoreDoc ->
             val luceneDoc = searcher.storedFields().document(scoreDoc.doc)
             val snippet = snippets.getOrNull(i) ?: luceneDoc.get("body")?.take(200) ?: ""
             DocsSearchResult(
@@ -162,7 +166,8 @@ class DefaultGradleDocsIndexService(
                 tag = luceneDoc.get("tag") ?: ""
             )
         }
-        return DocsSearchResponse(results, interpretedQuery = luceneQuery.toString())
+        // totalHits is a lower bound only once it's past the hits asked for, so it still says whether more exist.
+        return DocsSearchResponse(results, interpretedQuery = luceneQuery.toString(), hasMore = topDocs.totalHits.value > end)
     }
 
     override fun close() {

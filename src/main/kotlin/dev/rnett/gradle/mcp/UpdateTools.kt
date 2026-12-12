@@ -347,7 +347,7 @@ private object ThrowingGradleDocsService : GradleDocsService {
     }
 
     context(progress: ProgressReporter)
-    override suspend fun searchDocs(query: String, version: String?): DocsSearchResponse {
+    override suspend fun searchDocs(query: String, version: String?, pagination: PaginationInput): DocsSearchResponse {
         throw UnsupportedOperationException("Not used for tool listing")
     }
 

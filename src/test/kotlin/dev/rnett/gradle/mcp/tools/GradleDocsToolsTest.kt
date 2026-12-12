@@ -10,6 +10,7 @@ import io.mockk.coEvery
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
@@ -20,23 +21,27 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
 
     val mockDocsService: GradleDocsService get() = server.koin.get()
 
-    @Test
-    fun `gradle_docs returns content for path`() = runTest {
-        val content = DocsPageContent.Markdown("# Test Content")
-        coEvery {
-            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
-                mockDocsService.getDocsPageContent("test.md", any())
-            }
-        } returns content
+    private val versionLine = "Gradle 9.4.0 docs.\n\n"
 
-        val response = server.client.callTool(
+    private suspend fun call(build: JsonObjectBuilder.() -> Unit): CallToolResult =
+        server.client.callTool(
             ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("path", "test.md")
+                put("version", "9.4.0")
+                build()
             }
         ) as CallToolResult
 
-        val text = (response.content.first() as TextContent).text
-        assertEquals("# Test Content", text)
+    private fun CallToolResult.text(): String = (content.first() as TextContent).text
+
+    @Test
+    fun `gradle_docs returns content for path after the version line`() = runTest {
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.getDocsPageContent("test.md", "9.4.0")
+            }
+        } returns DocsPageContent.Markdown("# Test Content")
+
+        assertEquals("$versionLine# Test Content", call { put("path", "test.md") }.text())
     }
 
     private fun numberedLines(count: Int): String =
@@ -49,24 +54,23 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
             }
         } returns DocsPageContent.Markdown(content)
 
-        val response = server.client.callTool(
-            ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("path", path)
-                if (offset != null || limit != null) {
-                    put("pagination", buildJsonObject {
-                        if (offset != null) put("offset", offset)
-                        if (limit != null) put("limit", limit)
-                    })
-                }
+        val text = call {
+            put("path", path)
+            if (offset != null || limit != null) {
+                put("pagination", buildJsonObject {
+                    if (offset != null) put("offset", offset)
+                    if (limit != null) put("limit", limit)
+                })
             }
-        ) as CallToolResult
-        return (response.content.first() as TextContent).text
+        }.text()
+        assertTrue(text.startsWith(versionLine), text.take(100))
+        return text
     }
 
     @Test
     fun `gradle_docs returns a short page whole with no footer`() = runTest {
         val content = numberedLines(150)
-        assertEquals(content, readPage("userguide/short.md", content))
+        assertEquals(versionLine + content, readPage("userguide/short.md", content))
     }
 
     @Test
@@ -75,11 +79,28 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         val text = readPage("javadoc/index-all.md", content)
 
         assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
-        val window = text.substringBefore("\n---\nPagination:")
+        val window = text.removePrefix(versionLine).substringBefore("\n---\nPagination:")
         val shown = window.lines()
         assertEquals(content.lines().take(shown.size), shown)
         assertTrue(text.contains("Showing lines 1 to ${shown.size} of 2000."), text.takeLast(300))
         assertTrue(text.contains("`offset=${shown.size}`, `limit=${shown.size}`"), text.takeLast(300))
+    }
+
+    @Test
+    fun `a full page with the longest version line stays under 10 KB`() = runTest {
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.getDocsPageContent("javadoc/index-all.md", any())
+            }
+        } returns DocsPageContent.Markdown(numberedLines(2000))
+
+        // No version and no project, with the test server's latest stable the bundled stand-in: the longest line there is.
+        val response = server.client.callTool(ToolNames.GRADLE_DOCS, buildJsonObject { put("path", "javadoc/index-all.md") }) as CallToolResult
+        val text = response.text()
+
+        assertTrue(text.lines().first().contains("standing in because the latest release couldn't be looked up"), text.take(200))
+        assertTrue(text.contains(PAGE_SIZE_NOTE), "The page should fill the size limit: ${text.takeLast(300)}")
+        assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
     }
 
     @Test
@@ -88,7 +109,7 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         val text = readPage("userguide/page.md#big", content)
 
         assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
-        val window = text.substringBefore("\n---\nPagination:")
+        val window = text.removePrefix(versionLine).substringBefore("\n---\nPagination:")
         assertTrue(window.startsWith("# Section: big (Big)"))
         val shown = window.lines().size
         assertTrue(text.contains("`offset=$shown`, `limit=$shown`"), text.takeLast(300))
@@ -99,38 +120,72 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
         val content = numberedLines(2000)
         val text = readPage("javadoc/index-all.md", content, offset = 1200, limit = 60)
 
-        assertEquals(content.lines().subList(1200, 1260), text.substringBefore("\n---\nPagination:").lines())
+        assertEquals(content.lines().subList(1200, 1260), text.removePrefix(versionLine).substringBefore("\n---\nPagination:").lines())
         assertTrue(text.contains("Showing lines 1201 to 1260 of 2000."), text.takeLast(300))
         assertTrue(text.contains("`offset=1260`, `limit=60`"), text.takeLast(300))
     }
 
     @Test
-    fun `gradle_docs supports pagination for search results`() = runTest {
-        val results = (1..5).map { i ->
-            DocsSearchResult("title$i", "path$i", "snippet$i", "tag$i")
-        }
+    fun `gradle_docs passes search pagination to the service and shows its page`() = runTest {
+        val results = (2..3).map { i -> DocsSearchResult("title$i", "path$i", "snippet$i", "tag$i") }
 
         coEvery {
             with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
-                mockDocsService.searchDocs("test", any())
+                mockDocsService.searchDocs("test", "9.4.0", PaginationInput(offset = 1, limit = 2))
             }
-        } returns DocsSearchResponse(results)
+        } returns DocsSearchResponse(results, hasMore = true)
 
-        val response = server.client.callTool(
-            ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("query", "test")
-                put("pagination", buildJsonObject {
-                    put("offset", 1)
-                    put("limit", 2)
-                })
-            }
-        ) as CallToolResult
+        val text = call {
+            put("query", "test")
+            put("pagination", buildJsonObject {
+                put("offset", 1)
+                put("limit", 2)
+            })
+        }.text()
 
-        val text = (response.content.first() as TextContent).text
-        assertTrue(text!!.contains("### title2"))
+        assertTrue(text.startsWith(versionLine), text.take(100))
+        assertTrue(text.contains("### title2"))
         assertTrue(text.contains("### title3"))
-        assertTrue(!text.contains("### title1"))
-        assertTrue(text.contains("Showing matches 2 to 3 of 5"))
+        assertTrue(text.contains("Showing matches 2 to 3."), text.takeLast(300))
+        assertTrue(text.contains("`offset=3`, `limit=2`"), text.takeLast(300))
+    }
+
+    @Test
+    fun `gradle_docs offers the next offset when a search has more than twenty hits`() = runTest {
+        val results = (1..20).map { i -> DocsSearchResult("title$i", "path$i", "snippet$i", "tag$i") }
+
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.searchDocs("cache", "9.4.0", PaginationInput.DEFAULT_ITEMS)
+            }
+        } returns DocsSearchResponse(results, hasMore = true)
+
+        val text = call { put("query", "cache") }.text()
+
+        assertTrue(text.contains("Showing matches 1 to 20."), text.takeLast(300))
+        assertTrue(text.contains("`offset=20`, `limit=20`"), text.takeLast(300))
+    }
+
+    @Test
+    fun `gradle_docs ends the list on the last page of a search`() = runTest {
+        val results = (21..25).map { i -> DocsSearchResult("title$i", "path$i", "snippet$i", "tag$i") }
+
+        coEvery {
+            with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
+                mockDocsService.searchDocs("cache", "9.4.0", PaginationInput(offset = 20, limit = 20))
+            }
+        } returns DocsSearchResponse(results, hasMore = false)
+
+        val text = call {
+            put("query", "cache")
+            put("pagination", buildJsonObject {
+                put("offset", 20)
+                put("limit", 20)
+            })
+        }.text()
+
+        assertTrue(text.contains("### title21"))
+        assertTrue(text.contains("Showing matches 21 to 25 (End of list)."), text.takeLast(300))
     }
 
     @Test
@@ -141,19 +196,13 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
 
         coEvery {
             with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
-                mockDocsService.searchDocs("long", any())
+                mockDocsService.searchDocs("long", any(), any())
             }
         } returns DocsSearchResponse(results)
 
-        val response = server.client.callTool(
-            ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("query", "long")
-            }
-        ) as CallToolResult
-
-        val text = (response.content.first() as TextContent).text!!
+        val text = call { put("query", "long") }.text()
         assertTrue(text.utf8Size() < 10_000, "The result should stay under 10,000 bytes, was ${text.utf8Size()}")
-        val shown = Regex("""Showing matches 1 to (\d+) of 20\.""").find(text)?.groupValues?.get(1)?.toInt()
+        val shown = Regex("""Showing matches 1 to (\d+)\.""").find(text)?.groupValues?.get(1)?.toInt()
         assertTrue(shown != null && shown in 1 until 20, text.takeLast(300))
         assertTrue(text.contains("`offset=$shown`, `limit=20`"), text.takeLast(300))
         assertTrue(text.contains("### title$shown") && !text.contains("### title${shown + 1}\n"), "Only the shown matches should be listed")
@@ -171,17 +220,15 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
             }
         } returns summaries
 
-        val response = server.client.callTool(
-            ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("pagination", buildJsonObject {
-                    put("offset", 2)
-                    put("limit", 2)
-                })
-            }
-        ) as CallToolResult
+        val text = call {
+            put("pagination", buildJsonObject {
+                put("offset", 2)
+                put("limit", 2)
+            })
+        }.text()
 
-        val text = (response.content.first() as TextContent).text
-        assertTrue(text!!.contains("Display 3"))
+        assertTrue(text.startsWith(versionLine), text.take(100))
+        assertTrue(text.contains("Display 3"))
         assertTrue(text.contains("Display 4"))
         assertTrue(!text.contains("Display 1"))
         assertTrue(text.contains("Showing sections 3 to 4 of 5"))
@@ -191,18 +238,13 @@ class GradleDocsToolsTest : BaseMcpServerTest() {
     fun `gradle_docs returns error and sets isError`() = runTest {
         coEvery {
             with(any<dev.rnett.gradle.mcp.ProgressReporter>()) {
-                mockDocsService.searchDocs("invalid query", any())
+                mockDocsService.searchDocs("invalid query", any(), any())
             }
         } returns DocsSearchResponse(emptyList(), error = "Lucene Syntax Error")
 
-        val response = server.client.callTool(
-            ToolNames.GRADLE_DOCS, buildJsonObject {
-                put("query", "invalid query")
-            }
-        ) as CallToolResult
+        val response = call { put("query", "invalid query") }
 
         assertEquals(true, response.isError, "isError should be true for search results with errors")
-        val text = (response.content.first() as TextContent).text
-        assertTrue(text!!.contains("Lucene Syntax Error"))
+        assertTrue(response.text().contains("Lucene Syntax Error"))
     }
 }

@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.mcp.currentCallBound
+import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.utils.FileLockManager
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +46,9 @@ sealed class DocsPageContent {
 data class DocsSearchResponse(
     val results: List<DocsSearchResult>,
     val interpretedQuery: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** Whether more hits follow the page [results] is. */
+    val hasMore: Boolean = false
 )
 
 /** A version's docs still being downloaded and indexed when the call had to return; the work carries on in the background. */
@@ -66,7 +69,7 @@ interface GradleDocsService : AutoCloseable {
     suspend fun getReleaseNotes(version: String? = null): String
 
     context(progress: ProgressReporter)
-    suspend fun searchDocs(query: String, version: String? = null): DocsSearchResponse
+    suspend fun searchDocs(query: String, version: String? = null, pagination: PaginationInput = PaginationInput.DEFAULT_ITEMS): DocsSearchResponse
 
     context(progress: ProgressReporter)
     suspend fun summarizeSections(version: String? = null): List<DocsSectionSummary>
@@ -282,9 +285,9 @@ class DefaultGradleDocsService(
     }
 
     context(progress: ProgressReporter)
-    override suspend fun searchDocs(query: String, version: String?): DocsSearchResponse {
+    override suspend fun searchDocs(query: String, version: String?, pagination: PaginationInput): DocsSearchResponse {
         val resolvedVersion = ensurePrepared(version ?: "current")
-        val response = indexer.search(query, resolvedVersion)
+        val response = indexer.search(query, resolvedVersion, pagination)
         return response.copy(
             results = response.results.map { it.copy(snippet = pinDocVersionLinks(it.snippet, resolvedVersion)) }
         )
