@@ -231,6 +231,8 @@ tasks.test {
     // KotlinLinesCatalogTest reads the catalog's Kotlin lines and finds each line's test class in the integration tests.
     inputs.file("gradle/libs.versions.toml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("versionCatalog")
     inputs.dir("src/integrationTest/kotlin").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("integrationTestSources")
+    // GradleMinorIngestTest reads the wrapper's Gradle version.
+    inputs.file("gradle/wrapper/gradle-wrapper.properties").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("gradleWrapperProperties")
 }
 
 // The tests of OS-specific code, the only ones CI runs on Windows and macOS. Not part of check: test already runs them.

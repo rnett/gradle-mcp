@@ -8,7 +8,7 @@ The **agent** meets the skills in two ways. At the start of every session it see
 
 The **developer** installs the skills once, usually by asking their agent to right after setting up the server, and rarely thinks about them again. Some copy them by hand instead, and some install Gradle's own skills beside them.
 
-The **maintainer** keeps the skills right as Gradle moves on. Renovate bumps the wrapper on its own, and the skills catch up when the maintainer runs an ingest over the releases since the last one. Between ingests, the maintainer corrects a passage when an agent is seen following it into a mistake.
+The **maintainer** keeps the skills right as Gradle moves on. Renovate bumps the wrapper on its own, and the skills catch up when the maintainer runs an ingest over the releases since the last one. A bump to a new Gradle minor waits for that ingest, with its pull request failing and assigned to the maintainer, while patch bumps merge on their own. Between ingests, the maintainer corrects a passage when an agent is seen following it into a mistake.
 
 ## Principles
 
@@ -59,7 +59,7 @@ Upgrading the wrapper stays in the authoring skill, through the `wrapper` task i
 
 `install_gradle_skills` extracts the bundled skills into the directory the agent names, first removing older copies of these skills (found by the author marker in their front matter) unless told not to. Developers can also copy them by hand: the docs have them copy all five skill folders whole, references included, from the latest release into their agent's skills directory. The docs site lists the skills from the same descriptions the build checks.
 
-For the maintainer, each Gradle release is ingested by hand: upgrade the wrapper, review what changed, update the shipped skills and bump their versions.
+For the maintainer, each Gradle minor release is ingested by hand: review what changed since the last ingest, update the shipped skills and bump their versions, while Renovate upgrades the wrapper. The build records the last Gradle minor the skills were ingested for, and fails while the wrapper is on a newer one, so an ingest raises the record as it lands.
 
 ## Not this
 
