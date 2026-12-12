@@ -10,10 +10,6 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Copy whole skills when installing by hand
-
-[Skills](skills/README.md). A developer who installs the skills by hand should end up with complete skills, references included, as `install_gradle_skills` gives them; the user put the bugs found in this discovery on the roadmap on 2026-12-05. Known: the docs' by-hand route says to copy "the relevant `SKILL.md` files into your project root" (`docs/skills.md:33-37`), while the skill bodies link their references by relative path, such as `references/managed-types-and-providers.md` (`src/main/skills/authoring-gradle-builds/SKILL.md:36`), so a copied `SKILL.md` points at files that aren't there. Not checked: whether the Context7 route copies the references. It waits on nothing. Likely only the build.
-
 ## Fix the `bash -c` client config in the docs
 
 [Server](server/README.md). Every client config the docs give should start the server as written; the user put the bugs found in this discovery on the roadmap on 2026-12-05. Known: `docs/index.md:93-102` gives `"command": "bash -c"` with the jbang command line as its one argument, and a client that launches `command` as one program name would look for a program called `bash -c`. Not checked: whether any client splits it. It waits on nothing. Likely only the build.

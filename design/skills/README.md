@@ -6,7 +6,7 @@ The agent skills the server ships: guides that teach an agent how to do Gradle w
 
 The **agent** meets the skills in two ways. At the start of every session it sees only each skill's name and description, in a listing shared with every other skill the developer has installed, and decides from that alone whether one fits its task. Once it loads a skill, mid-task, it reads the body and then only the references for the problem in hand: a failing build to triage, a module to add, a variant conflict to untangle.
 
-The **developer** installs the skills once, usually by asking their agent to right after setting up the server, and rarely thinks about them again. Some copy them by hand or install them from Context7 instead, and some install Gradle's own skills beside them.
+The **developer** installs the skills once, usually by asking their agent to right after setting up the server, and rarely thinks about them again. Some copy them by hand instead, and some install Gradle's own skills beside them.
 
 The **maintainer** keeps the skills right as Gradle moves on. Renovate bumps the wrapper on its own, and the skills catch up when the maintainer runs an ingest over the releases since the last one. Between ingests, the maintainer corrects a passage when an agent is seen following it into a mistake.
 
@@ -57,7 +57,7 @@ Auditing a build against Gradle's best practices is Gradle's own `gradle-best-pr
 
 Upgrading the wrapper stays in the authoring skill, through the `wrapper` task in the `gradle` tool, and pins the new distribution's checksum.
 
-`install_gradle_skills` extracts the bundled skills into the directory the agent names, first removing older copies of these skills (found by the author marker in their front matter) unless told not to. Developers can also copy them by hand or install them from the Context7 registry. The docs site lists the skills from the same descriptions the build checks.
+`install_gradle_skills` extracts the bundled skills into the directory the agent names, first removing older copies of these skills (found by the author marker in their front matter) unless told not to. Developers can also copy them by hand: the docs have them copy all five skill folders whole, references included, from the latest release into their agent's skills directory. The docs site lists the skills from the same descriptions the build checks.
 
 For the maintainer, each Gradle release is ingested by hand: upgrade the wrapper, review what changed, update the shipped skills and bump their versions.
 

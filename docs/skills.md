@@ -10,31 +10,21 @@ steps for the tools provided by the Gradle MCP server.
 
 ## How to Include Skills in Your Project
 
-Agent skills should be installed into a directory where your calling agent can find and use them (e.g., its `.claudemdc` directory for Claude, or a specific skills directory).
+Agent skills are installed into the skills directory your agent reads: `.claude/skills/` (or `~/.claude/skills/`) for Claude Code, and `.agents/skills/` for Codex, opencode, pi and Antigravity.
 
 ### Recommended: Using the `install_gradle_skills` Tool
 
 The easiest way to include these skills is by using the `install_gradle_skills` tool provided by this MCP server.
 Simply tell your agent to do so.
 
-### Alternative: Using Context7's Skills Registry
+### Copying the Skills by Hand
 
-If you prefer using an external registry and CLI, you can use the **[Context7 Skills Registry](https://context7.com/skills)**.
-Context7 provides a dedicated registry and CLI for discovering, installing, and managing MCP skills from GitHub repositories.
+To install the skills without the tool, download the source of the [latest release](https://github.com/rnett/gradle-mcp/releases/latest) and copy every folder under `src/main/skills/` into your agent's skills directory.
+Copy each skill as a whole folder, with its `references/` folder, so the files the skill links to are there when the agent reads it.
 
-To install the Gradle MCP skills using the Context7 CLI:
+Copy all five skills, not just the ones you want: the Gradle skills link into each other's references, so a skill copied alone has dead links.
 
-```shell
-npx ctx7 skills install /rnett/gradle-mcp --all
-```
-
-For more information, see the [Context7 Skills documentation](https://context7.com/docs/skills).
-
-### Manual Inclusion
-
-Alternatively, you can manually include the `SKILL.md` files from the `src/main/skills/` directory in your project's documentation or context folder (e.g., `.claudemdc` for Claude or similar directories for other agents).
-
-We recommend pointing your agent to the [GitHub repository](https://github.com/rnett/gradle-mcp/tree/main/src/main/skills) if it has web browsing capabilities, or copying the relevant `SKILL.md` files into your project root.
+A copy doesn't update itself when the server does. To replace it with the skills that match your server, ask your agent to run `install_gradle_skills`.
 
 ### Future distribution: MCP server
 
