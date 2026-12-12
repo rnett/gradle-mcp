@@ -88,19 +88,6 @@ See [jbang documentation](https://www.jbang.dev/documentation/jbang/latest/insta
 }
 ```
 
-```json
-{
-  "mcpServers": {
-    "gradle": {
-      "command": "bash -c",
-      "args": [
-        "jbang run --quiet --fresh gradle-mcp@rnett"
-      ]
-    }
-  }
-}
-```
-
 !!! tip "CDS Issues"
 If you experience errors related to CDS (Class Data Sharing), typically caused by native JVMTI agents from security software (e.g., SentinelOne), you can disable it by adding `--no-cds` to the `jbang` command.
 
