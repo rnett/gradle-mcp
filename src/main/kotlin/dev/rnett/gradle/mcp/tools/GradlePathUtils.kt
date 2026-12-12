@@ -70,7 +70,8 @@ object GradlePathUtils {
             wrapperProps.toFile().inputStream().use { props.load(it) }
             val distributionUrl = props.getProperty("distributionUrl")
             if (distributionUrl != null) {
-                val match = Regex("gradle-([0-9.]+)-(all|bin)\\.zip").find(distributionUrl)
+                // Releases, release candidates and milestones. Nightlies are left out: their archives are only in `distributions-snapshots/`, which the downloads don't use.
+                val match = Regex("gradle-([0-9]+(?:\\.[0-9]+)*(?:-(?:rc|milestone)-[0-9]+)?)-(all|bin)\\.zip").find(distributionUrl)
                 return match?.groupValues?.get(1)
             }
         }

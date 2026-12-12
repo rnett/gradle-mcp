@@ -93,6 +93,14 @@ class GradleDocsVersionDetectionTest : BaseMcpServerTest() {
     }
 
     @Test
+    fun `a release candidate or milestone wrapper is named as the project's`() = runTest {
+        val rc = project("rc", "https\\://services.gradle.org/distributions/gradle-9.10.0-rc-1-bin.zip")
+        assertEquals("Gradle 9.10.0-rc-1 docs (the project's wrapper version).", versionLine { put("projectRoot", rc.toString()) })
+        val milestone = project("milestone", "https\\://services.gradle.org/distributions/gradle-8.0-milestone-6-all.zip")
+        assertEquals("Gradle 8.0-milestone-6 docs (the project's wrapper version).", versionLine { put("projectRoot", milestone.toString()) })
+    }
+
+    @Test
     fun `no project falls back to latest stable and says so`() = runTest {
         assertEquals("Gradle 9.9.4 docs (the latest stable release, because no project was given).", versionLine { })
     }
@@ -101,8 +109,8 @@ class GradleDocsVersionDetectionTest : BaseMcpServerTest() {
     fun `a wrapper naming no release falls back to latest stable and says so`() = runTest {
         val expected = "Gradle 9.9.4 docs (the latest stable release, because the project's wrapper doesn't name a Gradle release)."
         assertEquals(expected, versionLine { put("projectRoot", project("none", null).toString()) })
-        val rc = project("rc", "https\\://services.gradle.org/distributions/gradle-9.10.0-rc-1-bin.zip")
-        assertEquals(expected, versionLine { put("projectRoot", rc.toString()) })
+        val nightly = project("nightly", "https\\://services.gradle.org/distributions-snapshots/gradle-9.10-20261201000000+0000-bin.zip")
+        assertEquals(expected, versionLine { put("projectRoot", nightly.toString()) })
     }
 
     @Test
