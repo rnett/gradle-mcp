@@ -14,7 +14,7 @@ Before a release, the developer asks the agent to check the build against Gradle
 
 ## The Gradle release story
 
-A new Gradle release comes out, and Renovate merges the wrapper bump on its own, touching nothing in the skills. To bring the skills along, the maintainer has an agent follow the ingest skill: go through the release notes and upgrading guide for every release since the last ingest, list what the shipped skills say that's now wrong, fix those passages, bump each changed skill's version, and run the build's checks. The next server release ships skills that match that Gradle version. The skills point at the best-practices pages through `gradle_docs`, which reads them at the latest release, so the release needs nothing for them. When an ingest is put off, nothing flags it, and the skills fall a few releases behind the wrapper.
+A new Gradle release comes out, and Renovate merges the wrapper bump on its own, touching nothing in the skills. To bring the skills along, the maintainer has an agent go through the release notes and upgrading guide for every release since the last ingest, list what the shipped skills say that's now wrong, fix those passages, bump each changed skill's version, and run the build's checks. The next server release ships skills that match that Gradle version. The skills point at the best-practices pages through `gradle_docs`, which reads them at the latest release, so the release needs nothing for them. When an ingest is put off, nothing flags it, and the skills fall a few releases behind the wrapper.
 
 ## The wrapper upgrade story
 

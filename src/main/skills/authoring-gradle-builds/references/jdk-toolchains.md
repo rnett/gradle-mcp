@@ -31,7 +31,7 @@ Keep `sourceCompatibility`/`targetCompatibility` only where a plugin or a publis
 - A task that launches its own JVM and isn't toolchain-aware (a code generator, a third-party task) doesn't follow the project toolchain. Set its launcher or executable from `javaToolchains.launcherFor { ... }`, not from an absolute JDK path, which breaks on other machines and CI.
 - Toolchain resolution belongs in settings: apply `org.gradle.toolchains.foojay-resolver-convention` (version `1.0.0` at the time of writing) in `settings.gradle.kts`, not a build script. Without a resolver, a missing JDK fails the build instead of downloading.
 - A `vendor` constraint narrows what the resolver can find and can make provisioning fail on platforms that distribution doesn't ship for. Add one only when the requirement is real.
-- Don't commit `org.gradle.java.installations.paths` with machine-specific paths.
+- Don't commit `org.gradle.java.installations.paths` with machine-specific paths. From Gradle 9.8 an unresolvable or relative path there or in `org.gradle.java.installations.fromEnv` is only a warning, no longer a failure, so a toolchain Gradle can't find may come from a mistyped path in either.
 
 ## More info
 

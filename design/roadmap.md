@@ -10,13 +10,9 @@ Changes the maintainer has decided to build and that aren't built yet, in the or
 
 [Builds](builds/README.md). From the earlier roadmap: "Support for test retry reporting and highlighting flaky tests." Open: how the attempts of one retried test (from the test-retry plugin or Develocity's retry) arrive through the Tooling API, how the summary counts a test that failed and then passed, and what marks it as flaky. A new behaviour in the tests view, so approval 1. After the ignored-tests item, as it was on the earlier list.
 
-## Ingest Gradle 9.8 and 9.9
-
-[Skills](skills/README.md). The shipped skills should catch up with each Gradle minor release before the next server release ([skills requirements](skills/README.md)); the user decided that on 2026-12-05. Known: the last ingest was 9.7.0 (`479c18c3`, 2026-08-06), while Renovate has merged every wrapper bump since on its own, up to 9.9.3, without touching the skills. 9.9.0 changed the problems report's grouping and removed the old group ids ([research](research/gradle-agent-tooling.md)), and the skills' failure triage starts from that report. It is maintainer work, and one pass can cover several releases. It waits on nothing, and comes before the check below, which would otherwise fail at once. Likely only the build.
-
 ## Flag a Gradle minor release the skills haven't caught up with
 
-[Skills](skills/README.md). The maintainer should learn from the build or CI, not from memory, when a Gradle minor release is still waiting for its ingest; the user decided on 2026-12-05 that this is a build-time or CI check. Known: Renovate bumps the wrapper with automerge on (`.github/renovate.json`), so a minor bump lands with nothing prompting an ingest; the last ingested version is recorded nowhere but git history. Open: where the ingested version is recorded for the check to read; where the check bites (the Renovate pull request, which would then stop automerging minor bumps, every build, or the release); and that patch releases pass it. It waits on the 9.8 and 9.9 ingest above. Likely only the build.
+[Skills](skills/README.md). The maintainer should learn from the build or CI, not from memory, when a Gradle minor release is still waiting for its ingest; the user decided on 2026-12-05 that this is a build-time or CI check. Known: Renovate bumps the wrapper with automerge on (`.github/renovate.json`), so a minor bump lands with nothing prompting an ingest; the last ingested version is recorded nowhere but git history. Open: where the ingested version is recorded for the check to read; where the check bites (the Renovate pull request, which would then stop automerging minor bumps, every build, or the release); and that patch releases pass it. It waits on nothing. Likely only the build.
 
 ## Tell agents when the installed skills are out of date
 

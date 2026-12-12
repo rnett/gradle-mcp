@@ -4,7 +4,7 @@ description: Diagnoses and fixes hard Gradle dependency problems, covering no ma
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.3.1"
+  version: "1.4.0"
 ---
 
 # Advanced Gradle Dependency Engineering

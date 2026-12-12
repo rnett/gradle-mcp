@@ -5,6 +5,7 @@ Dependency verification authenticates artifact bytes and publisher identity thro
 - Every dependency change (a version bump, a new library, a shifted transitive) needs a metadata update, either a regeneration or an edit to `verification-metadata.xml`.
 - Routine upgrades become slower and can fail on missing or stale metadata.
 - Missing or stale metadata blocks resolution until someone reviews and updates it.
+- From Gradle 9.9.2, changing modules (`-SNAPSHOT` versions and `changing = true`) are verified too, so a build that resolves snapshots needs entries or trust rules for them; `--write-verification-metadata` writes their entries.
 
 Once verification is on, a failure is a review trigger. Passing `--dependency-verification=off` or switching to lenient mode to get a build through hides exactly what verification exists to catch.
 
@@ -43,6 +44,7 @@ When verification fails:
 - Missing metadata: regenerate; the entry was never recorded.
 - Incorrect checksum: investigate the artifact change, and correct the entry only once you're confident the new bytes are legitimate.
 - Untrusted or failed signature: trust the right key, narrowly scoped.
+- Snapshots failing after an upgrade to Gradle 9.9.2 or later: changing modules are now verified. Cover them, best by trusting the project's own snapshot artifacts narrowly by group, or by regenerating.
 
 ## Relaxing Enforcement
 
@@ -55,5 +57,5 @@ Locking (`gradle.lockfile`) pins resolved versions for reproducibility; verifica
 ## More info
 
 - Dependency verification: `gradle_docs(path="userguide/securing_dependencies.md")`
-- Security features: `gradle_docs(path="userguide/security.md")`
+- Securing Gradle Builds: `gradle_docs(path="userguide/security.md")`
 - Locking basics: `authoring-gradle-builds`' [Dependency Locking](../../authoring-gradle-builds/references/dependency-locking.md)
