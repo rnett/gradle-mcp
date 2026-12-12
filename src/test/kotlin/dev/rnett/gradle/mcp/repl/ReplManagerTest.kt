@@ -31,7 +31,9 @@ import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -265,6 +267,87 @@ class ReplManagerTest {
             val failure = assertFailsWith<ReplStartException> { manager.startSession("session1", config1, "java", emptyList()) }
             assertTrue(failure.message!!.contains("exit code 3"), failure.message)
             assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    /** A worker that reports ready, unless started with [NEVER_READY_ENV] set, and then runs until its stdin closes. */
+    private val setupWorker = """
+        public class ReplWorker {
+            public static void main(String[] args) throws Exception {
+                if (System.getenv("$NEVER_READY_ENV") == null) { $READY_JAVA }
+                while (System.in.read() != -1) { }
+            }
+        }
+    """.trimIndent()
+
+    private val neverReady = config1.copy(env = mapOf(NEVER_READY_ENV to "1"))
+
+    /** Waits until a start has put a worker under [sessionId], and returns it. */
+    private suspend fun workerUnder(manager: ReplManager, sessionId: String): Process = withContext(Dispatchers.Default) {
+        withTimeout(30.seconds) {
+            var session = manager.getSession(sessionId)
+            while (session !is ReplSession.Running) {
+                delay(10)
+                session = manager.getSession(sessionId)
+            }
+            session.process
+        }
+    }
+
+    @Test
+    fun `a start cancelled while its worker sets up ends the worker and forgets the session`() = runTest {
+        val manager = managerWithWorker(setupWorker, "repl-worker-setup")
+        try {
+            val start = async(Dispatchers.Default) { manager.startSession("session1", neverReady, "java", emptyList()) }
+            val worker = workerUnder(manager, "session1")
+
+            start.cancelAndJoin()
+
+            assertFalse(worker.isAlive, "the cancelled start's worker is still running")
+            assertNull(manager.getSession("session1"))
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `a start replaced while its worker sets up fails, and the later start's session stays`() = runTest {
+        val manager = managerWithWorker(setupWorker, "repl-worker-setup")
+        try {
+            val earlier = async(Dispatchers.Default) { assertFailsWith<ReplStartException> { manager.startSession("session1", neverReady, "java", emptyList()) } }
+            val earlierWorker = workerUnder(manager, "session1")
+
+            val later = manager.startSession("session1", config1, "java", emptyList()).process
+
+            val failure = withContext(Dispatchers.Default) { withTimeout(10.seconds) { earlier.await() } }
+            assertTrue(failure.message!!.startsWith("The REPL session was restarted by `start`"), failure.message)
+            assertFalse(earlierWorker.isAlive, "the replaced start's worker is still running")
+            assertTrue(later.isAlive, "the later start's worker was ended")
+            assertSame(later, assertIs<ReplSession.Running>(manager.getSession("session1")).process)
+        } finally {
+            manager.closeAll()
+        }
+    }
+
+    @Test
+    fun `two starts sent together on one ID leave only the session's worker running`() = runTest {
+        val manager = managerWithWorker(setupWorker, "repl-worker-setup")
+        try {
+            // A start that loses the race either fails, or returns a worker the other start then replaces.
+            val started = List(2) {
+                async(Dispatchers.Default) {
+                    try {
+                        manager.startSession("session1", config1, "java", emptyList()).process
+                    } catch (_: ReplStartException) {
+                        null
+                    }
+                }
+            }.awaitAll()
+
+            val current = assertIs<ReplSession.Running>(manager.getSession("session1")).process
+            assertTrue(started.filterNotNull().none { it !== current && it.isAlive }, "a worker no session holds is still running")
         } finally {
             manager.closeAll()
         }
@@ -550,12 +633,12 @@ class ReplManagerTest {
             val restarted = runUntilStarted(manager, "hang-stubborn")
             manager.startSession("session1", config1, "java", emptyList())
             val restartedError = withContext(Dispatchers.Default) { withTimeout(10.seconds) { restarted.await() } }.last() as ReplResponse.Result.InternalError
-            assertEquals("The REPL session was restarted by `start` while this `run` was in progress, and now has fresh state.", restartedError.message)
+            assertEquals("The REPL session was restarted by `start` while this call was in progress, and now has fresh state.", restartedError.message)
 
             val stopped = runUntilStarted(manager, "hang-stubborn")
             manager.terminateSession("session1")
             val stoppedError = withContext(Dispatchers.Default) { withTimeout(10.seconds) { stopped.await() } }.last() as ReplResponse.Result.InternalError
-            assertEquals("The REPL session was stopped with `stop` while this `run` was in progress.", stoppedError.message)
+            assertEquals("The REPL session was stopped with `stop` while this call was in progress.", stoppedError.message)
         } finally {
             manager.closeAll()
         }
@@ -634,5 +717,9 @@ class ReplManagerTest {
         assert(error.message.contains("terminated unexpectedly with exit code 1"))
 
         manager.closeAll()
+    }
+
+    private companion object {
+        const val NEVER_READY_ENV = "STAND_IN_NEVER_READY"
     }
 }

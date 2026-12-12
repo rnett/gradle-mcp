@@ -68,7 +68,8 @@ interface ReplManager : AutoCloseable {
     /**
      * Starts a worker for [sessionId], replacing any it had, and waits until it has set up Kotlin's REPL.
      * The worker runs on its own jars and [workerClasspath], its libraries and the session's Kotlin compiler.
-     * Throws [ReplStartException] when it can't, leaving no worker running for [sessionId].
+     * Throws [ReplStartException] when it can't, including when another start or a stop on [sessionId] comes before it's ready.
+     * A start that throws or is cancelled ends its worker, and forgets [sessionId] unless a later start's session has replaced its own.
      * A snippet still running in the replaced worker returns saying the session was restarted.
      */
     suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): StartedReplSession
@@ -170,17 +171,29 @@ class DefaultReplManager(
     }
 
     override suspend fun startSession(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): StartedReplSession {
-        // Ensure any existing session is fully terminated before starting a new one to avoid races
-        endSession(sessionId, restartedWhileRunning)
         val session = startProcess(sessionId, config, javaExecutable, workerClasspath)
-        // The worker sends Ready once set up, or an InternalError when setup fails; the watchdog sends one if it exits first.
-        val first = session.responses.first { it is ReplResponse.Ready || it is ReplResponse.Result.InternalError }
-        if (first is ReplResponse.Ready) {
-            return StartedReplSession(session.process, first.diagnostics)
+        try {
+            // Swapped in, never removed and then added, so a session another start put under the ID in between is ended, not orphaned.
+            sessions.put(sessionId, session)?.let { endWorker(sessionId, it, restartedWhileRunning) }
+            val writer = session.process.outputStream.bufferedWriter()
+            writer.write(Json.encodeToString(config))
+            writer.newLine()
+            writer.flush()
+            // The worker sends Ready once set up, or an InternalError when setup fails; the watchdog sends one if it exits first,
+            // and a later start or a stop that ends the worker sends its reason.
+            val first = session.responses.first { it is ReplResponse.Ready || it is ReplResponse.Result.InternalError }
+            if (first is ReplResponse.Ready) {
+                return StartedReplSession(session.process, first.diagnostics)
+            }
+            val error = first as ReplResponse.Result.InternalError
+            throw ReplStartException(listOfNotNull(error.message, error.stackTrace).joinToString("\n"))
+        } catch (e: Throwable) {
+            // A start that fails or is cancelled ends its own worker. It forgets the session only while it's still the one under the
+            // ID: a later start may have put its own there, which stays.
+            sessions.remove(sessionId, session)
+            endWorker(sessionId, session, startDidNotFinish)
+            throw e
         }
-        terminateSession(sessionId)
-        val error = first as ReplResponse.Result.InternalError
-        throw ReplStartException(listOfNotNull(error.message, error.stackTrace).joinToString("\n"))
     }
 
     override fun getSession(sessionId: String): ReplSession? {
@@ -193,6 +206,7 @@ class DefaultReplManager(
         return ReplSession.Running(session.process)
     }
 
+    /** Starts a worker and reads its output, without registering it or sending it its config. */
     private fun startProcess(sessionId: String, config: ReplConfig, javaExecutable: String, workerClasspath: List<String>): ReplSessionState {
         LOGGER.info(
             "Starting REPL worker for session {} (javaExecutable={}, kotlinVersion={}, classpath={}, pluginsClasspath={}, compilerPluginOptions={}, compilerArgs={}, env={})",
@@ -216,7 +230,6 @@ class DefaultReplManager(
         LOGGER.info("Process started: {}", process.pid())
 
         val session = ReplSessionState(process, config)
-        sessions[sessionId] = session
 
         val stdoutReader = scope.launch(Dispatchers.IO) {
             try {
@@ -275,13 +288,6 @@ class DefaultReplManager(
             }
         )
 
-        // Send config to worker's stdin
-        val configLine = Json.encodeToString(config)
-        val writer = process.outputStream.bufferedWriter()
-        writer.write(configLine)
-        writer.newLine()
-        writer.flush()
-
         return session
     }
 
@@ -303,19 +309,15 @@ class DefaultReplManager(
     }
 
     override suspend fun terminateSession(sessionId: String) {
-        endSession(sessionId, stoppedWhileRunning)
-    }
-
-    /** Forgets the session and ends its worker, telling a snippet still running in it [reason]. */
-    private suspend fun endSession(sessionId: String, reason: ReplResponse.Result.InternalError) {
-        sessions.remove(sessionId)?.let { endWorker(sessionId, it, reason) }
+        sessions.remove(sessionId)?.let { endWorker(sessionId, it, stoppedWhileRunning) }
     }
 
     /**
-     * Ends [session]'s worker and its child processes. [reason] is recorded first, so a snippet still running gets it as its result
-     * rather than the watchdog's "terminated unexpectedly".
+     * Ends [session]'s worker and its child processes, even when the caller is cancelled: a caller that took the session out of
+     * [sessions] is the only one left to end it. [reason] is recorded first, so a snippet still running gets it as its result rather
+     * than the watchdog's "terminated unexpectedly".
      */
-    private suspend fun endWorker(sessionId: String, session: ReplSessionState, reason: ReplResponse.Result.InternalError) {
+    private suspend fun endWorker(sessionId: String, session: ReplSessionState, reason: ReplResponse.Result.InternalError) = withContext(NonCancellable) {
         session.end(reason)
         LOGGER.info("Terminating REPL worker for session $sessionId")
         withContext(Dispatchers.IO) {
@@ -533,8 +535,12 @@ class DefaultReplManager(
 
         private val PROGRESS_INTERVAL = 15.seconds
 
-        private val stoppedWhileRunning = ReplResponse.Result.InternalError("The REPL session was stopped with `stop` while this `run` was in progress.")
-        private val restartedWhileRunning = ReplResponse.Result.InternalError("The REPL session was restarted by `start` while this `run` was in progress, and now has fresh state.")
+        // A `start` that another start or a `stop` overtakes before its worker is ready fails with these too.
+        private val stoppedWhileRunning = ReplResponse.Result.InternalError("The REPL session was stopped with `stop` while this call was in progress.")
+        private val restartedWhileRunning = ReplResponse.Result.InternalError("The REPL session was restarted by `start` while this call was in progress, and now has fresh state.")
+        private val startDidNotFinish = ReplResponse.Result.InternalError(
+            "The REPL session ended because the `start` restarting it didn't finish. Call `start` without a `sessionId` to begin a new session."
+        )
         private val endedAfterCancel = ReplResponse.Result.InternalError(
             "The REPL session ended because a cancelled snippet didn't stop within ${CANCEL_WAIT.inWholeSeconds} seconds; code that never waits, such as a busy loop, " +
                     "can't be interrupted. Call `start` with its `sessionId` to bring it back with fresh state."
