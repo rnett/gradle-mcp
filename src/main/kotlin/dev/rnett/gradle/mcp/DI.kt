@@ -61,6 +61,7 @@ import dev.rnett.gradle.mcp.tools.latestStableGradleVersionInstructionsLine
 import dev.rnett.gradle.mcp.tools.dependencies.DependencySearchTools
 import dev.rnett.gradle.mcp.tools.dependencies.DependencySourceTools
 import dev.rnett.gradle.mcp.tools.dependencies.GradleDependencyTools
+import dev.rnett.gradle.mcp.tools.skills.InstalledSkillsCheck
 import dev.rnett.gradle.mcp.tools.skills.SkillTools
 import dev.rnett.gradle.mcp.utils.DefaultEnvProvider
 import dev.rnett.gradle.mcp.utils.EnvProvider
@@ -78,6 +79,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
@@ -197,7 +199,8 @@ object DI {
                 get(),
                 components,
                 latestGradleVersionInstructions = latestStableGradleVersionInstructionsLine(resolution),
-                callBound = { clientCallBound(it, sharedServer) }
+                callBound = { clientCallBound(it, sharedServer) },
+                resultNote = InstalledSkillsCheck()::note
             )
         }
     }
@@ -238,6 +241,7 @@ object DI {
         components: List<McpServerComponent>,
         latestGradleVersionInstructions: String = "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
         callBound: (clientName: String?) -> Duration? = { null },
+        resultNote: (sessionId: String, arguments: JsonObject?) -> String? = { _, _ -> null },
     ): Server {
         return Server(
             Implementation("gradle-mcp", BuildConfig.APP_VERSION),
@@ -257,7 +261,7 @@ object DI {
                     "\n\n" + latestGradleVersionInstructions
             }
         ).apply {
-            components.forEach { it.register(this, json, callBound) }
+            components.forEach { it.register(this, json, callBound, resultNote) }
         }
     }
 }

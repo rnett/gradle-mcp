@@ -24,7 +24,7 @@ Copy each skill as a whole folder, with its `references/` folder, so the files t
 
 Copy all five skills, not just the ones you want: the Gradle skills link into each other's references, so a skill copied alone has dead links.
 
-A copy doesn't update itself when the server does. To replace it with the skills that match your server, ask your agent to run `install_gradle_skills`.
+A copy doesn't update itself when the server does. To replace it with the skills that match your server, ask your agent to run `install_gradle_skills`. When copies in an agent's usual skills directories are older than the server's, a tool result says so once a session, naming the directory.
 
 ### Future distribution: MCP server
 

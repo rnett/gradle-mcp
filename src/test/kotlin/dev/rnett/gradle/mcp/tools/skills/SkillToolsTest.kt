@@ -123,7 +123,8 @@ class SkillToolsTest : BaseMcpServerTest() {
         val call = server.client.callTool(ToolNames.INSTALL_GRADLE_SKILLS, args)
 
         val text = call!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
-        assertTrue(text.contains("Skipped"), "Output should mention skipped skills")
+        assertTrue(text.contains("Skipped 1 existing skills this server didn't install"), "Output should say why the skill was skipped: $text")
+        assertTrue(!text.contains("replaceOld"), "Output shouldn't suggest replaceOld, which was already true: $text")
         assertTrue(text.contains("- using-gradle"), "Should skip using-gradle")
 
         assertTrue(skillFile.exists())
@@ -132,29 +133,35 @@ class SkillToolsTest : BaseMcpServerTest() {
 
     @Test
     fun `install_gradle_skills replaces existing skills by default if authored by this server`() = runTest {
-        val targetDir = tempDir.resolve("replace_test").toFile()
-        targetDir.mkdirs()
+        listOf(
+            "bare" to "https://github.com/rnett/gradle-mcp",
+            "double-quoted" to "\"https://github.com/rnett/gradle-mcp\"",
+            "single-quoted" to "'https://github.com/rnett/gradle-mcp'",
+        ).forEach { (form, author) ->
+            val targetDir = tempDir.resolve("replace_test_$form").toFile()
+            val skillDir = File(targetDir, "using-gradle")
+            skillDir.mkdirs()
+            val skillFile = File(skillDir, "SKILL.md")
+            val oldContent = skillMd(author)
+            skillFile.writeText(oldContent)
 
-        val skillDir = File(targetDir, "using-gradle")
-        skillDir.mkdirs()
-        val skillFile = File(skillDir, "SKILL.md")
-        skillFile.writeText("author: https://github.com/rnett/gradle-mcp")
+            val args = mapOf("directory" to JsonPrimitive(targetDir.absolutePath))
+            val call = server.client.callTool(ToolNames.INSTALL_GRADLE_SKILLS, args)
 
-        val args = mapOf("directory" to JsonPrimitive(targetDir.absolutePath))
-        val call = server.client.callTool(ToolNames.INSTALL_GRADLE_SKILLS, args)
+            val text = call!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
+            assertTrue(text.contains("Successfully installed"), "Output should mention installed skills ($form)")
+            assertTrue(text.contains("- using-gradle"), "Should install using-gradle ($form)")
+            assertTrue(!text.contains("Skipped"), "Should skip nothing ($form): $text")
 
-        val text = call!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
-        assertTrue(text.contains("Successfully installed"), "Output should mention installed skills")
-        assertTrue(text.contains("- using-gradle"), "Should install using-gradle")
-
-        assertTrue(skillFile.exists())
-        assertTrue(skillFile.readText() != "author: https://github.com/rnett/gradle-mcp", "Content should be overwritten")
+            assertTrue(skillFile.exists())
+            assertTrue(skillFile.readText() != oldContent, "Content should be overwritten ($form)")
+        }
     }
 
     @Test
     fun `a failure partway through an install leaves the old copies in place`() {
         val targetDir = tempDir.resolve("failed_install_test").toFile()
-        val oldContent = "author: https://github.com/rnett/gradle-mcp\nOLD COPY"
+        val oldContent = skillMd() + "OLD COPY"
         expectedInventory.forEach { skillName ->
             File(targetDir, skillName).mkdirs()
             File(targetDir, "$skillName/SKILL.md").writeText(oldContent)
@@ -187,7 +194,8 @@ class SkillToolsTest : BaseMcpServerTest() {
         val skillDir = File(targetDir, "using-gradle")
         skillDir.mkdirs()
         val skillFile = File(skillDir, "SKILL.md")
-        skillFile.writeText("author: https://github.com/rnett/gradle-mcp")
+        val oldContent = skillMd()
+        skillFile.writeText(oldContent)
 
         val args = mapOf(
             "directory" to JsonPrimitive(targetDir.absolutePath),
@@ -197,9 +205,13 @@ class SkillToolsTest : BaseMcpServerTest() {
 
         val text = call!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
         assertTrue(text.contains("Skipped"), "Output should mention skipped skills")
+        assertTrue(text.contains("use replaceOld=true"), "Output should suggest replaceOld=true when it was false")
         assertTrue(text.contains("- using-gradle"), "Should skip using-gradle")
 
         assertTrue(skillFile.exists())
-        assertTrue(skillFile.readText() == "author: https://github.com/rnett/gradle-mcp", "Content should not be overwritten")
+        assertTrue(skillFile.readText() == oldContent, "Content should not be overwritten")
     }
+
+    private fun skillMd(author: String = "https://github.com/rnett/gradle-mcp") =
+        "---\nname: using-gradle\ndescription: An old copy.\nmetadata:\n  author: $author\n  version: \"1.0.0\"\n---\n\n"
 }

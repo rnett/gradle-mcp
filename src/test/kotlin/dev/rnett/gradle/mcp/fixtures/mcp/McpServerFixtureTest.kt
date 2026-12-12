@@ -14,6 +14,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.ListToolsRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
 import org.koin.dsl.module
 import kotlin.test.assertEquals
@@ -29,9 +30,14 @@ class McpServerFixtureTest {
         var registeredServer: Server? = null
         var closeCount = 0
 
-        override fun register(server: Server, json: Json, callBound: (clientName: String?) -> Duration?) {
+        override fun register(
+            server: Server,
+            json: Json,
+            callBound: (clientName: String?) -> Duration?,
+            resultNote: (sessionId: String, arguments: JsonObject?) -> String?,
+        ) {
             registeredServer = server
-            super.register(server, json, callBound)
+            super.register(server, json, callBound, resultNote)
         }
 
         override suspend fun close() {

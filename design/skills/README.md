@@ -59,6 +59,8 @@ Upgrading the wrapper stays in the authoring skill, through the `wrapper` task i
 
 `install_gradle_skills` extracts the bundled skills into the directory the agent names, first removing older copies of these skills (found by the author marker in their front matter) unless told not to. Developers can also copy them by hand: the docs have them copy all five skill folders whole, references included, from the latest release into their agent's skills directory. The docs site lists the skills from the same descriptions the build checks.
 
+Installed copies don't update with the server, so the server watches for them falling behind. It looks in the skills directories the targeted agents read, at user level and in the call's project, and when one holds copies of these skills older than its own, judged by each skill's version, the first result of the session that can see that directory ends with a note naming it and the call that updates it. It says so once a session and stays quiet about copies newer than its own, so a server held on an older release never sends an agent to downgrade them. The README, the docs and the tool's description tell developers to install with `install_gradle_skills` and to run it again after the server updates, and say a result will also tell them when the copies are older.
+
 For the maintainer, each Gradle minor release is ingested by hand: review what changed since the last ingest, update the shipped skills and bump their versions, while Renovate upgrades the wrapper. The build records the last Gradle minor the skills were ingested for, and fails while the wrapper is on a newer one, so an ingest raises the record as it lands.
 
 ## Not this

@@ -69,6 +69,6 @@ Rules the code holds that reading one file won't show you. Each says why, so you
 ## Shipped skills
 
 - **A new skill is registered in `UpdateSkills.DESCRIPTIONS`** and the docs list refreshed with `:updateSkillsList`. `verifySkillsList` checks names, description lengths and the docs list. The task isn't part of `check`, but `UpdateSkillsTest` runs the same check inside `:test`, so a description that drifts from `DESCRIPTIONS`, overflows its limit or isn't in the docs list fails the tests.
-- **Each material skill change bumps its `metadata.version`**, minor for substantive guidance, so installed copies can be told apart.
+- **Each material skill change bumps its `metadata.version`**, minor for substantive guidance, so installed copies can be told apart. The server reports installed copies whose version is below the shipped one, so a change without a bump leaves older copies unreported (the skills decision "Older installed copies are reported in a tool result").
 - **A Gradle minor bump waits for its ingest**. A unit test fails while the wrapper's Gradle minor is past the last minor the skills were ingested for, which the test records, so Renovate's wrapper bump can't merge until an ingest raises the record (the skills decision "A Gradle minor waits for its ingest"). A patch passes, and so does a record ahead of the wrapper, so an ingest can land on main before the bump does.
 - **`afterEvaluate` appears in skills only as a prohibition**, or with an `afterEvaluate-justification:` marker naming the ordering constraint that needs it.

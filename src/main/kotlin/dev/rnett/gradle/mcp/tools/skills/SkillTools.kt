@@ -33,6 +33,7 @@ class SkillTools : McpServerComponent(
         ToolNames.INSTALL_GRADLE_SKILLS,
         """
             |Installs or updates this server's agent skills, which teach Gradle workflows with these tools, into an agent's skills directory, one subdirectory with a `SKILL.md` per skill.
+            |Installed copies don't update with the server, so call this again after the server updates, or when a result says the copies in a directory are older.
         """.trimMargin()
     ) { args, _ ->
         val targetDir = File(args.directory)
@@ -59,7 +60,11 @@ class SkillTools : McpServerComponent(
             }
             if (skippedSkills.isNotEmpty()) {
                 if (installedSkills.isNotEmpty()) appendLine()
-                appendLine("Skipped ${skippedSkills.size} existing skills (use replaceOld=true to replace skills from this server):")
+                if (args.replaceOld) {
+                    appendLine("Skipped ${skippedSkills.size} existing skills this server didn't install:")
+                } else {
+                    appendLine("Skipped ${skippedSkills.size} existing skills (use replaceOld=true to replace skills from this server):")
+                }
                 skippedSkills.sorted().forEach {
                     appendLine("- $it")
                 }
@@ -71,15 +76,9 @@ class SkillTools : McpServerComponent(
 
 internal data class SkillInstallResult(val installed: Set<String>, val skipped: Set<String>)
 
-private const val AUTHOR_URL = "https://github.com/rnett/gradle-mcp"
-
 private fun isInstalledByThisServer(skillDir: File): Boolean {
     val skillFile = File(skillDir, "SKILL.md")
-    if (!skillFile.exists()) return false
-    val content = skillFile.readText()
-    return content.contains("author: $AUTHOR_URL") ||
-            content.contains("author: \"$AUTHOR_URL\"") ||
-            content.contains("author: '$AUTHOR_URL'")
+    return skillFile.exists() && readSkillMetadata(skillFile.readText()).isOurs
 }
 
 /**
