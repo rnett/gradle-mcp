@@ -7,6 +7,7 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleDependency
 import dev.rnett.gradle.mcp.dependencies.model.GradleDependencyReport
 import dev.rnett.gradle.mcp.dependencies.model.GradleProjectDependencies
 import dev.rnett.gradle.mcp.tools.MAX_TEXT_PAGE_BYTES
+import dev.rnett.gradle.mcp.tools.PAGE_SIZE_NOTE
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.tools.utf8Size
 import io.mockk.mockk
@@ -779,7 +780,7 @@ class GradleDependencyFormatterTest {
 
         assertTrue(first.utf8Size() <= MAX_TEXT_PAGE_BYTES, "First page was ${first.utf8Size()} bytes")
         assertTrue(first.contains("Project: :p1\n") && !first.contains("Project: :p2\n"), "Output:\n$first")
-        assertTrue(first.contains("Showing projects 1 to 2 of 5.\nTo see more results, use: `offset=2`, `limit=20`."), "Output:\n$first")
+        assertTrue(first.contains("Showing projects 1 to 2 of 5.\n$PAGE_SIZE_NOTE\nTo see more results, use: `offset=2`, `limit=20`."), "Output:\n$first")
         assertTrue(second.contains("Project: :p2\n"), "Output:\n$second")
     }
 

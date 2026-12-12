@@ -65,7 +65,7 @@ enum class PaginationUnit {
  * @param itemName The plural name of the items (e.g., "dependencies") used in metadata.
  * @param total The total number of items available (defaults to [items] size).
  * @param isAlreadyPaged If true, the [items] list is assumed to already be a slice, and further slicing is skipped.
- * @param maxBytes The most UTF-8 bytes the result may take: the page stops before the item that would pass it, always holding at least one item,
+ * @param maxBytes The most UTF-8 bytes the result may take: the page stops before the item that would pass it, and the footer says so, always holding at least one item,
  * and an item longer than that on its own is cut at a line, or within its first line when that alone is too long, with a note ending in [cutHint].
  * [Int.MAX_VALUE] pages by count alone.
  * @param cutHint Appended to the note on a cut item, such as how to narrow the query.
@@ -90,8 +90,8 @@ fun <T> McpServerComponent.paginate(
 
     val calculatedTotal = total ?: if (isAlreadyPaged) null else items.size
     val candidates = if (isAlreadyPaged) items else items.drop(offset).take(limit)
-    // The footer is longest when it offers a next page, so reserving that one keeps any footer within maxBytes.
-    val budget = if (maxBytes == Int.MAX_VALUE) maxBytes else maxBytes - paginationFooter(itemName, offset, limit, candidates.size, calculatedTotal, true).utf8Size()
+    // The footer is longest when it offers a next page and notes the size, so reserving that one keeps any footer within maxBytes.
+    val budget = if (maxBytes == Int.MAX_VALUE) maxBytes else maxBytes - paginationFooter(itemName, offset, limit, candidates.size, calculatedTotal, true, true).utf8Size()
 
     val paged = mutableListOf<String>()
     var bytes = 0
@@ -121,8 +121,9 @@ fun <T> McpServerComponent.paginate(
         paged.joinToString("\n")
     }
 
-    val actualHasMore = (hasMore ?: (calculatedTotal != null && end < calculatedTotal)) || paged.size < candidates.size
-    val metadata = paginationFooter(itemName, offset, limit, paged.size, calculatedTotal, actualHasMore)
+    val cutBySize = paged.size < candidates.size
+    val actualHasMore = (hasMore ?: (calculatedTotal != null && end < calculatedTotal)) || cutBySize
+    val metadata = paginationFooter(itemName, offset, limit, paged.size, calculatedTotal, actualHasMore, cutBySize)
 
     "$content$metadata"
 } catch (e: Throwable) {
@@ -136,7 +137,8 @@ private fun paginationFooter(
     limit: Int,
     shown: Int,
     total: Int?,
-    hasMore: Boolean
+    hasMore: Boolean,
+    cutBySize: Boolean
 ): String {
     if (!((hasMore || offset > 0) && (offset != 0 || limit != Int.MAX_VALUE))) return ""
     val end = offset + shown
@@ -146,9 +148,12 @@ private fun paginationFooter(
 
 ---
 Pagination: Showing $itemName ${offset + 1} to $end$totalSuffix$suffix.
-${if (hasMore) "To see more results, use: `offset=$end`, `limit=$limit`.\n" else ""}---
+${if (cutBySize) "$PAGE_SIZE_NOTE\n" else ""}${if (hasMore) "To see more results, use: `offset=$end`, `limit=$limit`.\n" else ""}---
 """.trimIndent()
 }
+
+/** Said in a footer when a page stopped short of its `limit` to keep the result under [MAX_RESULT_BYTES]. */
+internal const val PAGE_SIZE_NOTE = "This page ended early to stay under 10 KB."
 
 /**
  * The most UTF-8 bytes a whole paged result may take. Antigravity moves a result past 10 KB to a file and pi cuts one past 20,480 bytes,
@@ -209,7 +214,7 @@ data class TextPage(val window: String, val footer: String) {
 /**
  * Pages [text] by whole lines: from [PaginationInput.offset], up to [PaginationInput.limit] lines,
  * stopping before the window passes [MAX_TEXT_PAGE_BYTES] bytes. A first line longer than that on its own is cut, with a note ending in [cutHint].
- * When the byte budget cuts a window whose limit is [Int.MAX_VALUE], the footer suggests the number of lines shown as the next limit.
+ * When the byte budget cuts a window, the footer says so, and when its limit is [Int.MAX_VALUE] suggests the number of lines shown as the next limit.
  */
 fun pageLines(text: String, pagination: PaginationInput, cutHint: String = ""): TextPage {
     val offset = pagination.offset
@@ -230,11 +235,11 @@ fun pageLines(text: String, pagination: PaginationInput, cutHint: String = ""): 
         window.isEmpty() -> "No lines found."
         else -> window.joinToString("\n")
     }
-    return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore))
+    return TextPage(content, paginationFooter("lines", offset, footerLimit, window.size, total, hasMore, cutByBudget))
 }
 
 /** The leading [lines] that, joined by newlines, fit in [maxBytes] bytes of UTF-8; none when the first alone passes it. */
-private fun takeLinesWithin(lines: Sequence<String>, maxBytes: Int): List<String> {
+internal fun takeLinesWithin(lines: Sequence<String>, maxBytes: Int): List<String> {
     val window = mutableListOf<String>()
     var bytes = 0
     for (line in lines) {

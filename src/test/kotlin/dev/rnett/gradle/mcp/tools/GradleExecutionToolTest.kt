@@ -147,9 +147,47 @@ class GradleExecutionToolTest : BaseMcpServerTest() {
 
         val text = response!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
         assertTrue(text.startsWith("Gradle MCP Build ID: ${id.id}\n\n"), "Truncated response must lead with the build identity header. Output:\n$text")
-        assertContains(text, "Task output truncated to last 100 lines")
+        assertContains(text, "Task output truncated to last 100 lines.")
+        assertFalse(text.contains("10 KB"), text)
         assertContains(text, "buildId=\"${id.id}\"")
-        assertContains(text, "line 150")
+        assertEquals((51..150).map { "line $it" }, text.substringAfter(")\n\n").lines())
+    }
+
+    private suspend fun captureOutput(output: String): String {
+        val id = BuildId(Uuid.random().toString())
+        val finished = syntheticFinished(id, taskOutputs = mapOf(":app:run" to output))
+        every { provider.runBuild(any(), any(), any(), any(), any(), any()) } returns runningBuildReturning(finished)
+
+        val response = server.client.callTool(
+            ToolNames.GRADLE,
+            mapOf(
+                "projectRoot" to tempDir.toString(),
+                "commandLine" to JsonArray(listOf(JsonPrimitive(":app:run"))),
+                "captureTaskOutput" to ":app:run"
+            )
+        )
+        return response!!.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
+    }
+
+    @Test
+    fun `captureTaskOutput keeps the last lines that fit a page and says the size trimmed it`() = runTest {
+        val text = captureOutput((1..100).joinToString("\n") { "line $it ${"x".repeat(500)}" })
+
+        assertTrue(text.utf8Size() < 10_000, "the result was ${text.utf8Size()} bytes")
+        val shown = text.substringAfter(")\n\n").lines()
+        assertEquals(((101 - shown.size)..100).map { "line $it ${"x".repeat(500)}" }, shown)
+        assertContains(text, "Task output truncated to last ${shown.size} lines to stay under 10 KB.")
+        assertContains(text, "kind=\"TASKS\", query=\":app:run\"")
+    }
+
+    @Test
+    fun `captureTaskOutput cuts a last line longer than a page and points at the task's expansion`() = runTest {
+        val text = captureOutput("first\n" + "x".repeat(30_000))
+
+        assertTrue(text.utf8Size() < 10_000, "the result was ${text.utf8Size()} bytes")
+        assertContains(text, "Task output truncated to last 1 line to stay under 10 KB.")
+        assertContains(text, "xxxx\n[Cut here: this line is 30000 characters, longer than a page, and the rest of it can't be paged to. Use `query_build(buildId=")
+        assertFalse(text.contains("first"), text.take(300))
     }
 
     @Test

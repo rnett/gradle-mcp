@@ -23,6 +23,7 @@ class PaginationTest {
         assertContains(output, "c")
         assertContains(output, "letters 2 to 3 of 5")
         assertContains(output, "To see more results, use: `offset=3`, `limit=2`")
+        assertFalse(output.contains(PAGE_SIZE_NOTE), output)
     }
 
     @Test
@@ -62,18 +63,30 @@ class PaginationTest {
         assertTrue(page.window.utf8Size() <= MAX_TEXT_PAGE_BYTES, "Window was ${page.window.utf8Size()} bytes")
         assertEquals(MAX_TEXT_PAGE_BYTES / 301, shown)
         assertContains(page.footer, "`offset=$shown`, `limit=$shown`")
+        assertContains(page.footer, PAGE_SIZE_NOTE)
+    }
+
+    @Test
+    fun `a page of lines its limit ends has no size note`() {
+        val text = List(200) { "語".repeat(100) }.joinToString("\n")
+
+        val page = pageLines(text, PaginationInput(limit = 5))
+
+        assertEquals(5, page.window.lines().size)
+        assertFalse(page.footer.contains(PAGE_SIZE_NOTE), page.footer)
     }
 
     @Test
     fun `a page of items stops before the item that would pass maxBytes`() {
         val items = List(10) { "$it".repeat(80) }
 
-        val output = component.paginate(items, PaginationInput(limit = 10), itemName = "rows", maxBytes = 300)
+        val output = component.paginate(items, PaginationInput(limit = 10), itemName = "rows", maxBytes = 350)
 
-        assertTrue(output.utf8Size() <= 300, "Output was ${output.utf8Size()} bytes:\n$output")
+        assertTrue(output.utf8Size() <= 350, "Output was ${output.utf8Size()} bytes:\n$output")
         assertContains(output, items[1])
         assertFalse(output.contains(items[2]), "Output:\n$output")
         assertContains(output, "rows 1 to 2 of 10")
+        assertContains(output, PAGE_SIZE_NOTE)
         assertContains(output, "`offset=2`, `limit=10`")
     }
 

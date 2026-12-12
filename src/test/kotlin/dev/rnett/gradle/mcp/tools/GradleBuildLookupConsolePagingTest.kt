@@ -156,6 +156,21 @@ class GradleBuildLookupConsolePagingTest : BaseMcpServerTest() {
         assertTrue(window.startsWith("Line 6 "), "the window should start at offset 5")
         assertContains(output, "To see later lines, use: `offset=${5 + shown}`, `limit=$shown`")
         assertContains(output, "To see earlier lines, use: `offset=0`, `limit=5`")
+        assertContains(output, PAGE_SIZE_NOTE)
+    }
+
+    @Test
+    fun `a page the size ends says so, and one the limit ends does not`() = runTest {
+        val longLines = (1..50).joinToString("") { "Line $it ${"x".repeat(500)}\n" }
+        val id = storeBuild(longLines)
+
+        val bySize = readConsole(id, offset = 0, limit = 50)
+        val byLimit = readConsole(id, offset = 0, limit = 5)
+
+        assertTrue(bySize.utf8Size() < 10_000, "the result was ${bySize.utf8Size()} bytes")
+        assertContains(bySize, PAGE_SIZE_NOTE)
+        assertContains(byLimit, "lines 1 to 5 of 50")
+        assertFalse(byLimit.contains(PAGE_SIZE_NOTE), byLimit)
     }
 
     @Test

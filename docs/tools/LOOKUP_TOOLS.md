@@ -65,12 +65,15 @@ Run builds with `gradle`.
           "maximum": 2147483647
         },
         "limit": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": -2147483648,
           "maximum": 2147483647
         }
       },
-      "description": "`offset` is the zero-based first item and `limit` the number of items (default 20). For CONSOLE without a `query`, leaving `offset` out shows the last `limit` lines, and an `offset` counts lines from the first line of the log."
+      "description": "`offset` is the zero-based first item and `limit` the number of items (default 20). For CONSOLE without a `query`, leaving `offset` out shows the last `limit` lines, and an `offset` counts lines from the first line of the log. One test, task, failure or problem shown in detail is read by lines: `offset` is its first line, and leaving `limit` out shows as many lines as fit."
     },
     "outcome": {
       "enum": [

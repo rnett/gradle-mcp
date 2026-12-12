@@ -79,7 +79,7 @@ data class Failure(
 
         if (problems.isNotEmpty()) {
             sb.appendLine("$prefix  Problems:")
-            problems.forEach { sb.appendLine("$prefix    ${it.definition.id}") }
+            problems.forEach { sb.appendLine("$prefix    ${it.definition.id.id}") }
         }
 
         if (causes.isNotEmpty()) {

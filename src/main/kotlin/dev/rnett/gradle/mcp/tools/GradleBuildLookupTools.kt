@@ -32,6 +32,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.uuid.ExperimentalUuidApi
 
 private const val CONSOLE_CUT_HINT = " Use `outputFile` to get the console whole."
+private const val ITEM_CUT_HINT = " Use `outputFile` to get it whole."
 
 class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponent("Lookup Tools", "Tools for looking up detailed information about past Gradle builds ran by this MCP server.") {
 
@@ -43,20 +44,24 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
     enum class QueryKind { DASHBOARD, CONSOLE, TASKS, TESTS, FAILURES, PROBLEMS }
 
     /**
-     * [PaginationInput] with an [offset] that can be left out: an unfiltered CONSOLE then shows its last [limit] lines.
-     * Everything else reads a missing [offset] as 0, through [fromStart].
+     * [PaginationInput] whose fields can be left out: an unfiltered CONSOLE without [offset] shows its last [limit] lines,
+     * and each view supplies its own default [limit], through [fromStart] for lists and [asRead] for an expanded item.
      */
     @Serializable
     data class QueryPagination(
         val offset: Int? = null,
-        val limit: Int = 20
+        val limit: Int? = null
     ) {
         init {
             require(offset == null || offset >= 0) { "Offset must be greater than or equal to 0, but was $offset" }
-            require(limit >= 1) { "Limit must be greater than or equal to 1, but was $limit" }
+            require(limit == null || limit >= 1) { "Limit must be greater than or equal to 1, but was $limit" }
         }
 
-        fun fromStart(): PaginationInput = PaginationInput(offset ?: 0, limit)
+        /** For a list, the build list or the console: 20 items when [limit] is left out. */
+        fun fromStart(): PaginationInput = PaginationInput(offset ?: 0, limit ?: 20)
+
+        /** For an expanded item, read by lines: every line that fits when [limit] is left out. */
+        fun asRead(): PaginationInput = PaginationInput(offset ?: 0, limit ?: Int.MAX_VALUE)
     }
 
     @Serializable
@@ -77,7 +82,10 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         @Description("Writes the whole result, unpaged, to this path instead of returning it.")
         val outputFile: String? = null,
 
-        @Description("`offset` is the zero-based first item and `limit` the number of items (default 20). For CONSOLE without a `query`, leaving `offset` out shows the last `limit` lines, and an `offset` counts lines from the first line of the log.")
+        @Description(
+            "`offset` is the zero-based first item and `limit` the number of items (default 20). For CONSOLE without a `query`, leaving `offset` out shows the last `limit` lines, and an `offset` counts lines from the first line of the log. " +
+                    "One test, task, failure or problem shown in detail is read by lines: `offset` is its first line, and leaving `limit` out shows as many lines as fit."
+        )
         val pagination: QueryPagination = QueryPagination(),
 
         @Description("Only tasks or tests with this outcome, such as FAILED.")
@@ -111,8 +119,15 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
     /** A result written to `outputFile` is whole, so its lists aren't held to a page. */
     private val QueryBuildArgs.pageBytes: Int get() = if (outputFile != null) Int.MAX_VALUE else MAX_TEXT_PAGE_BYTES
 
+    /**
+     * One expanded test, task, failure or problem, paged by lines like a file read, or whole when written to `outputFile`.
+     * [text] ends with a newline, which starts no line of its own.
+     */
+    private fun QueryBuildArgs.pageItem(text: String): String =
+        if (outputFile != null) text else "${pageLines(text.removeSuffix("\n"), pagination.asRead(), ITEM_CUT_HINT)}\n"
+
     private fun getLatestBuildsOutput(args: QueryBuildArgs, onlyCompleted: Boolean): String {
-        val maxBuilds = args.pagination.limit
+        val maxBuilds = args.pagination.fromStart().limit
         val completed = buildResults.latestFinished(maxBuilds)
         val active = if (onlyCompleted) emptyList() else buildResults.listRunningBuilds()
 
@@ -190,7 +205,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     return "${candidates.size} test executions for unique prefix match '${uniqueNames.first()}' found. Pass a valid `testIndex` (0 to ${candidates.size - 1}) to select one.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
                 }
                 val test = candidates[targetIndex]
-                return buildString {
+                return args.pageItem(buildString {
                     if (test.fullName != query) {
                         appendLine("Note: Showing details for unique prefix match: ${test.fullName}")
                         appendLine()
@@ -222,7 +237,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     appendLine("Test console output:")
                     appendLine(test.consoleOutput)
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
-                }
+                })
             } else if (uniqueNames.size > 1) {
                 val paged = paginate(candidates, args.pagination.fromStart(), "test results", maxBytes = args.pageBytes) { tr ->
                     "${tr.fullName} | ${tr.status} | ${tr.executionDuration}"
@@ -281,7 +296,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             val candidates = if (exactMatches.isNotEmpty()) exactMatches else tasks
             if (candidates.size == 1) {
                 val taskResult = candidates.single()
-                return buildString {
+                return args.pageItem(buildString {
                     if (taskResult.path != query) {
                         appendLine("Note: Showing details for unique prefix match: ${taskResult.path}")
                         appendLine()
@@ -324,7 +339,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         }
                     }
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${result.id}') for full logs.")
-                }
+                })
             } else if (candidates.size > 1) {
                 val paged = paginate(candidates, args.pagination.fromStart(), "tasks", maxBytes = args.pageBytes) { task ->
                     "${task.path}${task.provenance?.let { " ($it)" } ?: ""} | ${task.outcome} | ${task.duration}"
@@ -374,10 +389,10 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         if (!query.isNullOrEmpty()) {
             val failure = allFailures.entries.firstOrNull { it.key.id == query }?.value
             if (failure != null) {
-                return buildString {
+                return args.pageItem(buildString {
                     failure.writeFailureTree(this)
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
-                }
+                })
             } else {
                 return "No failure with ID $query found.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
             }
@@ -404,8 +419,8 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         if (!query.isNullOrEmpty()) {
             val problem = build.problems.firstOrNull { p -> p.definition.id.id == query }
             if (problem != null) {
-                return buildString {
-                    append(problem.definition.id)
+                return args.pageItem(buildString {
+                    append(problem.definition.id.id)
                     if (problem.definition.displayName != null) {
                         appendLine(": ${problem.definition.displayName}")
                     } else {
@@ -439,7 +454,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         }
                     }
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
-                }
+                })
             } else {
                 return "No problem with ID $query found.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
             }
@@ -450,7 +465,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         return buildString {
             appendLine("Severity | Id | Display Name | Occurrences")
             val paged = paginate(sortedProblems, args.pagination.fromStart(), "problems", maxBytes = args.pageBytes) { problem ->
-                "${problem.definition.severity} | ${problem.definition.id} | ${problem.definition.displayName ?: "N/A"} | ${problem.numberOfOccurrences}"
+                "${problem.definition.severity} | ${problem.definition.id.id} | ${problem.definition.displayName ?: "N/A"} | ${problem.numberOfOccurrences}"
             }
             append(paged)
             appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
@@ -494,7 +509,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         if (total == 0) return "No lines found."
 
         val offset = args.pagination.offset
-        val limit = args.pagination.limit
+        val limit = args.pagination.fromStart().limit
         if (offset != null && offset >= total) return "No lines found at the requested offset. Total lines: $total."
 
         val window = ArrayDeque<String>()
@@ -541,6 +556,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             appendLine()
             appendLine("---")
             appendLine("Pagination: Showing lines ${start + 1} to $end of $total.")
+            if (cutByBudget) appendLine(PAGE_SIZE_NOTE)
             if (end < total) {
                 appendLine("To see later lines, use: `offset=$end`, `limit=$hintLimit`.")
             }

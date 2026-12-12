@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-11` — `./gradlew check` (1097 tests: 1086 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
-- **Context**: a `kotlin_repl` `run` still running near its client's limit stops its snippet, and a first `gradle_docs` read returns while its preparation carries on (`ReplRunBoundIntegrationTest`, `GradleDocsFirstReadTest`)
+- **Last verified**: `2026-12-11` — `./gradlew check` (1116 tests: 1105 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Context**: an expanded test, task, failure or problem is paged by lines within 10 KB, a page the size ended says so, and `captureTaskOutput` keeps only the last lines that fit (`GradleBuildLookupItemPagingTest`)

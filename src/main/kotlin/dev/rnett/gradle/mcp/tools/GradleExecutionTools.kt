@@ -112,13 +112,16 @@ class GradleExecutionTools(
                     }
                     if (taskOut != null) {
                         val lines = taskOut.lines()
-                        if (lines.size > TASK_OUTPUT_MAX_LINES) {
-                            appendLine("... (Task output truncated to last $TASK_OUTPUT_MAX_LINES lines. Use `${ToolNames.QUERY_BUILD}(buildId=\"${finished.id}\", kind=\"TASKS\", query=\"${it.captureTaskOutput}\")` for the full task output or use `${ToolNames.QUERY_BUILD}(buildId=\"${finished.id}\", kind=\"CONSOLE\")` for the full console output)")
+                        val taskQuery = "`${ToolNames.QUERY_BUILD}(buildId=\"${finished.id}\", kind=\"TASKS\", query=\"${it.captureTaskOutput}\")`"
+                        // The lines nearest the end, as many of the last TASK_OUTPUT_MAX_LINES as fit on a page.
+                        val tail = takeLinesWithin(lines.asReversed().asSequence().take(TASK_OUTPUT_MAX_LINES), MAX_TEXT_PAGE_BYTES).asReversed()
+                            .ifEmpty { listOf(cutLine(lines.last(), MAX_TEXT_PAGE_BYTES, " Use $taskQuery for the whole task output.")) }
+                        if (tail.size < lines.size) {
+                            val reason = if (tail.size == TASK_OUTPUT_MAX_LINES) "" else " to stay under 10 KB"
+                            appendLine("... (Task output truncated to last ${tail.size} ${if (tail.size == 1) "line" else "lines"}$reason. Use $taskQuery for the full task output or use `${ToolNames.QUERY_BUILD}(buildId=\"${finished.id}\", kind=\"CONSOLE\")` for the full console output)")
                             appendLine()
-                            append(lines.takeLast(TASK_OUTPUT_MAX_LINES).joinToString("\n"))
-                        } else {
-                            append(taskOut)
                         }
+                        append(tail.joinToString("\n"))
                     } else {
                         val executedTasks = finished.taskResults.keys + finished.taskOutputs.keys
                         val status = if (finished.activeOperations.contains(it.captureTaskOutput)) "currently running"
