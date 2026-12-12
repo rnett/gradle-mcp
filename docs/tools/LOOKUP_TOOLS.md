@@ -84,26 +84,18 @@ Run builds with `gradle`.
         "FROM_CACHE",
         "NO_SOURCE",
         "CANCELLED",
-        "IN_PROGRESS"
+        "IN_PROGRESS",
+        "FLAKY"
       ],
-      "description": "Only tasks or tests with this outcome, such as FAILED.",
+      "description": "Only tasks or tests with this outcome, such as FAILED. A test the build retried is FLAKY when it both failed and passed; a FAILED test never passed.",
       "type": "string"
-    },
-    "testIndex": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "minimum": -2147483648,
-      "maximum": 2147483647,
-      "description": "Which run of a test to show, from zero, when it ran more than once."
     },
     "taskPath": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Only tests run by tasks whose path starts with this. TESTS only."
+      "description": "Only tests run by tasks whose path starts with this; an exact path wins over longer ones. TESTS only."
     }
   },
   "required": [],

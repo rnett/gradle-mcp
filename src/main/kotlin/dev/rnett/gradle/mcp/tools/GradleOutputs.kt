@@ -83,7 +83,7 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
         val buildFailures = if (this@toOutputString is FinishedBuild) {
             allBuildFailures.values
         } else {
-            testResults.failed.asSequence().flatMap { it.failures.orEmpty().asSequence() }.toList()
+            testResults.failed.flatMap { it.lastFailures }
         }
 
         if (buildFailures.isNotEmpty()) {
@@ -146,6 +146,9 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
             appendLine("  Passed:   ${testResults.passed.size}")
             appendLine("  Skipped:  ${testResults.skipped.size}")
             appendLine("  Failed:   ${testResults.failed.size}")
+            if (testResults.flaky.isNotEmpty()) {
+                appendLine("  Flaky:    ${testResults.flaky.size}")
+            }
             if (testResults.cancelled.isNotEmpty()) {
                 if (this@toOutputString is FinishedBuild) {
                     appendLine("  Cancelled: ${testResults.cancelled.size}")
@@ -154,6 +157,10 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
                 }
             }
             append(OutputFormatter.listGroupedTests(testResults.failed, 20, "  "))
+            if (testResults.flaky.isNotEmpty()) {
+                appendLine("  Flaky tests, which failed and also passed when retried:")
+                append(OutputFormatter.listGroupedTests(testResults.flaky, 20, "  "))
+            }
             if (this@toOutputString is FinishedBuild) {
                 append(OutputFormatter.listGroupedTests(testResults.cancelled, 20, "  "))
             }

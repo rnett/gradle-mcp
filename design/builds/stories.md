@@ -4,6 +4,10 @@
 
 The developer asks the agent to fix a failing test. The agent runs `gradle` with `:app:test --tests 'com.example.ParserTest'` in the foreground and watches the pass, fail and skip counts climb. The summary says two tests failed. It asks `query_build` for the tests of that build, sees both failures under `ParserTest`, and expands the first by name to read its stack trace and the output it printed. It fixes the parser, runs the same command again, and both pass. It never reads the console.
 
+## The flaky test story
+
+The developer's project applies the test-retry plugin, so a test that fails is run again, up to twice, before the build gives up on it. After changing how a cache is filled, the agent runs `:app:test`. One test times out on its first attempt and passes on its second, so the build passes. The summary says the tests passed and names that one as flaky, rather than counting it as a failure. The agent opens it in the tests view, reads the timeout its first attempt hit, sees the test reads the cache it just changed, and goes looking for the race it introduced instead of reporting a green build. A later run fails: another test failed on all three attempts. The tests view lists it once, as failed, with each attempt's failure a step away, and the failures match, so the agent treats it as a real break.
+
 ## The broken build story
 
 After the developer bumps a plugin, the build fails during configuration. Before opening any build file, the agent asks `query_build` for the build's problems. The problems report names the deprecated API the new plugin removed and the build file and line that still uses it. The agent fixes that line. When a later build passes but warns about the configuration cache, the dashboard gives the report's path, and the agent opens that file itself.

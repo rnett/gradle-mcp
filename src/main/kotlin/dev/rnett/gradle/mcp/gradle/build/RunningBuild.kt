@@ -66,11 +66,11 @@ class RunningBuild(
             val results = testResultsInternal.results(Clock.System.now().toEpochMilliseconds())
             val inProgressOutcome = if (status == BuildStatus.Running) BuildComponentOutcome.IN_PROGRESS else BuildComponentOutcome.CANCELLED
             return TestResults(
-                results.passed.map { it.toModel(indexer, BuildComponentOutcome.SUCCESS) }.toSet(),
-                results.skipped.map { it.toModel(indexer, BuildComponentOutcome.SKIPPED) }.toSet(),
-                results.failed.map { it.toModel(indexer, BuildComponentOutcome.FAILED) }.toSet(),
-                results.cancelled.map { it.toModel(indexer, BuildComponentOutcome.CANCELLED) }.toSet() +
-                        results.inProgress.map { it.toModel(indexer, inProgressOutcome) }.toSet()
+                results.passed.map { it.toModel(indexer, BuildComponentOutcome.SUCCESS) } +
+                        results.skipped.map { it.toModel(indexer, BuildComponentOutcome.SKIPPED) } +
+                        results.failed.map { it.toModel(indexer, BuildComponentOutcome.FAILED) } +
+                        results.cancelled.map { it.toModel(indexer, BuildComponentOutcome.CANCELLED) } +
+                        results.inProgress.map { it.toModel(indexer, inProgressOutcome) }
             )
         }
     val publishedScansInternal = ConcurrentLinkedQueue<GradleBuildScan>()
@@ -243,8 +243,8 @@ private class RefFinishedBuild(
     override val configCacheReportPointer: String? get() = frozenCcPointer
 }
 
-private fun TestCollector.Result.toModel(indexer: FailureIndexer, status: BuildComponentOutcome): TestResult {
-    return TestResult(
+private fun TestCollector.Result.toModel(indexer: FailureIndexer, status: BuildComponentOutcome): TestAttempt {
+    return TestAttempt(
         testName = testName,
         suiteName = suiteName,
         consoleOutput = output,
@@ -252,7 +252,8 @@ private fun TestCollector.Result.toModel(indexer: FailureIndexer, status: BuildC
         failures = failures?.map { indexer.withIndex(it.toContent()) },
         status = status,
         metadata = metadata,
-        attachments = attachments.map { TestResult.Attachment(it.file, it.mediaType) },
-        taskPath = taskPath
+        attachments = attachments.map { TestAttempt.Attachment(it.file, it.mediaType) },
+        taskPath = taskPath,
+        attempt = attempt
     )
 }

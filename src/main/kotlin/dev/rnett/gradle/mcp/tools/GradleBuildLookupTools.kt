@@ -7,6 +7,7 @@ import dev.rnett.gradle.mcp.gradle.build.BuildComponentOutcome
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.mcp.currentCallBound
@@ -88,13 +89,10 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         )
         val pagination: QueryPagination = QueryPagination(),
 
-        @Description("Only tasks or tests with this outcome, such as FAILED.")
+        @Description("Only tasks or tests with this outcome, such as FAILED. A test the build retried is FLAKY when it both failed and passed; a FAILED test never passed.")
         val outcome: BuildComponentOutcome? = null,
 
-        @Description("Which run of a test to show, from zero, when it ran more than once.")
-        val testIndex: Int? = null,
-
-        @Description("Only tests run by tasks whose path starts with this. TESTS only.")
+        @Description("Only tests run by tasks whose path starts with this; an exact path wins over longer ones. TESTS only.")
         val taskPath: String? = null
     )
 
@@ -184,65 +182,58 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
     internal fun getTestsOutput(build: Build, args: QueryBuildArgs): String {
         val query = args.query ?: ""
-        val matched = build.testResults.all
+        val allTests = build.testResults.tests
+        // An exact task path wins over longer paths it is a prefix of, as an exact test name does.
+        val taskFilter: (String?) -> Boolean = when {
+            args.taskPath == null -> { _ -> true }
+            allTests.any { it.taskPath == args.taskPath } -> { path -> path == args.taskPath }
+            else -> { path -> path?.startsWith(args.taskPath) == true }
+        }
+        val matched = allTests
             .filter { tr -> tr.fullName.startsWith(query) }
-            .filter { tr -> args.taskPath == null || tr.taskPath?.startsWith(args.taskPath) == true }
+            .filter { tr -> taskFilter(tr.taskPath) }
             .filter { tr -> args.outcome == null || tr.status == args.outcome }
             .sortedByDescending { it.executionDuration }
-            .toList()
 
         // Auto-expand logic
         if (query.isNotEmpty()) {
-            // An exact match within the filtered candidate set takes precedence over longer prefix
-            // matches. TESTS may hold multiple executions of the same exact test, so the subset (not
-            // a single element) drives auto-expansion and `testIndex` selection still applies.
+            // An exact match within the filtered candidate set takes precedence over longer prefix matches.
             val exactMatches = matched.filter { it.fullName == query }
-            val candidates = if (exactMatches.isNotEmpty()) exactMatches else matched
-            val uniqueNames = candidates.map { it.fullName }.distinct()
-            if (uniqueNames.size == 1) {
-                val targetIndex = args.testIndex ?: 0
-                if (targetIndex < 0 || targetIndex >= candidates.size) {
-                    return "${candidates.size} test executions for unique prefix match '${uniqueNames.first()}' found. Pass a valid `testIndex` (0 to ${candidates.size - 1}) to select one.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
-                }
-                val test = candidates[targetIndex]
+            val candidates = exactMatches.ifEmpty { matched }
+            if (candidates.size == 1) {
+                val test = candidates.single()
                 return args.pageItem(buildString {
                     if (test.fullName != query) {
                         appendLine("Note: Showing details for unique prefix match: ${test.fullName}")
                         appendLine()
                     }
                     append(test.fullName).append(" - ").appendLine(test.status)
-                    appendLine("Duration: ${test.executionDuration}")
-
-                    if (!test.failures.isNullOrEmpty()) {
-                        appendLine("Failures:")
-                        test.failures.forEach { f ->
-                            f.writeFailureTree(this, "  ")
+                    if (test.attempts.size == 1) {
+                        appendAttempt(test.last)
+                    } else {
+                        appendLine("Duration: ${test.executionDuration} over ${test.attempts.size} attempts")
+                        test.attempts.forEach { attempt ->
+                            val firstFailureLine = attempt.failures?.firstOrNull()?.message?.lineSequence()?.firstOrNull()
+                            appendLine("  Attempt ${attempt.attempt}: ${attempt.status} | ${attempt.executionDuration}${firstFailureLine?.let { " | $it" } ?: ""}")
+                        }
+                        test.attempts.forEach { attempt ->
+                            appendLine()
+                            appendLine("--- Attempt ${attempt.attempt} of ${test.attempts.size}: ${attempt.status} ---")
+                            appendAttempt(attempt)
                         }
                     }
-
-                    if (test.metadata.isNotEmpty()) {
-                        appendLine("Metadata:")
-                        test.metadata.forEach { (key, value) ->
-                            appendLine("  $key: $value")
-                        }
-                    }
-
-                    if (test.attachments.isNotEmpty()) {
-                        appendLine("Attached files:")
-                        test.attachments.forEach { attachment ->
-                            appendLine("  ${attachment.path.absolutePathString()}")
-                        }
-                    }
-
-                    appendLine("Test console output:")
-                    appendLine(test.consoleOutput)
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
                 })
-            } else if (uniqueNames.size > 1) {
+            } else if (candidates.isNotEmpty()) {
+                val oneName = candidates.distinctBy { it.fullName }.size == 1
                 val paged = paginate(candidates, args.pagination.fromStart(), "test results", maxBytes = args.pageBytes) { tr ->
-                    "${tr.fullName} | ${tr.status} | ${tr.executionDuration}"
+                    "${tr.fullName} | ${tr.status} | ${tr.executionDuration} | ${tr.taskPath ?: "N/A"}"
                 }
-                return "Multiple tests match prefix '$query':\n$paged\nPlease provide a full test name to view details.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
+                return if (oneName) {
+                    "Test '${candidates.first().fullName}' ran in more than one task:\n$paged\nPass `taskPath` to view one.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
+                } else {
+                    "Multiple tests match prefix '$query':\n$paged\nPlease provide a full test name to view details.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
+                }
             }
         }
 
@@ -251,14 +242,14 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                 appendLine("Test not found: $query")
                 val suiteName = query.substringBeforeLast('.', "")
                 if (suiteName.isNotEmpty()) {
-                    val suiteTests = build.testResults.all.filter { it.suiteName == suiteName }.toList()
+                    val suiteTests = allTests.filter { it.suiteName == suiteName }
                     if (suiteTests.isNotEmpty()) {
                         appendLine("Other tests in suite '$suiteName':")
                         suiteTests.take(10).forEach { appendLine("  - ${it.fullName}") }
                         if (suiteTests.size > 10) appendLine("  - ...")
                     }
                 }
-                val containsMatches = build.testResults.all.filter { it.fullName.contains(query, ignoreCase = true) }.toList()
+                val containsMatches = allTests.filter { it.fullName.contains(query, ignoreCase = true) }
                 if (containsMatches.isNotEmpty()) {
                     appendLine("Tests containing '$query':")
                     containsMatches.take(10).forEach { appendLine("  - ${it.fullName}") }
@@ -271,12 +262,40 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                 appendLine("Total matching results: ${matched.size}")
                 appendLine("Test | Outcome | Duration | Task | Metadata")
                 val paged = paginate(matched, args.pagination.fromStart(), "test results", maxBytes = args.pageBytes) { tr ->
-                    "${tr.fullName} | ${tr.status} | ${tr.executionDuration} | ${tr.taskPath ?: "N/A"} | ${tr.metadata.mapValues { if (it.value.length > 20) it.value.take(20) + " ... (truncated by gradle-mcp)" else it.value }}"
+                    "${tr.fullName} | ${tr.status} | ${tr.executionDuration} | ${tr.taskPath ?: "N/A"} | ${tr.last.metadata.mapValues { if (it.value.length > 20) it.value.take(20) + " ... (truncated by gradle-mcp)" else it.value }}"
                 }
                 append(paged)
             }
             appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
         }
+    }
+
+    private fun StringBuilder.appendAttempt(attempt: TestAttempt) {
+        appendLine("Duration: ${attempt.executionDuration}")
+
+        if (!attempt.failures.isNullOrEmpty()) {
+            appendLine("Failures:")
+            attempt.failures.forEach { f ->
+                f.writeFailureTree(this, "  ")
+            }
+        }
+
+        if (attempt.metadata.isNotEmpty()) {
+            appendLine("Metadata:")
+            attempt.metadata.forEach { (key, value) ->
+                appendLine("  $key: $value")
+            }
+        }
+
+        if (attempt.attachments.isNotEmpty()) {
+            appendLine("Attached files:")
+            attempt.attachments.forEach { attachment ->
+                appendLine("  ${attachment.path.absolutePathString()}")
+            }
+        }
+
+        appendLine("Test console output:")
+        appendLine(attempt.consoleOutput)
     }
 
     internal fun getTasksOutput(result: Build, args: QueryBuildArgs): String {
@@ -308,15 +327,16 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     taskResult.reason?.let { appendLine("Reason: $it") }
                     appendLine()
 
-                    val relatedTests = result.testResults.all.filter { it.taskPath == taskResult.path }.toList()
+                    val relatedTests = result.testResults.tests.filter { it.taskPath == taskResult.path }
                     if (relatedTests.isNotEmpty()) {
                         val passedCount = relatedTests.count { it.status == BuildComponentOutcome.SUCCESS }
                         val failedCount = relatedTests.count { it.status == BuildComponentOutcome.FAILED }
                         val skippedCount = relatedTests.count { it.status == BuildComponentOutcome.SKIPPED }
+                        val flakyCount = relatedTests.count { it.status == BuildComponentOutcome.FLAKY }
                         val cancelledCount = relatedTests.count { it.status == BuildComponentOutcome.CANCELLED }
 
                         appendLine()
-                        appendLine("Tests: ${relatedTests.size} (${passedCount} passed, ${failedCount} failed, ${skippedCount} skipped${if (cancelledCount > 0) ", $cancelledCount cancelled" else ""})")
+                        appendLine("Tests: ${relatedTests.size} (${passedCount} passed, ${failedCount} failed, ${skippedCount} skipped${if (flakyCount > 0) ", $flakyCount flaky" else ""}${if (cancelledCount > 0) ", $cancelledCount cancelled" else ""})")
                         appendLine("To list all tests for this task, use `query_build(kind='TESTS', query='')` and check filtering.")
                         appendLine()
                     }
@@ -348,7 +368,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             }
         }
 
-        val tasksWithTests = result.testResults.all.mapNotNull { it.taskPath }.toSet()
+        val tasksWithTests = result.testResults.tests.mapNotNull { it.taskPath }.toSet()
 
         return buildString {
             if (query.isNotEmpty() && tasks.isEmpty()) {

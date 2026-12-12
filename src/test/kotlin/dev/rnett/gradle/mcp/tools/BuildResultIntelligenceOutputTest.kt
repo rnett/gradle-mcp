@@ -35,7 +35,7 @@ class BuildResultIntelligenceOutputTest {
             startTime = Clock.System.now(),
             consoleOutput = "Synthetic build console",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = taskResults,
             outcome = BuildOutcome.Success,

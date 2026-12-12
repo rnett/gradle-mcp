@@ -33,7 +33,7 @@ sealed interface Build {
     suspend fun awaitFinished(): FinishedBuild
 
     val allTestFailures: Map<FailureId, Failure>
-        get() = testResults.failed.asSequence().flatMap { it.failures.orEmpty().asSequence() }.flatMap { it.flatten() }.associateBy { it.id }
+        get() = testResults.failed.asSequence().flatMap { it.lastFailures.asSequence() }.flatMap { it.flatten() }.associateBy { it.id }
 
     fun getTaskOutput(taskPath: String, guess: Boolean = false): String? {
         val taskResult = taskResults[taskPath]

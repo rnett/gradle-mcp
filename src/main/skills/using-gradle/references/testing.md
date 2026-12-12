@@ -27,10 +27,12 @@ Additional JVM test suites from the `jvm-test-suite` plugin, such as an `integra
 
 Read test results through `query_build(kind="TESTS")`, not through `captureTaskOutput` or the console:
 
-1. `query_build(buildId=ID, kind="TESTS", outcome="FAILED")` lists the failed tests by full name. Add `taskPath=":app:test"` to narrow the list to one test task; it matches task paths by prefix.
-2. `query_build(buildId=ID, kind="TESTS", query="com.example.UserTest.testLogin")` shows that test's failure, stack trace and console output. A query that matches one test name expands it; an exact name wins over longer names it prefixes.
-3. When the same test ran more than once (in several tasks, or retried), the expanded view shows the first execution; pass `testIndex`, counted from 0, to see another.
+1. `query_build(buildId=ID, kind="TESTS", outcome="FAILED")` lists the failed tests by full name. Add `taskPath=":app:test"` to narrow the list to one test task; it matches task paths by prefix, and an exact path wins over longer ones, so `:app:test` doesn't also pick `:app:testDebugUnitTest`.
+2. `query_build(buildId=ID, kind="TESTS", query="com.example.UserTest.testLogin")` shows that test's failure, stack trace and console output. A query that matches one test name expands it; an exact name wins over longer names it prefixes. When the same test ran in more than one task, the query lists it once per task; add `taskPath` to open one.
+3. When the build retries failed tests (the test-retry plugin or Develocity's `testRetry`), a retried test counts once. It is FLAKY when it both failed and passed, and FAILED only when it never passed, so a build can pass with flaky tests in its summary. `outcome="FLAKY"` lists them, and opening one shows a line per attempt, then each attempt's failure and output in turn.
 4. `query_build(buildId=ID, kind="CONSOLE", query="<regex>")` finds the log lines around a failure, for environment problems the test's own output doesn't show.
+
+A flaky test in code your change touched may be a race or ordering bug you introduced, not noise: tell the developer about it rather than reporting a clean pass.
 
 When the test task failed but TESTS shows no failed test, the failure happened outside any one test, for example a test framework that failed to start or a misconfigured task. Read `query_build(kind="FAILURES")` and the console for it.
 

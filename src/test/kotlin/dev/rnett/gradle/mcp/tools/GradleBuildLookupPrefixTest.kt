@@ -10,7 +10,7 @@ import dev.rnett.gradle.mcp.gradle.build.FailureId
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.gradle.build.TaskResult
-import dev.rnett.gradle.mcp.gradle.build.TestResult
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import io.mockk.every
 import io.mockk.mockk
@@ -34,15 +34,13 @@ class GradleBuildLookupPrefixTest {
     private fun createSyntheticBuild(): FinishedBuild {
         val id = BuildId(Uuid.random().toString())
         val testResults = TestResults(
-            passed = setOf(
-                TestResult("testOne", "com.example.TestA", "Output A1", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                TestResult("testTwo", "com.example.TestA", "Output A2", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                TestResult("testUnique", "com.example.TestB", "Output B Unique", 0.3.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                TestResult("DuplicateName", "com.example", "Output Dup 1", 0.4.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                TestResult("DuplicateName", "com.example", "Output Dup 2", 0.5.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
-            ),
-            failed = emptySet(),
-            skipped = emptySet()
+            listOf(
+                TestAttempt("testOne", "com.example.TestA", "Output A1", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                TestAttempt("testTwo", "com.example.TestA", "Output A2", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                TestAttempt("testUnique", "com.example.TestB", "Output B Unique", 0.3.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                TestAttempt("DuplicateName", "com.example", "Output Dup 1", 0.4.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                TestAttempt("DuplicateName", "com.example", "Output Dup 2", 0.5.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":testIntegration")
+            )
         )
         val taskResults = mapOf(
             ":app:compileJava" to TaskResult(":app:compileJava", BuildComponentOutcome.SUCCESS, 1.0.seconds, "Compile output", "org.jetbrains.kotlin.jvm"),
@@ -65,7 +63,7 @@ class GradleBuildLookupPrefixTest {
 
     private fun buildWith(
         taskResults: Map<String, TaskResult> = emptyMap(),
-        testResults: TestResults = TestResults(emptySet(), emptySet(), emptySet())
+        testResults: TestResults = TestResults.EMPTY
     ): FinishedBuild {
         val id = BuildId(Uuid.random().toString())
         return FinishedBuild(
@@ -100,21 +98,47 @@ class GradleBuildLookupPrefixTest {
     }
 
     @Test
-    fun `test multiple executions with exact name`() = runTest {
+    fun `the same test in two tasks is listed per task and asks for a task path`() = runTest {
+        val build = createSyntheticBuild()
+
+        val args = GradleBuildLookupTools.QueryBuildArgs(
+            buildId = build.id,
+            kind = GradleBuildLookupTools.QueryKind.TESTS,
+            query = "com.example.DuplicateName"
+        )
+
+        val output = tools.getTestsOutput(build, args)
+        assertContains(output, "Test 'com.example.DuplicateName' ran in more than one task:")
+        assertContains(output, "com.example.DuplicateName | SUCCESS | 400ms | :test")
+        assertContains(output, "com.example.DuplicateName | SUCCESS | 500ms | :testIntegration")
+        assertContains(output, "Pass `taskPath` to view one.")
+        assertFalse(output.contains("Output Dup"))
+    }
+
+    @Test
+    fun `the same test in two tasks stays two tests`() {
+        val build = createSyntheticBuild()
+        assertEquals(5, build.testResults.totalCount)
+        assertEquals(2, build.testResults.tests.count { it.fullName == "com.example.DuplicateName" })
+        assertTrue(build.testResults.tests.all { it.attempts.size == 1 })
+    }
+
+    @Test
+    fun `an exact task path picks one task's run of a test`() = runTest {
         val build = createSyntheticBuild()
 
         val args = GradleBuildLookupTools.QueryBuildArgs(
             buildId = build.id,
             kind = GradleBuildLookupTools.QueryKind.TESTS,
             query = "com.example.DuplicateName",
-            testIndex = 1
+            taskPath = ":test"
         )
 
         val output = tools.getTestsOutput(build, args)
         assertContains(output, "com.example.DuplicateName - SUCCESS")
         assertContains(output, "Output Dup 1")
-        // Should NOT have the prefix match note for exact name, even if multiple executions
-        assertEquals(false, output.contains("Note: Showing details for unique prefix match"))
+        assertFalse(output.contains("Output Dup 2"))
+        assertFalse(output.contains("Note: Showing details for unique prefix match"))
     }
 
     @Test
@@ -145,10 +169,27 @@ class GradleBuildLookupPrefixTest {
         )
 
         val output = tools.getTestsOutput(build, args)
-        assertContains(output, "Total matching results: 5")
+        // The exact path wins over the longer :testIntegration it prefixes.
+        assertContains(output, "Total matching results: 4")
         assertContains(output, "Test | Outcome | Duration | Task | Metadata")
         assertContains(output, "com.example.TestA.testOne | SUCCESS | 100ms | :test | {}")
         assertContains(output, "com.example.TestB.testUnique | SUCCESS | 300ms | :test | {}")
+        assertFalse(output.contains(":testIntegration"))
+    }
+
+    @Test
+    fun `a task path prefix matches longer paths when no task has it exactly`() = runTest {
+        val build = createSyntheticBuild()
+
+        val args = GradleBuildLookupTools.QueryBuildArgs(
+            buildId = build.id,
+            kind = GradleBuildLookupTools.QueryKind.TESTS,
+            taskPath = ":testInt"
+        )
+
+        val output = tools.getTestsOutput(build, args)
+        assertContains(output, "Total matching results: 1")
+        assertContains(output, "com.example.DuplicateName | SUCCESS | 500ms | :testIntegration")
     }
 
     @Test
@@ -168,34 +209,19 @@ class GradleBuildLookupPrefixTest {
     }
 
     @Test
-    fun `test multiple executions with same name and unique prefix`() = runTest {
+    fun `a unique prefix in one task expands the test`() = runTest {
         val build = createSyntheticBuild()
 
         val args = GradleBuildLookupTools.QueryBuildArgs(
             buildId = build.id,
             kind = GradleBuildLookupTools.QueryKind.TESTS,
             query = "com.example.Dup",
-            testIndex = 1
+            taskPath = ":testIntegration"
         )
 
         val output = tools.getTestsOutput(build, args)
         assertContains(output, "Note: Showing details for unique prefix match: com.example.DuplicateName")
-        assertContains(output, "Output Dup 1")
-    }
-
-    @Test
-    fun `test testIndex out of bounds`() = runTest {
-        val build = createSyntheticBuild()
-
-        val args = GradleBuildLookupTools.QueryBuildArgs(
-            buildId = build.id,
-            kind = GradleBuildLookupTools.QueryKind.TESTS,
-            query = "com.example.DuplicateName",
-            testIndex = 5
-        )
-
-        val output = tools.getTestsOutput(build, args)
-        assertContains(output, "2 test executions for unique prefix match 'com.example.DuplicateName' found. Pass a valid `testIndex` (0 to 1) to select one.")
+        assertContains(output, "Output Dup 2")
     }
 
     @Test
@@ -250,7 +276,7 @@ class GradleBuildLookupPrefixTest {
         val buildId = BuildId(Uuid.random().toString())
         val build = mockk<RunningBuild> {
             every { id } returns buildId
-            every { testResults.all } returns emptySequence()
+            every { testResults } returns TestResults.EMPTY
             every { isRunning } returns true
         }
 
@@ -369,7 +395,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = mapOf(":test" to TaskResult(":test", BuildComponentOutcome.FAILED, 1.0.seconds, null)),
             outcome = BuildOutcome.Success,
@@ -392,7 +418,7 @@ class GradleBuildLookupPrefixTest {
     @Test
     fun `test details for test task with failed tests shows summary`() = runTest {
         val id = BuildId(Uuid.random().toString())
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "testFail",
             suiteName = "com.example.MyTest",
             consoleOutput = "Test failure output",
@@ -409,7 +435,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), setOf(testResult)),
+            testResults = TestResults(listOf(testResult)),
             problemAggregations = emptyMap(),
             taskResults = mapOf(":test" to TaskResult(":test", BuildComponentOutcome.FAILED, 1.0.seconds, "Task console output")),
             outcome = BuildOutcome.Success,
@@ -438,7 +464,7 @@ class GradleBuildLookupPrefixTest {
     @Test
     fun `test summary for test tasks shows pointer`() = runTest {
         val id = BuildId(Uuid.random().toString())
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "test1",
             suiteName = "com.example.MyTest",
             consoleOutput = null,
@@ -455,7 +481,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(setOf(testResult), emptySet(), emptySet()),
+            testResults = TestResults(listOf(testResult)),
             problemAggregations = emptyMap(),
             taskResults = mapOf(":test" to TaskResult(":test", BuildComponentOutcome.SUCCESS, 1.0.seconds, null)),
             outcome = BuildOutcome.Success,
@@ -489,7 +515,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = consoleOutput,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = emptyMap(),
             outcome = BuildOutcome.Success,
@@ -521,7 +547,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = lines,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = emptyMap(),
             outcome = BuildOutcome.Success,
@@ -555,7 +581,7 @@ class GradleBuildLookupPrefixTest {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = lines,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = emptyMap(),
             outcome = BuildOutcome.Success,
@@ -626,12 +652,10 @@ class GradleBuildLookupPrefixTest {
     fun `test exact test name expands despite longer prefix siblings`() = runTest {
         val build = buildWith(
             testResults = TestResults(
-                passed = setOf(
-                    TestResult("testBar", "com.example.FooTest", "Bar output", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                    TestResult("testBarBaz", "com.example.FooTest", "Baz output", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
-                ),
-                failed = emptySet(),
-                skipped = emptySet()
+                listOf(
+                    TestAttempt("testBar", "com.example.FooTest", "Bar output", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                    TestAttempt("testBarBaz", "com.example.FooTest", "Baz output", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
+                )
             )
         )
 
@@ -649,71 +673,101 @@ class GradleBuildLookupPrefixTest {
         assertFalse(output.contains("testBarBaz"))
     }
 
-    @Test
-    fun `test exact test name with multiple executions still honors testIndex`() = runTest {
-        val build = buildWith(
+    private fun flakyBuild(): FinishedBuild {
+        val failure = Failure(FailureId("f-flaky"), "expected: <true> but was: <false>\n\tat FooTest", "Details", emptyList(), emptyMap())
+        return buildWith(
+            taskResults = mapOf(":test" to TaskResult(":test", BuildComponentOutcome.SUCCESS, 1.0.seconds, null)),
             testResults = TestResults(
-                passed = setOf(
-                    TestResult("testBar", "com.example.FooTest", "Later exec output", 0.3.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                    TestResult("testBar", "com.example.FooTest", "Earlier exec output", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                    TestResult("testBarBaz", "com.example.FooTest", "Baz output", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
-                ),
-                failed = emptySet(),
-                skipped = emptySet()
+                listOf(
+                    TestAttempt("testBar", "com.example.FooTest", "First attempt output", 0.3.seconds, listOf(failure), BuildComponentOutcome.FAILED, emptyMap(), emptyList(), taskPath = ":test", attempt = 1),
+                    TestAttempt("testBar", "com.example.FooTest", "Second attempt output", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test", attempt = 2),
+                    TestAttempt("testBarBaz", "com.example.FooTest", "Baz output", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
+                )
             )
         )
-
-        val args = GradleBuildLookupTools.QueryBuildArgs(
-            buildId = build.id,
-            kind = GradleBuildLookupTools.QueryKind.TESTS,
-            query = "com.example.FooTest.testBar",
-            testIndex = 1
-        )
-
-        val output = tools.getTestsOutput(build, args)
-        // Executions are sorted by duration descending: [0.3s (Later), 0.1s (Earlier)]; testIndex=1 selects index 1, the faster "Earlier exec output".
-        assertContains(output, "com.example.FooTest.testBar - SUCCESS")
-        assertContains(output, "Earlier exec output")
-        assertFalse(output.contains("Later exec output"))
-        assertFalse(output.contains("Note: Showing details for unique prefix match"))
-        assertFalse(output.contains("Multiple tests match"))
     }
 
     @Test
-    fun `test out-of-range testIndex on a single-execution exact match returns a diagnostic`() = runTest {
-        val build = buildWith(
-            testResults = TestResults(
-                passed = setOf(
-                    TestResult("testBar", "com.example.FooTest", "Bar output", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                    TestResult("testBarBaz", "com.example.FooTest", "Baz output", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
-                ),
-                failed = emptySet(),
-                skipped = emptySet()
-            )
-        )
+    fun `an opened retried test lists each attempt then shows each in full`() = runTest {
+        val build = flakyBuild()
 
         val args = GradleBuildLookupTools.QueryBuildArgs(
             buildId = build.id,
             kind = GradleBuildLookupTools.QueryKind.TESTS,
-            query = "com.example.FooTest.testBar",
-            testIndex = 1
+            query = "com.example.FooTest.testBar"
         )
 
         val output = tools.getTestsOutput(build, args)
-        assertContains(output, "1 test executions for unique prefix match 'com.example.FooTest.testBar' found. Pass a valid `testIndex` (0 to 0) to select one.")
-        assertFalse(output.contains("com.example.FooTest.testBar - SUCCESS"))
+        assertContains(output, "com.example.FooTest.testBar - FLAKY")
+        assertContains(output, "Duration: 400ms over 2 attempts")
+        assertContains(output, "  Attempt 1: FAILED | 300ms | expected: <true> but was: <false>")
+        assertContains(output, "  Attempt 2: SUCCESS | 100ms")
+        val first = output.indexOf("--- Attempt 1 of 2: FAILED ---")
+        val second = output.indexOf("--- Attempt 2 of 2: SUCCESS ---")
+        assertTrue(first in 0..<second, output)
+        assertTrue(output.indexOf("First attempt output") in first..second)
+        assertTrue(output.indexOf("f-flaky - expected") in first..second)
+        assertTrue(output.indexOf("Second attempt output") > second)
+    }
+
+    @Test
+    fun `the tests list shows a retried test once with its derived outcome and summed duration`() = runTest {
+        val build = flakyBuild()
+
+        val output = tools.getTestsOutput(build, GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TESTS))
+        assertContains(output, "Total matching results: 2")
+        assertContains(output, "com.example.FooTest.testBar | FLAKY | 400ms | :test")
+
+        val flakyOnly = tools.getTestsOutput(
+            build,
+            GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TESTS, outcome = BuildComponentOutcome.FLAKY)
+        )
+        assertContains(flakyOnly, "Total matching results: 1")
+        assertContains(flakyOnly, "com.example.FooTest.testBar | FLAKY")
+
+        val failedOnly = tools.getTestsOutput(
+            build,
+            GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TESTS, outcome = BuildComponentOutcome.FAILED)
+        )
+        assertContains(failedOnly, "Total matching results: 0")
+    }
+
+    @Test
+    fun `the task view counts a retried test once as flaky`() = runTest {
+        val build = flakyBuild()
+
+        val output = tools.getTasksOutput(build, GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TASKS, query = ":test"))
+        assertContains(output, "Tests: 2 (1 passed, 0 failed, 0 skipped, 1 flaky)")
+    }
+
+    @Test
+    fun `the summary counts flaky tests apart from failed ones and lists them`() = runTest {
+        val build = flakyBuild()
+
+        val output = build.toOutputString()
+        assertContains(output, "Tests:      2")
+        assertContains(output, "  Passed:   1")
+        assertContains(output, "  Failed:   0")
+        assertContains(output, "  Flaky:    1")
+        assertContains(output, "  Flaky tests, which failed and also passed when retried:\n  - com.example.FooTest\n    - testBar")
+        // A flaky test's failure isn't a build failure.
+        assertTrue(build.allFailures.isEmpty())
+    }
+
+    @Test
+    fun `the summary shows no flaky line without flaky tests`() = runTest {
+        val output = createSyntheticBuild().toOutputString()
+        assertFalse(output.contains("Flaky"))
     }
 
     @Test
     fun `test ambiguous test prefix still lists when no exact match exists`() = runTest {
         val build = buildWith(
             testResults = TestResults(
-                passed = setOf(
-                    TestResult("testBarA", "com.example.FooTest", "Output A", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
-                    TestResult("testBarB", "com.example.FooTest", "Output B", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
-                ),
-                failed = emptySet(),
-                skipped = emptySet()
+                listOf(
+                    TestAttempt("testBarA", "com.example.FooTest", "Output A", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                    TestAttempt("testBarB", "com.example.FooTest", "Output B", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
+                )
             )
         )
 

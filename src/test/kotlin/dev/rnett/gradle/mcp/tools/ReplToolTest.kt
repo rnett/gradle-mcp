@@ -210,7 +210,7 @@ class ReplToolTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = emptyList()),
             consoleOutput = "FAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':app:resolveReplEnvironment'.\n> SourceSet 'commonMain' found in project ':app', but it does not appear to be a JVM source set. REPL is only supported for JVM source sets.",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet<dev.rnett.gradle.mcp.gradle.build.TestResult>(), emptySet<dev.rnett.gradle.mcp.gradle.build.TestResult>(), emptySet<dev.rnett.gradle.mcp.gradle.build.TestResult>()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Failed(emptyList()),
             finishTime = Clock.System.now()

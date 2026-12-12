@@ -4,6 +4,7 @@ package dev.rnett.gradle.mcp.gradle.build
 
 import org.gradle.tooling.CancellationToken
 import org.gradle.tooling.Failure
+import org.gradle.tooling.events.OperationDescriptor
 import org.gradle.tooling.events.OperationType
 import org.gradle.tooling.events.ProgressEvent
 import org.gradle.tooling.events.ProgressListener
@@ -80,17 +81,42 @@ class TestCollector(
     private val metadata = ConcurrentHashMap<TestOperationDescriptor, ConcurrentHashMap<String, String>>()
     private val attachments = ConcurrentHashMap<TestOperationDescriptor, ConcurrentLinkedQueue<FileAttachment>>()
 
-    // Unique name assignment
-    private val testNames = ConcurrentHashMap<TestOperationDescriptor, Pair<String?, String>>()
-    private val baseNameCounts = ConcurrentHashMap<String, AtomicInt>()
+    private data class TestKey(val taskPath: String?, val suiteName: String?, val testName: String)
+    private data class TestIdentity(val suiteName: String?, val testName: String, val taskPath: String?, val attempt: Int)
 
-    private fun getOrAssignTestName(descriptor: TestOperationDescriptor): Pair<String?, String> {
-        return testNames.computeIfAbsent(descriptor) {
-            val (suite, baseTestName) = descriptor.getSuiteAndTestName()
-            val fullName = if (suite != null) "$suite.$baseTestName" else baseTestName
-            val count = baseNameCounts.computeIfAbsent(fullName) { AtomicInt(0) }.addAndFetch(1)
-            val finalTestName = if (count > 1) "$baseTestName #$count" else baseTestName
-            suite to finalTestName
+    // Each run's test and attempt number, assigned once per descriptor.
+    private val identities = ConcurrentHashMap<TestOperationDescriptor, TestIdentity>()
+    private val runsPerWorker = ConcurrentHashMap<Pair<OperationDescriptor?, TestKey>, AtomicInt>()
+    private val attemptsPerTest = ConcurrentHashMap<Pair<TestKey, Int>, AtomicInt>()
+
+    /**
+     * Within one test worker, the k-th run of a key is test number k, named with a ` #k` suffix after the first.
+     * A retry round runs in fresh workers, so a run of a key in a later worker is the next attempt of the test with that number
+     * (design/research/test-retries.md). A run with no worker is always attempt 1 of its own test.
+     */
+    private fun identityOf(descriptor: TestOperationDescriptor): TestIdentity = identities.computeIfAbsent(descriptor) {
+        val (suiteName, baseName) = descriptor.getSuiteAndTestName()
+        val taskPath = findTaskPath(descriptor)
+        val key = TestKey(taskPath, suiteName, baseName)
+        val worker = findWorker(descriptor)
+        val number = runsPerWorker.computeIfAbsent(worker to key) { AtomicInt(0) }.addAndFetch(1)
+        val attempt = if (worker == null) 1 else attemptsPerTest.computeIfAbsent(key to number) { AtomicInt(0) }.addAndFetch(1)
+        TestIdentity(suiteName, if (number > 1) "$baseName #$number" else baseName, taskPath, attempt)
+    }
+
+    /**
+     * The test worker a JVM test ran in: its ancestor directly under the task's test run, found by structure rather than by its "Gradle Test Executor" name.
+     * Null when the test sits directly under the run or isn't a JVM test.
+     */
+    private fun findWorker(descriptor: TestOperationDescriptor): OperationDescriptor? {
+        if (descriptor !is JvmTestOperationDescriptor) return null
+        var child: TestOperationDescriptor = descriptor
+        var parent = descriptor.parent as? TestOperationDescriptor ?: return null
+        while (true) {
+            val grandparent = parent.parent as? TestOperationDescriptor
+                ?: return child.takeIf { it !== descriptor }
+            child = parent
+            parent = grandparent
         }
     }
 
@@ -126,7 +152,9 @@ class TestCollector(
         val duration: Duration,
         val failures: List<Failure>?,
         val metadata: Map<String, String>,
-        val attachments: List<FileAttachment>
+        val attachments: List<FileAttachment>,
+        // Part of the record so that two identical attempts of one test don't merge in the result sets.
+        val attempt: Int
     )
 
     override fun statusChanged(event: ProgressEvent) {
@@ -154,6 +182,8 @@ class TestCollector(
         val descriptor = event.descriptor
         inProgress[descriptor] = event.eventTime
         if (descriptor.isAtomic) {
+            // Numbered as it starts, so attempts are counted in the order they ran.
+            identityOf(descriptor)
             _inProgressCount.addAndFetch(1)
         }
     }
@@ -165,48 +195,47 @@ class TestCollector(
             _inProgressCount.addAndFetch(-1)
         }
 
-        val (suiteName, testName) = getOrAssignTestName(descriptor)
+        val outputText = output.remove(descriptor)?.toString() ?: ""
+        val testMetadata = metadata.remove(descriptor) ?: emptyMap()
+        val testAttachments = attachments.remove(descriptor)?.toList() ?: emptyList()
+        if (!descriptor.isAtomic) return
+
+        val identity = identityOf(descriptor)
         val testResult = Result(
-            testName,
-            suiteName,
-            findTaskPath(descriptor),
+            identity.testName,
+            identity.suiteName,
+            identity.taskPath,
             null,
             (event.result.endTime - event.result.startTime).milliseconds,
             null,
-            metadata.remove(descriptor) ?: emptyMap(),
-            attachments.remove(descriptor)?.toList() ?: emptyList()
+            testMetadata,
+            testAttachments,
+            identity.attempt
         )
-        val outputText = output.remove(descriptor)?.toString() ?: ""
 
         when (val result = event.result) {
             is TestSuccessResult -> {
-                if (descriptor.isAtomic) {
-                    passed += testResult.copy(output = outputText.takeIf { captureAllTestOutput })
-                    _passedCount.addAndFetch(1)
-                }
+                passed += testResult.copy(output = outputText.takeIf { captureAllTestOutput })
+                _passedCount.addAndFetch(1)
             }
 
             is TestSkippedResult -> {
-                if (descriptor.isAtomic) {
-                    val r = testResult.copy(output = outputText.takeIf { captureAllTestOutput })
-                    if (wasInProgress && (isCancelled || cancellationToken?.isCancellationRequested == true)) {
-                        cancelled += r
-                        _cancelledCount.addAndFetch(1)
-                    } else {
-                        skipped += r
-                        _skippedCount.addAndFetch(1)
-                    }
+                val r = testResult.copy(output = outputText.takeIf { captureAllTestOutput })
+                if (wasInProgress && (isCancelled || cancellationToken?.isCancellationRequested == true)) {
+                    cancelled += r
+                    _cancelledCount.addAndFetch(1)
+                } else {
+                    skipped += r
+                    _skippedCount.addAndFetch(1)
                 }
             }
 
             is TestFailureResult -> {
-                if (descriptor.isAtomic) {
-                    failed += testResult.copy(
-                        failures = result.failures.toList(),
-                        output = outputText.takeIf { captureAllTestOutput || captureFailedTestOutput }
-                    )
-                    _failedCount.addAndFetch(1)
-                }
+                failed += testResult.copy(
+                    failures = result.failures.toList(),
+                    output = outputText.takeIf { captureAllTestOutput || captureFailedTestOutput }
+                )
+                _failedCount.addAndFetch(1)
             }
         }
     }
@@ -230,16 +259,17 @@ class TestCollector(
 
     fun results(endTime: Long): Results {
         val inProgressResults = inProgress.filterKeys { it.isAtomic }.map { (descriptor, startTime) ->
-            val (suiteName, testName) = getOrAssignTestName(descriptor)
+            val identity = identityOf(descriptor)
             Result(
-                testName,
-                suiteName,
-                findTaskPath(descriptor),
+                identity.testName,
+                identity.suiteName,
+                identity.taskPath,
                 output[descriptor]?.toString(),
                 (endTime - startTime).milliseconds,
                 null,
                 metadata[descriptor] ?: emptyMap(),
-                attachments[descriptor]?.toList() ?: emptyList()
+                attachments[descriptor]?.toList() ?: emptyList(),
+                identity.attempt
             )
         }.toSet()
 

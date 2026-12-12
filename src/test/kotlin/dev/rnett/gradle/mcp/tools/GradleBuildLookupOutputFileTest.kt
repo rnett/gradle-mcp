@@ -7,7 +7,7 @@ import dev.rnett.gradle.mcp.gradle.build.BuildComponentOutcome
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.TaskResult
-import dev.rnett.gradle.mcp.gradle.build.TestResult
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
@@ -30,12 +30,10 @@ class GradleBuildLookupOutputFileTest : BaseMcpServerTest() {
     private fun createSyntheticBuild(): FinishedBuild {
         val id = BuildId(Uuid.random().toString())
         val testResults = TestResults(
-            passed = setOf(
-                TestResult("testOne", "com.example.TestA", "Output A1", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
-                TestResult("testTwo", "com.example.TestA", "Output A2", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList())
-            ),
-            failed = emptySet(),
-            skipped = emptySet()
+            listOf(
+                TestAttempt("testOne", "com.example.TestA", "Output A1", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
+                TestAttempt("testTwo", "com.example.TestA", "Output A2", 0.2.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList())
+            )
         )
         val taskResults = mapOf(
             ":app:compileJava" to TaskResult(":app:compileJava", BuildComponentOutcome.SUCCESS, 1.0.seconds, "Compile output"),

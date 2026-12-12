@@ -15,7 +15,7 @@ import dev.rnett.gradle.mcp.gradle.build.FailureId
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.GradleBuildScan
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
-import dev.rnett.gradle.mcp.gradle.build.TestResult
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import dev.rnett.gradle.mcp.tools.ToolNames
 import io.mockk.coEvery
@@ -75,12 +75,9 @@ class McpToolWorkflowsTest : BaseMcpServerTest() {
         }.trimEnd()
         val scans = emptyList<GradleBuildScan>()
         val testResults = TestResults(
-            passed = setOf(
-                TestResult("passes", "com.example.HelloTest", null, 0.1.seconds, failures = null, status = BuildComponentOutcome.SUCCESS, metadata = emptyMap(), attachments = emptyList())
-            ),
-            skipped = emptySet(),
-            failed = setOf(
-                TestResult(
+            listOf(
+                TestAttempt("passes", "com.example.HelloTest", null, 0.1.seconds, failures = null, status = BuildComponentOutcome.SUCCESS, metadata = emptyMap(), attachments = emptyList()),
+                TestAttempt(
                     "fails",
                     "com.example.HelloTest",
                     "Assertion failed",
@@ -240,7 +237,7 @@ class McpToolWorkflowsTest : BaseMcpServerTest() {
             every { isRunning } returns true
             every { hasBuildFinished } returns false
             every { problemAggregations } returns emptyMap()
-            every { testResults } returns TestResults(emptySet(), emptySet(), emptySet())
+            every { testResults } returns TestResults.EMPTY
             every { publishedScans } returns emptyList()
             every { consoleOutput } returns "line1\nline2\n"
             every { consoleOutputLines } returns listOf("line1", "line2")

@@ -34,7 +34,7 @@ class GradleBuildLookupConsolePagingTest : BaseMcpServerTest() {
             args = GradleInvocationArguments.DEFAULT,
             consoleOutput = console,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             taskResults = emptyMap(),
             outcome = BuildOutcome.Success,

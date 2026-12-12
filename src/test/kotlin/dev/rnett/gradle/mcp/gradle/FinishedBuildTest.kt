@@ -6,7 +6,7 @@ import dev.rnett.gradle.mcp.gradle.build.Failure
 import dev.rnett.gradle.mcp.gradle.build.FailureId
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.GradleBuildScan
-import dev.rnett.gradle.mcp.gradle.build.TestResult
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import dev.rnett.gradle.mcp.tools.toSummary
 import org.junit.jupiter.api.Test
@@ -57,11 +57,7 @@ class FinishedBuildTest {
 
     @Test
     fun `can create successful build result`() {
-        val testResults = TestResults(
-            passed = emptySet(),
-            skipped = emptySet(),
-            failed = emptySet()
-        )
+        val testResults = TestResults.EMPTY
 
         val result = FinishedBuild(
             id = BuildId("test-id"),
@@ -82,11 +78,7 @@ class FinishedBuildTest {
 
     @Test
     fun `can create failed build result`() {
-        val testResults = TestResults(
-            passed = emptySet(),
-            skipped = emptySet(),
-            failed = emptySet()
-        )
+        val testResults = TestResults.EMPTY
 
         val failure = Failure(
             id = FailureId("failure-1"),
@@ -114,21 +106,13 @@ class FinishedBuildTest {
 
     @Test
     fun `test results tracks counts correctly`() {
-        val passed = setOf(
-            TestResult("test1", null, null, 100.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
-            TestResult("test2", null, null, 200.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList())
-        )
-        val skipped = setOf(
-            TestResult("test3", null, null, 0.milliseconds, null, BuildComponentOutcome.SKIPPED, emptyMap(), emptyList())
-        )
-        val failed = setOf(
-            TestResult("test4", null, "output", 150.milliseconds, emptyList(), BuildComponentOutcome.FAILED, emptyMap(), emptyList())
-        )
-
         val testResults = TestResults(
-            passed = passed,
-            skipped = skipped,
-            failed = failed
+            listOf(
+                TestAttempt("test1", null, null, 100.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
+                TestAttempt("test2", null, null, 200.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
+                TestAttempt("test3", null, null, 0.milliseconds, null, BuildComponentOutcome.SKIPPED, emptyMap(), emptyList()),
+                TestAttempt("test4", null, "output", 150.milliseconds, emptyList(), BuildComponentOutcome.FAILED, emptyMap(), emptyList())
+            )
         )
 
         assert(testResults.passed.size == 2)
@@ -140,35 +124,23 @@ class FinishedBuildTest {
 
     @Test
     fun `test results isEmpty is true when no tests`() {
-        val testResults = TestResults(
-            passed = emptySet(),
-            skipped = emptySet(),
-            failed = emptySet()
-        )
+        val testResults = TestResults.EMPTY
 
         assert(testResults.isEmpty)
         assert(testResults.totalCount == 0)
     }
 
     @Test
-    fun `test results all sequence contains all tests`() {
-        val passed = setOf(
-            TestResult("test1", null, null, 100.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList())
-        )
-        val skipped = setOf(
-            TestResult("test2", null, null, 0.milliseconds, null, BuildComponentOutcome.SKIPPED, emptyMap(), emptyList())
-        )
-        val failed = setOf(
-            TestResult("test3", null, "output", 150.milliseconds, emptyList(), BuildComponentOutcome.FAILED, emptyMap(), emptyList())
-        )
-
+    fun `test results tests contains all tests`() {
         val testResults = TestResults(
-            passed = passed,
-            skipped = skipped,
-            failed = failed
+            listOf(
+                TestAttempt("test1", null, null, 100.milliseconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList()),
+                TestAttempt("test2", null, null, 0.milliseconds, null, BuildComponentOutcome.SKIPPED, emptyMap(), emptyList()),
+                TestAttempt("test3", null, "output", 150.milliseconds, emptyList(), BuildComponentOutcome.FAILED, emptyMap(), emptyList())
+            )
         )
 
-        val allTests = testResults.all.toList()
+        val allTests = testResults.tests
         assert(allTests.size == 3)
         assert(allTests.any { it.testName == "test1" })
         assert(allTests.any { it.testName == "test2" })
@@ -216,7 +188,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = "Line 1\nLine 2\nLine 3",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -239,7 +211,7 @@ class FinishedBuildTest {
             problemAggregations = emptyMap()
         )
 
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "failingTest",
             suiteName = null,
             consoleOutput = null,
@@ -256,11 +228,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(
-                passed = emptySet(),
-                skipped = emptySet(),
-                failed = setOf(testResult)
-            ),
+            testResults = TestResults(listOf(testResult)),
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -288,7 +256,7 @@ class FinishedBuildTest {
             problemAggregations = emptyMap()
         )
 
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "failingTest",
             suiteName = null,
             consoleOutput = null,
@@ -305,11 +273,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(
-                passed = emptySet(),
-                skipped = emptySet(),
-                failed = setOf(testResult)
-            ),
+            testResults = TestResults(listOf(testResult)),
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Failed(listOf(buildFailure)),
             finishTime = Clock.System.now()
@@ -338,7 +302,7 @@ class FinishedBuildTest {
             problemAggregations = emptyMap()
         )
 
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "failingTest",
             suiteName = null,
             consoleOutput = null,
@@ -355,11 +319,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = "",
             publishedScans = emptyList(),
-            testResults = TestResults(
-                passed = emptySet(),
-                skipped = emptySet(),
-                failed = setOf(testResult)
-            ),
+            testResults = TestResults(listOf(testResult)),
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Failed(listOf(buildFailure)),
             finishTime = Clock.System.now()
@@ -424,7 +384,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = consoleOutput,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -465,7 +425,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = consoleOutput,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -483,7 +443,7 @@ class FinishedBuildTest {
             args = args,
             consoleOutput = "BUILD SUCCESSFUL",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -495,9 +455,9 @@ class FinishedBuildTest {
     fun `test result can hold metadata and attachments`() {
         val metadata = mapOf("key" to "value")
         val attachmentPath = java.nio.file.Paths.get("test.txt")
-        val attachments = listOf(TestResult.Attachment(attachmentPath, "text/plain"))
+        val attachments = listOf(TestAttempt.Attachment(attachmentPath, "text/plain"))
 
-        val testResult = TestResult(
+        val testResult = TestAttempt(
             testName = "metadataTest",
             suiteName = null,
             consoleOutput = "some output",
@@ -526,7 +486,7 @@ class GradleResultTest {
             args = args,
             consoleOutput = "BUILD SUCCESSFUL",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -550,7 +510,7 @@ class GradleResultTest {
             args = args,
             consoleOutput = "BUILD FAILED",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Failed(emptyList()),
             finishTime = Clock.System.now()

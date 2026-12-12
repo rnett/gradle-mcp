@@ -102,7 +102,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "SUCCESS",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -146,7 +146,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "SUCCESS",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -178,7 +178,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "Ready to go",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -212,7 +212,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "SUCCESS",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -226,7 +226,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "SUCCESS",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()
@@ -433,7 +433,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             args = GradleInvocationArguments(additionalArguments = listOf("help")),
             consoleOutput = "Finished",
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Success,
             finishTime = Clock.System.now()

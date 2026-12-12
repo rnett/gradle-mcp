@@ -40,7 +40,7 @@ class GradleDependencyServiceCancellationTest {
             startTime = Clock.System.now(),
             consoleOutput = consoleOutput,
             publishedScans = emptyList(),
-            testResults = TestResults(emptySet(), emptySet(), emptySet()),
+            testResults = TestResults.EMPTY,
             problemAggregations = emptyMap(),
             outcome = BuildOutcome.Canceled,
             finishTime = Clock.System.now()

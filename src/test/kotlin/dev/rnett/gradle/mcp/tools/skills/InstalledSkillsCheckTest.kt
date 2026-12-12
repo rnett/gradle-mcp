@@ -60,7 +60,7 @@ class InstalledSkillsCheckTest {
 
     @Test
     fun `equal and newer copies are not reported`() {
-        install(home.resolve(".claude/skills"), "using-gradle", "1.6.0")
+        install(home.resolve(".claude/skills"), "using-gradle", "1.7.0")
         install(home.resolve(".claude/skills"), "authoring-gradle-builds", "1.10.0")
         install(home.resolve(".agents/skills"), "using-gradle", "2.0")
 
@@ -114,7 +114,7 @@ class InstalledSkillsCheckTest {
     @Test
     fun `a directory found up to date isn't looked at again in the session`() {
         val dir = home.resolve(".claude/skills")
-        install(dir, "using-gradle", "1.6.0")
+        install(dir, "using-gradle", "1.7.0")
         val check = check()
 
         assertNull(check.note("s1", null))

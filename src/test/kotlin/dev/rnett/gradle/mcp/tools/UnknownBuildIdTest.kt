@@ -51,7 +51,7 @@ class UnknownBuildIdTest : BaseMcpServerTest() {
                 startTime = Clock.System.now(),
                 consoleOutput = "",
                 publishedScans = emptyList(),
-                testResults = TestResults(emptySet(), emptySet(), emptySet()),
+                testResults = TestResults.EMPTY,
                 problemAggregations = emptyMap(),
                 taskResults = emptyMap(),
                 taskOutputs = emptyMap(),

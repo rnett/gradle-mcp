@@ -14,13 +14,14 @@ Running Gradle commands for an agent and letting it read what happened, without 
 
 - **Token efficiency through progressive disclosure.** An agent pays for every line it reads, so a build's first answer is the shortest one that says what happened: the outcome and the few failures that matter, with the call that shows more. From there the agent goes one step deeper at a time, to one test, one task or one problem, and reads the console only as a last resort, by its end, a pattern or a range. The price is that seeing everything takes several calls, and the server keeps each build's whole record in memory so any part of it can still be reached.
 - **The developer's build, run as they would run it.** A build runs on the project's own Gradle and the JVM the project asks for, with the command line the agent gives. What the server adds only watches the build, apart from turning off prompts nobody could answer, so it adds no flags of its own to get richer results.
-- **Gradle's own words.** Outcomes, skip reasons, failures and problems reach the agent as Gradle reported them, never reworded or classified by the server, so nothing is lost in translation even where Gradle's wording is terse.
+- **Gradle's own words.** Outcomes, skip reasons, failures and problems reach the agent as Gradle reported them, never reworded or classified by the server, so nothing is lost in translation even where Gradle's wording is terse. The one grouping the server adds is the one Gradle's own report and Develocity make: a retried test's attempts are shown together, and called flaky when some failed and some passed, with each attempt's outcome kept as Gradle gave it ([research](../research/test-retries.md)).
 - **The agent owns what it starts.** A background build runs until it ends or the agent stops it. The server clears away finished builds, never running ones, so a forgotten dev server holds its daemon until the server exits.
 
 ## User requirements
 
 - An agent can run any Gradle command line the developer could run in the project, and learn whether it worked and, if not, which tasks and tests failed and why, without reading the console.
 - An agent can read one failed test's failure, stack trace and output by its name, however many tests ran, and tell tests that failed from ones a cancel cut off.
+- When the build retries failed tests, an agent can tell which tests are flaky, having failed and then passed within the build, from those that failed every time, and read each attempt's failure.
 - An agent can learn why a build failed before any task ran from Gradle's problems report, with the file and line it names.
 - An agent can tell, for any task, whether its action really ran, why Gradle skipped it if it didn't, and which plugin or build script registered it.
 - An agent can read one task's own output, apart from the rest of the console.
@@ -59,7 +60,7 @@ The agent controls the build's environment: whether it inherits the server's env
 
 - **Dashboard**: status, active tasks, up to three recent failures, and per-phase task counts frozen when each phase finished.
 - **Tasks**: each task's outcome, the verbatim reason Gradle gave for skipping it, and the plugin or build script that registered it.
-- **Tests**: pass, fail and skip counts, failed tests grouped by suite, each test's output and stack trace, filtering by task, and tests still running or interrupted by a cancel shown as such.
+- **Tests**: pass, fail and skip counts, failed tests grouped by suite, each test's output and stack trace, filtering by task, and tests still running or interrupted by a cancel shown as such. A test the build retried is counted and listed once, with its attempts in order when it's opened, and marked flaky when some attempts failed and some passed; the summary and dashboard count and name the flaky tests, and the tests view can list just those.
 - **Failures** and **problems**: Gradle's failures and its problems report. For a failed build, the problems report is where an agent looks before reading build files.
 - **Console**: the last lines by default, lines matching a regex with their line numbers, or the whole console written to a file. A range of lines is read by an `offset` counted from the first line, `0` included, and the last lines by leaving `offset` out; each page says which lines it shows out of how many, names the offset of the lines before it, and stays under 10 KB.
 
@@ -71,7 +72,8 @@ A Build ID is short and random, so one held from before the server restarted, or
 
 - Not for reading Gradle's source code. That's [dependency sources](../dependency-sources/README.md).
 - No parsing of configuration-cache reports. The server points at the file and the agent reads it.
-- Not a CI runner or a build history store. It serves the agent working now.
+- Not a CI runner or a build history store. It serves the agent working now. So a test that failed in one build and passed in the next isn't marked flaky.
+- No retrying of its own, and no marking of retries a test framework makes inside itself, such as JUnit Pioneer's or TestNG's, whose failed attempts reach Gradle as skipped or under names of their own, or of those Develocity's Test Distribution makes in the same JVM.
 
 ## Where it's heading
 

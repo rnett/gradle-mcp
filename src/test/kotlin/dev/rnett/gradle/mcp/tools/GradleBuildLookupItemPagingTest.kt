@@ -12,7 +12,7 @@ import dev.rnett.gradle.mcp.gradle.build.Failure
 import dev.rnett.gradle.mcp.gradle.build.FailureId
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.TaskResult
-import dev.rnett.gradle.mcp.gradle.build.TestResult
+import dev.rnett.gradle.mcp.gradle.build.TestAttempt
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
@@ -39,7 +39,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
     private val bigOutput = (1..300).joinToString("\n") { "output line $it ${"x".repeat(90)}" }
 
     private fun storeBuild(
-        testResults: TestResults = TestResults(emptySet(), emptySet(), emptySet()),
+        testResults: TestResults = TestResults.EMPTY,
         taskResults: Map<String, TaskResult> = emptyMap(),
         problems: List<ProblemAggregation> = emptyList(),
         outcome: BuildOutcome = BuildOutcome.Success,
@@ -64,7 +64,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
     }
 
     private fun test(name: String, output: String) =
-        TestResult(name, "com.example.Big", output, 1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
+        TestAttempt(name, "com.example.Big", output, 1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test")
 
     private suspend fun query(buildId: BuildId, kind: String, query: String?, offset: Int? = null, limit: Int? = null, outputFile: String? = null): String {
         val response = server.client.callTool("query_build", buildJsonObject {
@@ -108,7 +108,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
 
     @Test
     fun `an expanded test with long output is paged within 10 KB to its last line`() = runTest {
-        val id = storeBuild(testResults = TestResults(setOf(test("testBig", bigOutput)), emptySet(), emptySet()))
+        val id = storeBuild(testResults = TestResults(listOf(test("testBig", bigOutput))))
 
         assertPagedWhole(readAllPages(id, "TESTS", "com.example.Big.testBig"), "--- Tests ---", "com.example.Big.testBig - SUCCESS", "output line 300 ")
     }
@@ -169,7 +169,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
 
     @Test
     fun `an expansion with a limit shows that many lines and no size note`() = runTest {
-        val id = storeBuild(testResults = TestResults(setOf(test("testBig", bigOutput)), emptySet(), emptySet()))
+        val id = storeBuild(testResults = TestResults(listOf(test("testBig", bigOutput))))
 
         val output = query(id, "TESTS", "com.example.Big.testBig", offset = 0, limit = 5)
         val window = output.substringAfter("--- Tests ---\n").substringBefore("\n---\nPagination:")
@@ -182,7 +182,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
 
     @Test
     fun `an expansion read past its end says so with the total`() = runTest {
-        val id = storeBuild(testResults = TestResults(setOf(test("testBig", bigOutput)), emptySet(), emptySet()))
+        val id = storeBuild(testResults = TestResults(listOf(test("testBig", bigOutput))))
 
         val output = query(id, "TESTS", "com.example.Big.testBig", offset = 10_000)
 
@@ -203,7 +203,7 @@ class GradleBuildLookupItemPagingTest : BaseMcpServerTest() {
 
     @Test
     fun `outputFile on a large expansion writes all of it`() = runTest {
-        val id = storeBuild(testResults = TestResults(setOf(test("testBig", bigOutput)), emptySet(), emptySet()))
+        val id = storeBuild(testResults = TestResults(listOf(test("testBig", bigOutput))))
         val file = Path(tempDir.toString(), "test.txt")
 
         query(id, "TESTS", "com.example.Big.testBig", outputFile = file.toString())
