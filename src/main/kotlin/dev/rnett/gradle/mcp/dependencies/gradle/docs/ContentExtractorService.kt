@@ -64,6 +64,8 @@ class DefaultContentExtractorService(
 
                 // Skip ignored files (web assets like CSS/JS) and samples/zips (handled in second pass)
                 if (isIgnored(path) || path.startsWith("docs/samples/zips/")) continue
+                // From 9.9 a user-guide page also ships as Gradle's own Markdown, which would land on the converted HTML's path.
+                if (path.endsWith(".md") && zip.getEntry(fullPath.removeSuffix(".md") + ".html") != null) continue
 
                 val kind = detectKind(path) ?: continue
                 val relativePath = getRelativePath(path, kind)

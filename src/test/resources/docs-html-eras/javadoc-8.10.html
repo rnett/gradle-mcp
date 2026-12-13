@@ -1,0 +1,125 @@
+<!DOCTYPE HTML>
+<html lang="en">
+<head>
+<title>Project (Gradle API 8.10)</title>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<script type="text/javascript" src="../../../script.js"></script>
+</head>
+<body>
+<script type="text/javascript">var pathtoroot = "../../../";
+loadScripts(document, 'script');</script>
+<noscript>
+<div>JavaScript is disabled on your browser.</div>
+</noscript>
+<header role="banner">
+<nav role="navigation">
+<div class="fixedNav">
+<!-- ========= START OF TOP NAVBAR ======= -->
+<div class="topNav"><a id="navbar.top">
+<!--   -->
+</a>
+<div class="skipNav"><a href="#skip.navbar.top" title="Skip navigation links">Skip navigation links</a></div>
+<ul class="navList" title="Navigation">
+<li><a href="../../../index.html">Overview</a></li>
+</ul>
+</div>
+<a id="skip.navbar.top">
+<!--   -->
+</a></div>
+<!-- ========= END OF TOP NAVBAR ========= -->
+</nav>
+</header>
+<!-- ======== START OF CLASS DATA ======== -->
+<main role="main">
+<div class="header">
+<div class="subTitle"><span class="packageLabelInType">Package</span>&nbsp;<a href="package-summary.html">org.gradle.api</a></div>
+<h2 title="Interface Project" class="title">Interface Project</h2>
+</div>
+<div class="contentContainer">
+<div class="description">
+<ul class="blockList">
+<li class="blockList">
+<dl>
+<dt>All Superinterfaces:</dt>
+<dd><code><a href="plugins/ExtensionAware.html" title="interface in org.gradle.api.plugins">ExtensionAware</a></code></dd>
+</dl>
+<hr>
+<pre>public interface <span class="typeNameLabel">Project</span>
+extends <a href="plugins/ExtensionAware.html" title="interface in org.gradle.api.plugins">ExtensionAware</a></pre>
+<div class="block"><p>This interface is the main API you use to interact with Gradle from your build file.</p>
+
+ <h3>Lifecycle</h3>
+
+ <p>There is a one-to-one relationship between a <code>Project</code> and a <code><a href="#DEFAULT_BUILD_FILE">"build.gradle"</a></code>
+ file.</p>
+
+ <a id="properties"></a> <h3>Dynamic Project Properties</h3>
+
+ <p>For example:
+ <pre>
+ defaultTasks('some-task')  // Delegates to Project.defaultTasks()
+ </pre></div>
+</li>
+</ul>
+</div>
+<div class="details">
+<ul class="blockList">
+<li class="blockList">
+<!-- ============ FIELD DETAIL =========== -->
+<section>
+<ul class="blockList">
+<li class="blockList"><a id="field.detail">
+<!--   -->
+</a>
+<h3>Field Detail</h3>
+<a id="DEFAULT_BUILD_FILE">
+<!--   -->
+</a>
+<ul class="blockListLast">
+<li class="blockList">
+<h4>DEFAULT_BUILD_FILE</h4>
+<pre>static final&nbsp;java.lang.String DEFAULT_BUILD_FILE</pre>
+<div class="block">The default project build file name.</div>
+</li>
+</ul>
+</li>
+</ul>
+</section>
+<!-- ============ METHOD DETAIL ========== -->
+<section>
+<ul class="blockList">
+<li class="blockList"><a id="method.detail">
+<!--   -->
+</a>
+<h3>Method Detail</h3>
+<a id="getRootDir()">
+<!--   -->
+</a>
+<ul class="blockListLast">
+<li class="blockList">
+<h4>getRootDir</h4>
+<pre class="methodSignature">java.io.File&nbsp;getRootDir()</pre>
+<div class="block"><p>Returns the root directory of this project.</p></div>
+</li>
+</ul>
+</li>
+</ul>
+</section>
+</li>
+</ul>
+</div>
+</div>
+</main>
+<!-- ========= END OF CLASS DATA ========= -->
+<footer role="contentinfo">
+<nav role="navigation">
+<!-- ======= START OF BOTTOM NAVBAR ====== -->
+<div class="bottomNav"><a id="navbar.bottom">
+<!--   -->
+</a>
+<div class="skipNav"><a href="#skip.navbar.bottom" title="Skip navigation links">Skip navigation links</a></div>
+</div>
+</nav>
+</footer>
+</body>
+</html>

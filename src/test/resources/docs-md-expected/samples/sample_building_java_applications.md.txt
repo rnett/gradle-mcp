@@ -97,45 +97,49 @@ BUILD SUCCESSFUL
 
 The `init` task generates the new project with the following structure:  
 
-    ├── gradle (1)
-    │   ├── libs.versions.toml (2)
-    │   └── wrapper
-    │       ├── gradle-wrapper.jar
-    │       └── gradle-wrapper.properties
-    ├── gradlew (3)
-    ├── gradlew.bat (3)
-    ├── settings.gradle.kts (4)
-    └── app
-        ├── build.gradle.kts (5)
-        └── src
-            ├── main
-            │   └── java (6)
-            │       └── demo
-            │           └── App.java
-            └── test
-                └── java (7)
-                    └── demo
-                        └── AppTest.java
+```kotlin
+├── gradle (1)
+│   ├── libs.versions.toml (2)
+│   └── wrapper
+│       ├── gradle-wrapper.jar
+│       └── gradle-wrapper.properties
+├── gradlew (3)
+├── gradlew.bat (3)
+├── settings.gradle.kts (4)
+└── app
+    ├── build.gradle.kts (5)
+    └── src
+        ├── main
+        │   └── java (6)
+        │       └── demo
+        │           └── App.java
+        └── test
+            └── java (7)
+                └── demo
+                    └── AppTest.java
+```
 
-    ├── gradle (1)
-    │   ├── libs.versions.toml (2)
-    │   └── wrapper
-    │       ├── gradle-wrapper.jar
-    │       └── gradle-wrapper.properties
-    ├── gradlew (3)
-    ├── gradlew.bat (3)
-    ├── settings.gradle (4)
-    └── app
-        ├── build.gradle (5)
-        └── src
-            ├── main
-            │   └── java (6)
-            │       └── demo
-            │           └── App.java
-            └── test
-                └── java (7)
-                    └── demo
-                        └── AppTest.java
+```groovy
+├── gradle (1)
+│   ├── libs.versions.toml (2)
+│   └── wrapper
+│       ├── gradle-wrapper.jar
+│       └── gradle-wrapper.properties
+├── gradlew (3)
+├── gradlew.bat (3)
+├── settings.gradle (4)
+└── app
+    ├── build.gradle (5)
+    └── src
+        ├── main
+        │   └── java (6)
+        │       └── demo
+        │           └── App.java
+        └── test
+            └── java (7)
+                └── demo
+                    └── AppTest.java
+```
 
 |-------|----------------------------------------------------|
 | **1** | Generated folder for wrapper files                 |
@@ -153,13 +157,17 @@ You now have the project setup to build a Java application.
 The `settings.gradle(.kts)` file has two interesting lines:  
 settings.gradle.kts  
 
-    rootProject.name = "demo"
-    include("app")
+```kotlin
+rootProject.name = "demo"
+include("app")
+```
 
 settings.gradle  
 
-    rootProject.name = 'demo'
-    include('app')
+```groovy
+rootProject.name = 'demo'
+include('app')
+```
 
 * `rootProject.name` assigns a name to the build, which overrides the default behavior of naming the build after the directory it's in. It's recommended to set a fixed name as the folder might change if the project is shared - e.g. as root of a Git repository.
 
@@ -168,55 +176,59 @@ settings.gradle
 Our build contains one subproject called `app` that represents the Java application we are building. It is configured in the `app/build.gradle(.kts)` file:  
 app/build.gradle.kts  
 
-    plugins {
-        application (1)
-    }
+```kotlin
+plugins {
+    application (1)
+}
 
-    repositories {
-        mavenCentral() (2)
-    }
+repositories {
+    mavenCentral() (2)
+}
 
-    dependencies {
-        testImplementation(libs.junit.jupiter) (3)
+dependencies {
+    testImplementation(libs.junit.jupiter) (3)
 
-        testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
-        implementation(libs.guava) (4)
-    }
+    implementation(libs.guava) (4)
+}
 
-    application {
-        mainClass = "demo.App" (5)
-    }
+application {
+    mainClass = "demo.App" (5)
+}
 
-    tasks.named<Test>("test") {
-        useJUnitPlatform() (6)
-    }
+tasks.named<Test>("test") {
+    useJUnitPlatform() (6)
+}
+```
 
 app/build.gradle  
 
-    plugins {
-        id 'application' (1)
-    }
+```groovy
+plugins {
+    id 'application' (1)
+}
 
-    repositories {
-        mavenCentral() (2)
-    }
+repositories {
+    mavenCentral() (2)
+}
 
-    dependencies {
-        testImplementation libs.junit.jupiter (3)
+dependencies {
+    testImplementation libs.junit.jupiter (3)
 
-        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
-        implementation libs.guava (4)
-    }
+    implementation libs.guava (4)
+}
 
-    application {
-        mainClass = 'demo.App' (5)
-    }
+application {
+    mainClass = 'demo.App' (5)
+}
 
-    tasks.named('test') {
-        useJUnitPlatform() (6)
-    }
+tasks.named('test') {
+    useJUnitPlatform() (6)
+}
+```
 
 |-------|-------------------------------------------------------------------------------------|
 | **1** | Apply the application plugin to add support for building a CLI application in Java. |
@@ -229,38 +241,42 @@ app/build.gradle
 The file `src/main/java/demo/App.java` is shown here:  
 Generated src/main/java/demo/App.java  
 
-    /*
-     * This source file was generated by the Gradle 'init' task
-     */
-    package demo;
+```java
+/*
+ * This source file was generated by the Gradle 'init' task
+ */
+package demo;
 
-    public class App {
-        public String getGreeting() {
-            return "Hello World!";
-        }
-
-        public static void main(String[] args) {
-            System.out.println(new App().getGreeting());
-        }
+public class App {
+    public String getGreeting() {
+        return "Hello World!";
     }
+
+    public static void main(String[] args) {
+        System.out.println(new App().getGreeting());
+    }
+}
+```
 
 The generated test, `src/test/java/demo/App.java` is shown next:  
 Generated src/test/java/demo/AppTest.java  
 
-    /*
-     * This source file was generated by the Gradle 'init' task
-     */
-    package demo;
+```java
+/*
+ * This source file was generated by the Gradle 'init' task
+ */
+package demo;
 
-    import org.junit.jupiter.api.Test;
-    import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
-    class AppTest {
-        @Test void appHasAGreeting() {
-            App classUnderTest = new App();
-            assertNotNull(classUnderTest.getGreeting(), "app should have a greeting");
-        }
+class AppTest {
+    @Test void appHasAGreeting() {
+        App classUnderTest = new App();
+        assertNotNull(classUnderTest.getGreeting(), "app should have a greeting");
     }
+}
+```
 
 The generated test class has a single *JUnit Jupiter* test. The test instantiates the `App` class, invokes a method on it, and checks that it returns the expected value.  
 

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Gradle 8.10 Release Notes</title>
+    <style>.table-of-contents a {
+  color: #02303a;
+}</style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Gradle Release Notes</h1>
+      <p>The Gradle team is excited to announce Gradle 8.10.</p>
+      <p>This release introduces performance and reporting improvements to the <a href="#config-cache">configuration cache</a>.</p>
+      <section class="table-of-contents">
+        <h2>Table Of Contents</h2>
+        <ul class="toc">
+          <li class="mainTopic"><a href="#upgrade-instructions">Upgrade instructions</a></li>
+          <li class="mainTopic"><a href="#new-features-and-usability-improvements">New features and usability improvements</a></li>
+          <li class="subTopic"><a href="#configuration-cache-improvements">Configuration cache improvements</a></li>
+          <li class="subTopic"><a href="#build-authoring-improvements">Build authoring improvements</a></li>
+        </ul>
+      </section>
+      <section class="topic">
+        <h2 id="upgrade-instructions">Upgrade instructions</h2>
+        <p>Switch your build to use Gradle 8.10 by updating the <a href="userguide/gradle_wrapper.html">Wrapper</a> in your project:</p>
+        <p><code>./gradlew wrapper --gradle-version=8.10</code></p>
+      </section>
+      <section class="topic">
+        <h2 id="new-features-and-usability-improvements">New features and usability improvements</h2>
+        <p><a name="config-cache"></a></p>
+        <h3 id="configuration-cache-improvements">Configuration cache improvements</h3>
+        <p>The <a href="userguide/configuration_cache.html">configuration cache</a> improves build performance by caching the result of the configuration phase.
+        <h4 id="reduced-cache-entry-sizes-and-faster-loading-times">Reduced cache entry sizes and faster loading times</h4>
+        <p>In Gradle 8.10, strings stored in the configuration cache are deduplicated at store time.</p>
+        <pre><code class="language-text">- [error] Configuration cache problem
+</code></pre>
+        <p><a name="build-authoring"></a></p>
+        <h3 id="build-authoring-improvements">Build authoring improvements</h3>
+        <p>For example in:</p>
+        <pre><code class="language-kotlin">// settings.gradle.kts
+gradle.lifecycle.beforeProject {
+    println("Lifecycle :$name")
+}
+</code></pre>
+        <p>The output is:</p>
+        <pre><code>Lifecycle :root
+Allprojects :root
+</code></pre>
+      </section>
+      <section class="topic">
+        <h2 id="reporting-problems">Reporting problems</h2>
+        <p>If you find a problem with this release, please file a bug on <a href="https://github.com/gradle/gradle/issues">GitHub Issues</a>.</p>
+      </section>
+    </div> <!--
+This section will be populated automatically
+-->
+  </body>
+</html>

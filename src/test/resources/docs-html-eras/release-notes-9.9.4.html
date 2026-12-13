@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Gradle 9.9.4 Release Notes</title>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Gradle Release Notes</h1>
+      <p>Gradle 9.9.4 is the fourth patch release for Gradle 9.9.0.</p>
+      <section class="table-of-contents">
+        <h2>Table Of Contents</h2>
+        <ul class="toc">
+          <li class="mainTopic"><a href="#upgrade-instructions">Upgrade instructions</a></li>
+          <li class="mainTopic"><a href="#new-features-and-usability-improvements">New features and usability improvements</a></li>
+          <li class="subTopic"><a href="#test-reporting-and-execution">Test reporting and execution</a></li>
+        </ul>
+      </section>
+      <section class="topic">
+        <h2><a href="#upgrade-instructions" id="upgrade-instructions">Upgrade instructions</a></h2>
+        <p>Switch your build to use Gradle 9.9.4 by updating the <a href="userguide/gradle_wrapper.html">wrapper</a> in your project:</p>
+        <pre><code class="language-text">./gradlew :wrapper --gradle-version=9.9.4 &amp;&amp; ./gradlew :wrapper
+</code></pre>
+      </section>
+      <section class="topic">
+        <h2><a href="#new-features-and-usability-improvements" id="new-features-and-usability-improvements">New features and usability improvements</a></h2>
+        <h3><a href="#test-reporting-and-execution" id="test-reporting-and-execution">Test reporting and execution</a></h3>
+        <p>Gradle provides a <a href="userguide/java_testing.html">set of features and abstractions</a> for testing JVM code.</p>
+        <h4><a href="#test-filters-apply-to-junit-platform-tests-that-are-not-declared-as-methods" id="test-filters-apply-to-junit-platform-tests-that-are-not-declared-as-methods">Test filters apply to JUnit Platform tests that are not declared as methods</a></h4>
+        <pre><code class="language-bash"># Runs only the rule declared in the `firstRule` field of ArchRulesTest
+./gradlew test --tests "ArchRulesTest.firstRule"
+</code></pre>
+        <pre><code class="language-kotlin">problems.reporter.report(id) { }
+</code></pre>
+      </section>
+      <section class="topic">
+        <h2><a href="#reporting-problems" id="reporting-problems">Reporting problems</a></h2>
+        <p>If you find a problem with this release, please file a bug on <a href="https://github.com/gradle/gradle/issues">GitHub Issues</a>.</p>
+      </section>
+    </div>
+  </body>
+</html>

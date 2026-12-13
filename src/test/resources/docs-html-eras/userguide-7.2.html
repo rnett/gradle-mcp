@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Gradle Wrapper</title>
+</head>
+<body class="book toc2 toc-left">
+<div class="site-layout">
+<main class="main-content">
+    <!-- Primary Navigation -->
+    <nav class="docs-navigation">
+        <div class="search-container"></div>
+        <h3 id="user-manual">User Manual </h3>
+        <ul>
+            <li><a href="../userguide/installation.html">Installing Gradle</a></li>
+        </ul>
+    </nav>
+    <!-- End Primary Navigation -->
+    <div class="chapter">
+<div id="header">
+<h1>The Gradle Wrapper</h1>
+<div class="details">
+<span id="revnumber">version 7.2</span>
+</div>
+<div id="toc" class="toc">
+<div id="toctitle">Contents</div>
+<ul class="sectlevel1">
+<li><a href="#sec:adding_wrapper">Adding the Gradle Wrapper</a></li>
+<li><a href="#customizing_wrapper">Customizing the Gradle Wrapper</a></li>
+</ul>
+</div>
+</div>
+<div id="content">
+<div class="sect1">
+<h2 id="sec:adding_wrapper"><a class="anchor" href="#sec:adding_wrapper"></a><a class="link" href="#sec:adding_wrapper">Adding the Gradle Wrapper</a></h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every vanilla Gradle build comes with a built-in task called <code>wrapper</code>.</p>
+</div>
+<div class="listingblock">
+<div class="title"><code>gradle/wrapper/gradle-wrapper.properties</code></div>
+<div class="content">
+<pre class="prettyprint highlight"><code data-lang="properties">distributionUrl=https\://services.gradle.org/distributions/gradle-7.2-bin.zip</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="customizing_wrapper"><a class="anchor" href="#customizing_wrapper"></a><a class="link" href="#customizing_wrapper">Customizing the Gradle Wrapper</a></h2>
+<div class="sectionbody">
+<div class="exampleblock">
+<div class="title">Example 1. Customizing the Wrapper task</div>
+<div class="content">
+<div class="exampleblock testable-sample multi-language-sample">
+<div class="content">
+<div class="listingblock">
+<div class="title">build.gradle</div>
+<div class="content">
+<pre class="prettyprint highlight"><code data-lang="groovy">tasks.named('wrapper') {
+    distributionType = Wrapper.DistributionType.ALL
+}</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="exampleblock testable-sample multi-language-sample">
+<div class="content">
+<div class="listingblock">
+<div class="title">build.gradle.kts</div>
+<div class="content">
+<pre class="prettyprint highlight"><code data-lang="kotlin">tasks.wrapper {
+    distributionType = Wrapper.DistributionType.ALL
+}</code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- end div class="chapter" -->
+<aside class="secondary-navigation"></aside>
+</main>
+
+<footer class="site-layout__footer site-footer" itemscope="itemscope" itemtype="https://schema.org/WPFooter">
+    <nav class="site-footer__navigation" itemtype="https://schema.org/SiteNavigationElement">
+        <section class="site-footer__subscribe-newsletter" id="newsletter-form-container">
+            <header class="newsletter-form__header"><h5>Stay <code>UP-TO-DATE</code> on new features and news</h5></header>
+            <div class="newsletter-form__container">
+                <form id="newsletter-form" class="newsletter-form" action="https://go.gradle.com/l/68052/2018-09-07/bk6wml" method="post">
+                    <button id="submit" class="submit" type="submit">Subscribe</button>
+                </form>
+            </div>
+        </section>
+    </nav>
+</footer>
+</div>
+</body>
+</html>

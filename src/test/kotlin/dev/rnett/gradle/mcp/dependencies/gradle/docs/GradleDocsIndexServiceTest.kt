@@ -3,14 +3,24 @@ package dev.rnett.gradle.mcp.dependencies.gradle.docs
 import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.PRINTLN
 import dev.rnett.gradle.mcp.ProgressReporter
+import dev.rnett.gradle.mcp.dependencies.gradle.DefaultDistributionDownloaderService
 import dev.rnett.gradle.mcp.lucene.LuceneReaderCache
 import dev.rnett.gradle.mcp.tools.PaginationInput
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -98,6 +108,68 @@ class GradleDocsIndexServiceTest {
         }
 
         tempDir.toFile().deleteRecursively()
+    }
+
+    /** A version cached by an older server: its kept archive, a stale converted page and a `.done` marker holding [marker]. */
+    private fun cachedVersion(tempDir: Path, version: String, marker: String): Path {
+        val versionDir = tempDir.resolve("cache/reading_gradle_docs/$version")
+        Files.createDirectories(versionDir.resolve("index"))
+        Files.createDirectories(versionDir.resolve("converted/userguide"))
+        versionDir.resolve("converted/userguide/page.md").writeText("stale")
+        versionDir.resolve("index/.done").writeText(marker)
+        ZipOutputStream(Files.newOutputStream(versionDir.resolve("gradle-$version-docs.zip"))).use { zip ->
+            zip.putNextEntry(ZipEntry("gradle-$version/docs/userguide/page.html"))
+            zip.write("<h1>Fresh Page</h1><h2 id=\"sec:part\"><a class=\"anchor\" href=\"#sec:part\"></a>Part</h2>".toByteArray())
+            zip.closeEntry()
+        }
+        return versionDir
+    }
+
+    private fun offlineIndexService(environment: GradleMcpEnvironment): DefaultGradleDocsIndexService {
+        val offline = HttpClient(MockEngine { error("No request should be made: ${it.url}") })
+        val htmlConverter = HtmlConverter(DefaultMarkdownService())
+        val extractor = DefaultContentExtractorService(DefaultDistributionDownloaderService(offline, environment), htmlConverter, environment)
+        return DefaultGradleDocsIndexService(extractor, htmlConverter, environment, LuceneReaderCache())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["1733000000000", "format=0"])
+    fun `a version converted under an older format is converted again from its kept archive`(marker: String) = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-reconvert")
+        try {
+            val environment = GradleMcpEnvironment(tempDir)
+            val versionDir = cachedVersion(tempDir, "8.10", marker)
+            val service = offlineIndexService(environment)
+
+            with(ProgressReporter.PRINTLN) { service.ensureIndexed("8.10") }
+
+            assertEquals("# Fresh Page\n\n## Part {#sec:part}", versionDir.resolve("converted/userguide/page.md").readText().trim().replace("\r\n", "\n"))
+            assertEquals(DOCS_FORMAT_VERSION, recordedFormatVersion(versionDir.resolve("index/.done").readText()))
+            val results = with(ProgressReporter.PRINTLN) { service.search("fresh", "8.10") }.results
+            assertEquals(listOf("userguide/page.md"), results.map { it.path })
+            service.close()
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a version converted under a newer format is read as it is`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-newer-format")
+        try {
+            val environment = GradleMcpEnvironment(tempDir)
+            val marker = "format=${DOCS_FORMAT_VERSION + 1}"
+            val versionDir = cachedVersion(tempDir, "8.10", marker)
+            val service = offlineIndexService(environment)
+
+            with(ProgressReporter.PRINTLN) { service.ensureIndexed("8.10") }
+
+            assertEquals("stale", versionDir.resolve("converted/userguide/page.md").readText())
+            assertEquals(marker, versionDir.resolve("index/.done").readText())
+            service.close()
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
     }
 
     @Test

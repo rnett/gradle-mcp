@@ -37,7 +37,7 @@ Rules the code holds that reading one file won't show you. Each says why, so you
 - **Release the OS lock before waiting.** Code that has to wait drops the file lock, delays, and re-checks, so other processes aren't blocked while it sleeps.
 - **Lock waits end in an error, not a hang.** File locks time out (60 seconds) and say which lock they failed on, so an agent can retry. A version's docs lock waits ten minutes instead, because whoever holds it downloads and indexes a whole docs archive under it.
 - **Filters never reach cache identity.** A dependency filter is part of the scope tree's key only; artifact entries are keyed by content.
-- **Format changes bump a version.** A change to the cache layout bumps `CAS_VERSION`, and a change to an index bumps that provider's index version; older versions are deleted or re-indexed rather than read.
+- **Format changes bump a version.** A change to the cache layout bumps `CAS_VERSION`, and a change to an index bumps that provider's index version; older versions are deleted or re-indexed rather than read. A change to how docs pages are converted or indexed bumps the docs format version, which each version's `.done` marker records, so a version on disk made under a lower one is converted again from its archive; a higher one is read as it is, so two server releases running side by side never convert a version back and forth.
 - **`jdk/sources` is reserved.** A dependency whose path would land there is rejected when the scope tree is built.
 - **A missing JDK `src.zip` never fails a call.** It's skipped with a warning that doesn't print the path.
 

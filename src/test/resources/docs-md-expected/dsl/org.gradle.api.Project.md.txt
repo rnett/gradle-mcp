@@ -1,4 +1,4 @@
-# {#org.gradle.api.Project}Project
+# Project {#org.gradle.api.Project}
 
 **Table of Contents**
 
@@ -1530,30 +1530,3 @@ Configures the [`XcodeRootExtension`](../dsl/org.gradle.ide.xcode.XcodeRootExten
 Delegates to:
 :
     [`XcodeRootExtension`](../dsl/org.gradle.ide.xcode.XcodeRootExtension.html) from [`xcode`](org.gradle.api.Project.html#org.gradle.api.Project:xcode)
-**Docs**
-
-* [User Manual](/userguide/userguide.html)
-* [DSL Reference](/dsl/)
-* [Release Notes](/release-notes.html)
-* [Javadoc](/javadoc/)  
-**News**
-
-* [Blog](https://blog.gradle.org/)
-* [Newsletter](https://newsletter.gradle.org/)
-* [Twitter](https://twitter.com/gradle)  
-**Products**
-
-* [Build Scan®](https://gradle.com/develocity/product/build-scan)
-* [Build Cache](https://gradle.com/build-cache)
-* [Develocity Docs](https://gradle.com/enterprise/resources)  
-**Get Help**
-
-* [Forums](https://discuss.gradle.org/c/help-discuss)
-* [GitHub](https://github.com/gradle/)
-* [Training](https://gradle.org/training/)
-* [Services](https://gradle.org/services/)
-
-##### Stay `UP-TO-DATE` on new features and news:
-
-By entering your email, you agree to our [Terms](https://gradle.org/terms/) and [Privacy Policy](https://gradle.org/privacy/).  
-Subscribe

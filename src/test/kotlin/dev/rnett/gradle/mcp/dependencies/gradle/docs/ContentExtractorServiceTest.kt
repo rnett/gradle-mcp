@@ -7,6 +7,7 @@ import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.dependencies.gradle.DistributionDownloaderService
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
@@ -68,6 +69,41 @@ class ContentExtractorServiceTest {
             assertTrue(convertedDir.resolve("release-notes.md").exists(), "release-notes.md should exist")
             assertEquals("# Release Notes", convertedDir.resolve("release-notes.md").readText().trim())
 
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `Gradle's own Markdown beside an HTML page is skipped`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-extract-md-sibling")
+        try {
+            val zipPath = tempDir.resolve("test-docs-md.zip")
+            ZipOutputStream(Files.newOutputStream(zipPath)).use { zos ->
+                // Gradle's Markdown both before and after its HTML sibling, as archive order isn't guaranteed.
+                zos.putNextEntry(ZipEntry("gradle-9.9.4/docs/userguide/x.md"))
+                zos.write("# Gradle's Markdown".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("gradle-9.9.4/docs/userguide/x.html"))
+                zos.write("<h1>Converted HTML</h1>".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("gradle-9.9.4/docs/userguide/y.html"))
+                zos.write("<h1>Y</h1>".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("gradle-9.9.4/docs/userguide/y.md"))
+                zos.write("# Gradle's Markdown".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("gradle-9.9.4/docs/userguide/notes.md"))
+                zos.write("no HTML sibling".toByteArray())
+                zos.closeEntry()
+            }
+
+            val downloader = mockk<DistributionDownloaderService>()
+            coEvery { with(any<ProgressReporter>()) { downloader.downloadDocs("9.9.4") } } returns zipPath
+            val service = DefaultContentExtractorService(downloader, HtmlConverter(DefaultMarkdownService()), GradleMcpEnvironment(tempDir))
+
+            val entries = with(ProgressReporter.PRINTLN) { service.extractEntries("9.9.4").toList() }.map { it.first }
+            assertEquals(listOf("userguide/x.html", "userguide/y.html", "userguide/notes.md"), entries)
         } finally {
             tempDir.toFile().deleteRecursively()
         }

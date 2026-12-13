@@ -22,9 +22,25 @@ import org.apache.lucene.search.uhighlight.DefaultPassageFormatter
 import org.apache.lucene.search.uhighlight.UnifiedHighlighter
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createParentDirectories
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
+
+/**
+ * Bump on every change to how docs pages are converted or indexed: a version on disk whose `index/.done` records a lower one is
+ * converted again from its kept archive on its next use.
+ */
+internal const val DOCS_FORMAT_VERSION = 1
+
+private const val FORMAT_PREFIX = "format="
+
+/** Null for a marker written before format versions, which held a timestamp. */
+internal fun recordedFormatVersion(marker: String): Int? =
+    marker.trim().takeIf { it.startsWith(FORMAT_PREFIX) }?.removePrefix(FORMAT_PREFIX)?.toIntOrNull()
 
 interface GradleDocsIndexService : AutoCloseable {
     context(progress: ProgressReporter)
@@ -44,21 +60,25 @@ class DefaultGradleDocsIndexService(
     private val analyzer: Analyzer = LuceneUtils.createBoostedAnalyzer(setOf("title_exact", "body_exact"))
 
     context(progress: ProgressReporter)
-    @OptIn(ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class, ExperimentalPathApi::class)
     override suspend fun ensureIndexed(version: String) {
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(version)
         val indexDir = versionDir.resolve("index")
         val doneMarker = indexDir.resolve(".done")
 
-        if (doneMarker.exists()) {
-            return
-        }
-
         val convertedDir = versionDir.resolve("converted")
-        withContext(Dispatchers.IO) {
+        val ready = withContext(Dispatchers.IO) {
+            val recorded = if (doneMarker.exists()) recordedFormatVersion(doneMarker.readText()) else null
+            // A higher version is a newer server's work, read as it is so two releases running side by side don't undo each other.
+            if (recorded != null && recorded >= DOCS_FORMAT_VERSION) return@withContext true
+            // The marker goes first, so a conversion cut short is redone rather than read. The index is replaced by the writer's CREATE mode.
+            doneMarker.deleteIfExists()
+            convertedDir.deleteRecursively()
             Files.createDirectories(indexDir)
             Files.createDirectories(convertedDir)
+            false
         }
+        if (ready) return
 
         coroutineScope {
             val indexer = DocsIndexer(indexDir, convertedDir)
@@ -79,7 +99,7 @@ class DefaultGradleDocsIndexService(
 
         withContext(Dispatchers.IO) {
             readerCache.invalidate(indexDir)
-            doneMarker.writeText(System.currentTimeMillis().toString())
+            doneMarker.writeText("$FORMAT_PREFIX$DOCS_FORMAT_VERSION")
         }
     }
 

@@ -1,0 +1,198 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html lang="en">
+<head>
+<title>Project (Gradle API 6.1.1)</title>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<link rel="stylesheet" type="text/css" href="../../../javadoc.css" title="Style">
+<script type="text/javascript" src="../../../script.js"></script>
+</head>
+<body>
+<script type="text/javascript"><!--
+    try {
+        if (location.href.indexOf('is-external=true') == -1) {
+            parent.document.title="Project (Gradle API 6.1.1)";
+        }
+    }
+    catch(err) {
+    }
+//-->
+var pathtoroot = "../../../";
+loadScripts(document, 'script');</script>
+<noscript>
+<div>JavaScript is disabled on your browser.</div>
+</noscript>
+<div class="fixedNav">
+<!-- ========= START OF TOP NAVBAR ======= -->
+<div class="topNav"><a name="navbar.top">
+<!--   -->
+</a>
+<div class="skipNav"><a href="#skip.navbar.top" title="Skip navigation links">Skip navigation links</a></div>
+<a name="navbar.top.firstrow">
+<!--   -->
+</a>
+<ul class="navList" title="Navigation">
+<li><a href="../../../index.html">Overview</a></li>
+<li><a href="package-summary.html">Package</a></li>
+<li class="navBarCell1Rev">Class</li>
+</ul>
+</div>
+<div class="subNav">
+<ul class="navList" id="allclasses_navbar_top">
+<li><a href="../../../allclasses.html">All&nbsp;Classes</a></li>
+</ul>
+<div>
+<ul class="subNavList">
+<li>Summary:&nbsp;</li>
+<li><a href="#method.summary">Method</a></li>
+</ul>
+</div>
+<a name="skip.navbar.top">
+<!--   -->
+</a></div>
+<!-- ========= END OF TOP NAVBAR ========= -->
+</div>
+<div class="navPadding">&nbsp;</div>
+<script type="text/javascript"><!--
+$('.navPadding').css('padding-top', $('.fixedNav').css("height"));
+//-->
+</script>
+<!-- ======== START OF CLASS DATA ======== -->
+<div class="header">
+<div class="subTitle"><span class="packageLabelInType">Package</span>&nbsp;<a href="package-summary.html">org.gradle.api</a></div>
+<h2 title="Interface Project" class="title">Interface Project</h2>
+</div>
+<div class="contentContainer">
+<div class="description">
+<ul class="blockList">
+<li class="blockList">
+<dl>
+<dt>All Superinterfaces:</dt>
+<dd><code><a href="plugins/ExtensionAware.html" title="interface in org.gradle.api.plugins">ExtensionAware</a></code>, <code><a href="plugins/PluginAware.html" title="interface in org.gradle.api.plugins">PluginAware</a></code></dd>
+</dl>
+<hr>
+<pre>public interface <span class="typeNameLabel">Project</span>
+extends <a href="plugins/ExtensionAware.html" title="interface in org.gradle.api.plugins">ExtensionAware</a>, <a href="plugins/PluginAware.html" title="interface in org.gradle.api.plugins">PluginAware</a></pre>
+<div class="block"><p>This interface is the main API you use to interact with Gradle from your build file. From a <code>Project</code>,
+ you have programmatic access to all of Gradle's features.</p>
+
+ <h3>Lifecycle</h3>
+
+ <p>There is a one-to-one relationship between a <code>Project</code> and a <code><a href="#DEFAULT_BUILD_FILE">"build.gradle"</a></code>
+ file.</p>
+
+ <ul>
+ <li>Create a <a href="initialization/Settings.html" title="interface in org.gradle.api.initialization"><code>Settings</code></a> instance for the build.</li>
+ <li>Evaluate the <code><a href="initialization/Settings.html#DEFAULT_SETTINGS_FILE">"settings.gradle"</a></code> script, if
+ present, against the <a href="initialization/Settings.html" title="interface in org.gradle.api.initialization"><code>Settings</code></a> object to configure it.</li>
+ </ul>
+
+ <a name="properties"></a> <h3>Dynamic Project Properties</h3>
+
+ <p>For example:
+ <pre>
+ defaultTasks('some-task')  // Delegates to Project.defaultTasks()
+ reportsDir = file('reports') // Delegates to Project.file() and the Java Plugin
+ </pre>
+
+ <a name="extraproperties"></a> <h4>Extra Properties</h4>
+
+ All extra properties must be defined through the &quot;ext&quot; namespace.</div>
+</li>
+</ul>
+</div>
+<div class="summary">
+<ul class="blockList">
+<li class="blockList">
+<!-- ========== METHOD SUMMARY =========== -->
+<ul class="blockList">
+<li class="blockList"><a name="method.summary">
+<!--   -->
+</a>
+<h3>Method Summary</h3>
+<table class="memberSummary" summary="Method Summary table, listing methods, and an explanation">
+<tr>
+<th class="colFirst" scope="col">Modifier and Type</th>
+<th class="colSecond" scope="col">Method</th>
+</tr>
+<tr id="i0" class="altColor">
+<td class="colFirst"><code><a href="https://docs.oracle.com/javase/8/docs/api/java/io/File.html?is-external=true" title="class or interface in java.io" class="externalLink">File</a></code></td>
+<th class="colSecond" scope="row"><code><span class="memberNameLink"><a href="#getRootDir--">getRootDir</a></span>()</code></th>
+</tr>
+</table>
+</li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="details">
+<ul class="blockList">
+<li class="blockList">
+<!-- ============ METHOD DETAIL ========== -->
+<ul class="blockList">
+<li class="blockList"><a name="method.detail">
+<!--   -->
+</a>
+<h3>Method Detail</h3>
+<a name="getRootProject--">
+<!--   -->
+</a>
+<ul class="blockList">
+<li class="blockList">
+<h4>getRootProject</h4>
+<pre class="methodSignature"><a href="Project.html" title="interface in org.gradle.api">Project</a>&nbsp;getRootProject()</pre>
+<div class="block"><p>Returns the root project for the hierarchy that this project belongs to.</p></div>
+<dl>
+<dt><span class="returnLabel">Returns:</span></dt>
+<dd>The root project. Never returns null.</dd>
+</dl>
+</li>
+</ul>
+<a name="getRootDir--">
+<!--   -->
+</a>
+<ul class="blockListLast">
+<li class="blockList">
+<h4>getRootDir</h4>
+<pre class="methodSignature"><a href="https://docs.oracle.com/javase/8/docs/api/java/io/File.html?is-external=true" title="class or interface in java.io" class="externalLink">File</a>&nbsp;getRootDir()</pre>
+<div class="block"><p>Returns the root directory of this project.</p></div>
+<dl>
+<dt><span class="returnLabel">Returns:</span></dt>
+<dd>The root directory. Never returns null.</dd>
+</dl>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+<!-- ========= END OF CLASS DATA ========= -->
+<!-- ======= START OF BOTTOM NAVBAR ====== -->
+<div class="bottomNav"><a name="navbar.bottom">
+<!--   -->
+</a>
+<div class="skipNav"><a href="#skip.navbar.bottom" title="Skip navigation links">Skip navigation links</a></div>
+<a name="navbar.bottom.firstrow">
+<!--   -->
+</a>
+<ul class="navList" title="Navigation">
+<li><a href="../../../index.html">Overview</a></li>
+<li><a href="package-summary.html">Package</a></li>
+</ul>
+</div>
+<div class="subNav">
+<ul class="navList" id="allclasses_navbar_bottom">
+<li><a href="../../../allclasses.html">All&nbsp;Classes</a></li>
+</ul>
+<div>
+<noscript>
+<div>JavaScript is disabled on your browser.</div>
+</noscript>
+</div>
+<a name="skip.navbar.bottom">
+<!--   -->
+</a></div>
+<!-- ======== END OF BOTTOM NAVBAR ======= -->
+</body>
+</html>
