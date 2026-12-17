@@ -153,26 +153,30 @@ class DefaultGradleSourceService(
 
         val downloadProgress = progress.withPhase("DOWNLOADING")
 
-        val duration = measureTime {
-            LOGGER.info("Downloading Gradle sources from $url to $tempZip")
-            httpClient.prepareGet(url) {
-                // The request timeout would cover the whole body; the socket timeout still catches a stalled download.
-                timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
-                onDownload { bytesSentTotal, contentLength ->
-                    downloadProgress.report(bytesSentTotal.toDouble(), contentLength?.toDouble(), "Downloading Gradle $version source distribution")
-                }
-            }.execute { response ->
-                if (!response.status.isSuccess()) {
-                    tempZip.deleteIfExists()
-                    throw IllegalStateException("Failed to download Gradle sources from $url: ${response.status}")
-                }
+        val duration = try {
+            measureTime {
+                LOGGER.info("Downloading Gradle sources from $url to $tempZip")
+                httpClient.prepareGet(url) {
+                    // The request timeout would cover the whole body; the socket timeout still catches a stalled download.
+                    timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+                    onDownload { bytesSentTotal, contentLength ->
+                        downloadProgress.report(bytesSentTotal.toDouble(), contentLength?.toDouble(), "Downloading Gradle $version source distribution")
+                    }
+                }.execute { response ->
+                    if (!response.status.isSuccess()) {
+                        throw IllegalStateException("Failed to download Gradle sources from $url: ${response.status}")
+                    }
 
-                response.bodyAsChannel().toInputStream().use { input ->
-                    tempZip.outputStream().use { output ->
-                        input.copyTo(output)
+                    response.bodyAsChannel().toInputStream().use { input ->
+                        tempZip.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
                     }
                 }
             }
+        } catch (e: Throwable) {
+            tempZip.deleteIfExists()
+            throw e
         }
 
         LOGGER.info("Downloaded Gradle sources in $duration")

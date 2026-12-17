@@ -8,7 +8,9 @@ import dev.rnett.gradle.mcp.dependencies.search.Index
 import dev.rnett.gradle.mcp.dependencies.search.IndexService
 import dev.rnett.gradle.mcp.dependencies.search.SearchProvider
 import dev.rnett.gradle.mcp.dependencies.search.markerFileName
+import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -18,11 +20,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
 import java.nio.file.Path
+import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -74,5 +80,31 @@ class GradleSourceServiceTest {
         coVerify(exactly = 1) {
             with(any<ProgressReporter>()) { indexService.indexFiles(any(), any(), provider) }
         }
+    }
+
+    @Test
+    fun `a failed download leaves no zip in the temp directory`() = runTest {
+        val environment = GradleMcpEnvironment(tempDir.resolve("working"))
+        val projectRoot = tempDir.resolve("project").createDirectories()
+        projectRoot.resolve("gradlew").createFile()
+        val version = "0.0.${System.nanoTime()}"
+        val versionService = mockk<GradleVersionService>()
+        coEvery { versionService.resolveVersion(any()) } returns version
+
+        val httpClient = HttpClient(MockEngine { throw IOException("connection reset") })
+        val service = DefaultGradleSourceService(
+            environment = environment,
+            storageService = DefaultSourceStorageService(environment),
+            indexService = mockk<IndexService>(relaxed = true),
+            httpClient = httpClient,
+            versionService = versionService
+        )
+
+        assertFails {
+            with(ProgressReporter.NONE) { service.getGradleSources(GradleProjectRoot(projectRoot.toString())) }
+        }
+
+        val leftover = Path(System.getProperty("java.io.tmpdir")).listDirectoryEntries("gradle-$version-src*")
+        assertTrue(leftover.isEmpty(), "The failed download's zip must be deleted, found $leftover")
     }
 }
