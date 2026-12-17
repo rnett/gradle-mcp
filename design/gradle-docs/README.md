@@ -10,7 +10,7 @@ The maintainer's agent uses it when ingesting a new Gradle release, reading the 
 
 ## Principles
 
-- **Fetch a version once, then work from disk.** The first call on a version downloads Gradle's whole docs archive for it, about 80 MB for a recent release, and indexes it; every later search and read of that version, from any project or server process, is local. It trades a slow first call and a few hundred MB of disk per version for searches that come back at once and docs that keep working offline.
+- **Fetch a version once, then work from disk while it's in use.** The first call on a version downloads Gradle's whole docs archive for it, about 80 MB for a recent release, and indexes it; every later search and read of that version, from any project or server process, is local. A version no call has used for about a month is removed, and fetched again if it's asked for later. It trades a slow first call and a few hundred MB of disk per version in use for searches that come back at once and docs that keep working offline.
 
 ## User requirements
 
@@ -25,7 +25,7 @@ The maintainer's agent uses it when ingesting a new Gradle release, reading the 
 
 - **The versions projects are on.** Every Gradle release from 6.1, the first to publish its docs as an archive of their own, is covered where that's practical.
 - **New releases at once.** A Gradle release's docs can be read as soon as Gradle publishes them, with no new server release.
-- **Offline for what's been read.** A version read once stays readable with no network; only a version never read needs it.
+- **Offline for what's been read lately.** A version read in the last month stays readable with no network; only a version never read, or not read for a month, needs it.
 - **Doesn't pile up.** Docs for versions nobody reads any more are cleaned up rather than kept on disk forever.
 - **As Gradle wrote it.** A converted page keeps the text, code samples, tables and section anchors of Gradle's own page, never a summary.
 
@@ -44,6 +44,8 @@ The maintainer's agent uses it when ingesting a new Gradle release, reading the 
 Every result but an image, an error or the still-preparing message opens by naming the Gradle version it's for and, when the agent didn't name one, how the server chose it: the project's wrapper, the latest stable release because there was no project or its wrapper names no release, or the bundled version standing in for latest stable offline. A search says when there are more hits than it shows and pages through all of them. A version Gradle publishes no docs for fails saying what to name instead, such as `9.2.0` for `9.2`.
 
 The docs are for the version the agent names, else the project's wrapper version when it gives a project root, else the latest stable release, which is also what a project without a wrapper, or on a nightly wrapper, gets; a release-candidate or milestone wrapper gets that pre-release's own docs. The server resolves the latest stable release at startup from `services.gradle.org`, and when that isn't reachable it falls back to the bundled version, and its instructions say so. Every version alias is resolved to a concrete version before anything is cached or read, and links to `docs.gradle.org/current/` in the pages are pinned to that version. A call that arrives while another server process is downloading and indexing the same version waits for it, and gives up with an error after ten minutes. In a client that ends long calls on its own, a call still waiting for a version's download and indexing shortly before that point returns saying so, and the work carries on in the background, so calling again soon reads the docs. After a server release that converts pages better, a version already on disk is converted again from its kept archive on its next call, which waits the same way.
+
+Each version's docs stay on disk while they're used. Once no call from any server process has used a version for about a month, a running server removes its docs, checking when it starts and once a day after, and a later call on that version downloads it again.
 
 ## Not this
 

@@ -130,7 +130,7 @@ object DI {
         single<ContentExtractorService> { DefaultContentExtractorService(get(), get(), get()) }
         single<GradleDocsIndexService> { DefaultGradleDocsIndexService(get(), get(), get(), get()) }
         single<GradleVersionService> { DefaultGradleVersionService(get()) }
-        single<GradleDocsService> { DefaultGradleDocsService(get(), get(), get(), get()) } onClose { it?.close() }
+        single<GradleDocsService> { DefaultGradleDocsService(get(), get(), get(), get()).apply { startSweeping() } } onClose { it?.close() }
         single<GradleDependencyService> { DefaultGradleDependencyService(get()) }
         single<DepsDevService> { DefaultDepsDevService(get()) }
 

@@ -36,5 +36,5 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 
 ## Build Verification
 
-- **Last verified**: `2026-12-12` — `./gradlew check` (1171 tests: 1160 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
+- **Last verified**: `2026-12-16` — `./gradlew check` (1213 tests: 1202 passed, 11 skipped, 0 failed) — BUILD SUCCESSFUL
 - **Context**: a retried test is one test with attempts, flaky when it failed and passed (`TestCollectorTest`, `TestResultsTest`, `TestRetryIntegrationTest`)

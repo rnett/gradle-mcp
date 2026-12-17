@@ -12,12 +12,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
@@ -28,7 +32,9 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.walk
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 @Serializable
@@ -84,10 +90,27 @@ class DefaultGradleDocsService(
     private val versionService: GradleVersionService
 ) : GradleDocsService {
 
+    private val docsDir = environment.cacheDir.resolve("reading_gradle_docs")
+
     private val versionMutexes = ConcurrentHashMap<String, Mutex>()
 
-    /** Where a call with a bound prepares a version, so a call that returns at its bound or is cancelled leaves the work for the next. */
+    private fun versionMutex(version: String): Mutex = versionMutexes.computeIfAbsent(version) { Mutex() }
+
+    /**
+     * Where a call with a bound prepares a version, so a call that returns at its bound or is cancelled leaves the work for the next,
+     * and where unused versions are swept.
+     */
     private val preparations = CoroutineScope(SupervisorJob())
+
+    /** Removes unused versions now and once a day after, until [close]; the server calls it once, as it starts. */
+    fun startSweeping() {
+        preparations.launch(Dispatchers.IO) {
+            while (true) {
+                removeUnusedDocsVersions(docsDir, Instant.now(), ::versionMutex)
+                delay(1.days)
+            }
+        }
+    }
 
     private suspend fun resolveVersion(version: String?): String {
         return versionService.resolveVersion(version)
@@ -109,14 +132,16 @@ class DefaultGradleDocsService(
 
     context(progress: ProgressReporter)
     private suspend fun prepare(resolvedVersion: String) {
-        val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion)
+        val versionDir = docsDir.resolve(resolvedVersion)
 
         // The mutex queues waiters in this JVM, so the file lock's timeout only counts while another process holds it.
-        versionMutexes.computeIfAbsent(resolvedVersion) { Mutex() }.withLock {
+        versionMutex(resolvedVersion).withLock {
             withContext(Dispatchers.IO) {
                 // Ten minutes: the holder downloads and indexes a whole docs archive under this lock.
-                FileLockManager.withLock(versionDir.resolve(".lock"), timeout = 10.minutes) {
+                FileLockManager.withLock(docsLockFile(versionDir), timeout = 10.minutes) {
                     indexer.ensureIndexed(resolvedVersion)
+                    // Marks the version used for the sweep; never the lock file's time (see the invariant on FileLockManager).
+                    docsDoneMarker(versionDir).setLastModifiedTime(FileTime.from(Instant.now()))
                 }
             }
         }
@@ -125,7 +150,7 @@ class DefaultGradleDocsService(
     context(progress: ProgressReporter)
     override suspend fun getDocsPageContent(path: String, version: String?): DocsPageContent {
         val resolvedVersion = ensurePrepared(version ?: "current")
-        val convertedDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion).resolve("converted")
+        val convertedDir = docsDir.resolve(resolvedVersion).resolve("converted")
         val parsedPath = parsePagePath(path)
 
         // Normalize the page path after removing URI-only query and fragment components.
@@ -296,7 +321,7 @@ class DefaultGradleDocsService(
     context(progress: ProgressReporter)
     override suspend fun summarizeSections(version: String?): List<DocsSectionSummary> {
         val resolvedVersion = ensurePrepared(version ?: "current")
-        val convertedDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(resolvedVersion).resolve("converted")
+        val convertedDir = docsDir.resolve(resolvedVersion).resolve("converted")
 
         if (!convertedDir.exists()) return emptyList()
 

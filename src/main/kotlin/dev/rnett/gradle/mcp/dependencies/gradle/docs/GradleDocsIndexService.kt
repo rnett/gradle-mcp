@@ -42,6 +42,12 @@ private const val FORMAT_PREFIX = "format="
 internal fun recordedFormatVersion(marker: String): Int? =
     marker.trim().takeIf { it.startsWith(FORMAT_PREFIX) }?.removePrefix(FORMAT_PREFIX)?.toIntOrNull()
 
+/** Present once a version's docs are converted and indexed; its last-modified time is when a call last used them. */
+internal fun docsDoneMarker(versionDir: Path): Path = versionDir.resolve("index").resolve(".done")
+
+/** Held by whoever prepares or removes a version's docs; never deleted (see the invariant "Lock files are never deleted"). */
+internal fun docsLockFile(versionDir: Path): Path = versionDir.resolve(".lock")
+
 interface GradleDocsIndexService : AutoCloseable {
     context(progress: ProgressReporter)
     suspend fun ensureIndexed(version: String)
@@ -64,7 +70,7 @@ class DefaultGradleDocsIndexService(
     override suspend fun ensureIndexed(version: String) {
         val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(version)
         val indexDir = versionDir.resolve("index")
-        val doneMarker = indexDir.resolve(".done")
+        val doneMarker = docsDoneMarker(versionDir)
 
         val convertedDir = versionDir.resolve("converted")
         val ready = withContext(Dispatchers.IO) {

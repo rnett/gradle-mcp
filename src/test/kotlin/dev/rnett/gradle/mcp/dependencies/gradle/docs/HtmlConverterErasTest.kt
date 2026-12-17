@@ -76,6 +76,7 @@ class HtmlConverterErasTest {
         val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-eras")
         try {
             val version = "9.4.0"
+            markIndexed(tempDir, version)
             val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
             Files.createDirectories(convertedDir)
             convertedDir.resolve("page.md").writeText(markdown)

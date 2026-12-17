@@ -17,13 +17,27 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+
+/** Writes [version]'s `.done` marker under [workingDir], as an indexing does, which the service marks used after each preparation. */
+internal fun markIndexed(workingDir: Path, version: String): Path =
+    docsDoneMarker(GradleMcpEnvironment(workingDir).cacheDir.resolve("reading_gradle_docs").resolve(version)).apply {
+        createParentDirectories()
+        writeText("format=$DOCS_FORMAT_VERSION")
+    }
 
 class GradleDocsServiceTest {
 
@@ -39,6 +53,7 @@ class GradleDocsServiceTest {
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
         convertedDir.resolve("userguide/test.md").writeText("# Test Page")
@@ -68,6 +83,7 @@ class GradleDocsServiceTest {
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
         convertedDir.resolve("userguide/test.md").writeText("# Test Page")
@@ -107,6 +123,7 @@ class GradleDocsServiceTest {
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val versionDir = tempDir.resolve("cache/reading_gradle_docs/$version")
         val convertedDir = versionDir.resolve("converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
@@ -170,6 +187,7 @@ class GradleDocsServiceTest {
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
         convertedDir.resolve("release-notes.md").writeText("notes")
@@ -205,6 +223,7 @@ class GradleDocsServiceTest {
         val httpClient = mockk<HttpClient>()
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         coEvery {
             with(any<ProgressReporter>()) {
                 indexer.ensureIndexed(version)
@@ -234,11 +253,35 @@ class GradleDocsServiceTest {
     }
 
     @Test
+    fun `a call marks its version used`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-mark-used")
+        val version = "9.4.0"
+        markIndexed(tempDir, version).setLastModifiedTime(FileTime.from(Instant.now().minus(Duration.ofDays(40))))
+        val indexer = mockk<GradleDocsIndexService>()
+        coEvery {
+            with(any<ProgressReporter>()) { indexer.ensureIndexed(version) }
+        } returns Unit
+        coEvery {
+            with(any<ProgressReporter>()) { indexer.search("test", version) }
+        } returns DocsSearchResponse(emptyList())
+        val service = DefaultGradleDocsService(mockk<HttpClient>(), indexer, GradleMcpEnvironment(tempDir), createVersionService())
+
+        val before = Instant.now().minusSeconds(1)
+        with(ProgressReporter.PRINTLN) { service.searchDocs("test", version) }
+
+        val lastUsed = docsDoneMarker(tempDir.resolve("cache/reading_gradle_docs/$version")).getLastModifiedTime().toInstant()
+        assertTrue(lastUsed.isAfter(before), "The call should set .done's time to now, but it is $lastUsed")
+
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
     fun `summarizeSections counts files in converted dirs`() = runTest {
         val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-summary")
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
         Files.createDirectories(convertedDir.resolve("dsl"))
@@ -285,6 +328,7 @@ class GradleDocsServiceTest {
         val environment = GradleMcpEnvironment(tempDir)
 
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted")
         Files.createDirectories(convertedDir.resolve("userguide"))
 
@@ -321,6 +365,7 @@ class GradleDocsServiceTest {
         val tempDir = Files.createTempDirectory("gradle-mcp-test-docs-fragments")
         val environment = GradleMcpEnvironment(tempDir)
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted/userguide")
         Files.createDirectories(convertedDir)
         convertedDir.resolve("sections.md").writeText(
@@ -484,6 +529,7 @@ class GradleDocsServiceTest {
         val tempDir = Files.createTempDirectory("gradle-mcp-test-fragment-listing")
         val environment = GradleMcpEnvironment(tempDir)
         val version = "9.4.0"
+        markIndexed(tempDir, version)
         val convertedDir = tempDir.resolve("cache/reading_gradle_docs/$version/converted/userguide")
         Files.createDirectories(convertedDir)
         convertedDir.resolve("sections.md").writeText(page)

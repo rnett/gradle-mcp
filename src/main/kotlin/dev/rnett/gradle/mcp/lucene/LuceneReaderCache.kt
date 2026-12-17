@@ -1,19 +1,25 @@
 package dev.rnett.gradle.mcp.lucene
 
 import com.github.benmanes.caffeine.cache.Caffeine
+import com.github.benmanes.caffeine.cache.Scheduler
 import org.apache.lucene.index.DirectoryReader
 import org.apache.lucene.store.FSDirectory
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.toJavaDuration
 
 class LuceneReaderCache(
     maximumSize: Long = 10,
-    expireAfterAccessMinutes: Long = 30
+    expireAfterAccess: Duration = 30.minutes
 ) : AutoCloseable {
 
     private val cache = Caffeine.newBuilder()
         .maximumSize(maximumSize)
-        .expireAfterAccess(expireAfterAccessMinutes, TimeUnit.MINUTES)
+        .expireAfterAccess(expireAfterAccess.toJavaDuration())
+        // Closes an expired reader even with no later calls, so an idle server doesn't keep an index mapped, which on Windows
+        // keeps the docs sweep from deleting it.
+        .scheduler(Scheduler.systemScheduler())
         .removalListener<Path, DirectoryReader> { _, reader, _ ->
             reader?.close()
         }
