@@ -35,7 +35,7 @@ class ParserDownloaderErrorTest {
     @Test
     fun `test manifest fetch failure`() = runTest {
         val mockEngine = MockEngine { respond("", HttpStatusCode.InternalServerError) }
-        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDirOverride = tempDir)
+        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDir = tempDir)
         assertFailsWith<Exception> {
             downloader.ensureLanguage("java")
         }
@@ -45,7 +45,7 @@ class ParserDownloaderErrorTest {
     fun `test unknown language`() = runTest {
         val manifestJson = """{"version": "1.0.0", "platforms": {}, "languages": {}, "groups": {}}"""
         val mockEngine = MockEngine { respond(manifestJson, HttpStatusCode.OK, headersOf("Content-Type", "application/json")) }
-        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDirOverride = tempDir)
+        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDir = tempDir)
         assertFailsWith<IllegalStateException> {
             downloader.ensureLanguage("unknown")
         }
@@ -64,7 +64,7 @@ class ParserDownloaderErrorTest {
             }
         """.trimIndent()
         val mockEngine = MockEngine { respond(manifestJson, HttpStatusCode.OK, headersOf("Content-Type", "application/json")) }
-        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDirOverride = tempDir)
+        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDir = tempDir)
         assertFailsWith<IllegalStateException> {
             downloader.ensureLanguage("java")
         }
@@ -91,7 +91,7 @@ class ParserDownloaderErrorTest {
                 respond(ByteArray(10), HttpStatusCode.OK)
             }
         }
-        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDirOverride = tempDir)
+        val downloader = ParserDownloader(HttpClient(mockEngine), "1.0.0", cacheDir = tempDir)
         assertFailsWith<Exception> {
             downloader.ensureLanguage("java")
         }

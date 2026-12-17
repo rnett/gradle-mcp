@@ -1,19 +1,13 @@
 package dev.rnett.gradle.mcp.gradle
 
 import dev.rnett.gradle.mcp.BuildConfig
+import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.gradle.InitScriptProvider.Companion.allInitScripts
 import dev.rnett.gradle.mcp.hash
+import dev.rnett.gradle.mcp.unpackFile
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import kotlin.io.path.Path
 import kotlin.io.path.absolute
-import kotlin.io.path.createDirectories
-import kotlin.io.path.exists
-import kotlin.io.path.writeBytes
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 interface InitScriptProvider {
     fun extractInitScripts(scriptNames: List<String>): List<Path>
@@ -25,27 +19,21 @@ interface InitScriptProvider {
     }
 }
 
+/** Unpacks the init scripts into [initScriptsDir], named by their content hash. */
 class DefaultInitScriptProvider(
-    private val workingDir: Path = Path(System.getProperty("user.home"), ".gradle-mcp").absolute()
+    private val initScriptsDir: Path = GradleMcpEnvironment.fromEnv().initScriptsDir
 ) : InitScriptProvider {
-
-
-    private val initScriptsDir = workingDir.resolve("init-scripts")
 
     companion object {
         private val LOGGER = LoggerFactory.getLogger(DefaultInitScriptProvider::class.java)
         private const val RESOURCE_PATH = "init-scripts"
     }
 
-
     /**
-     * Extracts requested init scripts from resources to the working directory.
+     * Extracts requested init scripts from resources to [initScriptsDir] and marks them used.
      * Returns a list of absolute paths to the extracted scripts.
      */
-    @OptIn(ExperimentalUuidApi::class)
     override fun extractInitScripts(scriptNames: List<String>): List<Path> {
-        initScriptsDir.createDirectories()
-
         val resourceNames = allInitScripts()
 
         return buildList {
@@ -64,31 +52,17 @@ class DefaultInitScriptProvider(
                     return@forEach
                 }
 
-                val bytes = inputStream.readAllBytes()
+                val bytes = inputStream.use { it.readAllBytes() }
                 val hash = bytes.hash()
 
                 val extension = if (resourceName.endsWith(".kts")) ".init.gradle.kts" else ".init.gradle"
                 val baseName = resourceName.removeSuffix(extension)
-                val targetFileName = "$baseName-$hash$extension"
-                val targetPath = initScriptsDir.resolve(targetFileName)
+                val targetPath = initScriptsDir.resolve("$baseName-$hash$extension")
 
-                if (!targetPath.exists()) {
-                    val tempPath = targetPath.resolveSibling("${targetPath.fileName}.tmp.${Uuid.random()}")
-                    try {
-                        tempPath.writeBytes(bytes)
-                        Files.move(tempPath, targetPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                        LOGGER.info("Extracted init script $resourceName to $targetPath")
-                    } catch (e: Exception) {
-                        if (targetPath.exists()) {
-                            LOGGER.debug("Init script {} already exists at {} (written by another process/thread)", resourceName, targetPath)
-                        } else {
-                            LOGGER.warn("Failed to extract init script $resourceName", e)
-                        }
-                    } finally {
-                        Files.deleteIfExists(tempPath)
-                    }
-                } else {
-                    LOGGER.debug("Init script {} already exists at {}", resourceName, targetPath)
+                try {
+                    unpackFile(targetPath, bytes)
+                } catch (e: Exception) {
+                    LOGGER.warn("Failed to extract init script $resourceName", e)
                 }
 
                 add(targetPath.absolute())

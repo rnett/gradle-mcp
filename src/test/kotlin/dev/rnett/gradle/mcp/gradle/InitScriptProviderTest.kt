@@ -3,7 +3,16 @@ package dev.rnett.gradle.mcp.gradle
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
+import kotlin.io.path.absolute
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
+import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.setLastModifiedTime
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class InitScriptProviderTest {
 
@@ -35,6 +44,22 @@ class InitScriptProviderTest {
         val scripts2 = provider.extractInitScripts(listOf("task-out"))
 
         assert(scripts1 == scripts2)
+    }
+
+    @Test
+    fun `extracting marks an existing script used and writes a missing one again, in the folder given`() {
+        val provider = DefaultInitScriptProvider(tempDir)
+        val path = provider.extractInitScripts(listOf("task-out")).single()
+        assertEquals(tempDir.absolute(), path.parent)
+
+        val monthOld = Instant.now().minus(Duration.ofDays(40))
+        path.setLastModifiedTime(FileTime.from(monthOld))
+        provider.extractInitScripts(listOf("task-out"))
+        assertTrue(path.getLastModifiedTime().toInstant().isAfter(Instant.now().minus(Duration.ofMinutes(1))))
+
+        path.deleteExisting()
+        assertEquals(listOf(path), provider.extractInitScripts(listOf("task-out")))
+        assertTrue(path.exists())
     }
 
     @Test

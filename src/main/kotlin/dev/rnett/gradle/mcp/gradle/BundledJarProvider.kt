@@ -2,28 +2,17 @@ package dev.rnett.gradle.mcp.gradle
 
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.hash
-import org.slf4j.LoggerFactory
-import java.nio.file.Files
+import dev.rnett.gradle.mcp.unpackFile
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import kotlin.io.path.Path
 import kotlin.io.path.absolute
-import kotlin.io.path.createDirectories
-import kotlin.io.path.exists
-import kotlin.io.path.writeBytes
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 interface BundledJarProvider {
     fun extractAllJars(): List<Path>
     fun extractJar(resourceName: String): Path
 }
 
-open class DefaultBundledJarProvider(
-    private val workingDir: Path = Path(System.getProperty("user.home"), ".gradle-mcp").absolute()
-) : BundledJarProvider {
-
-    private val jarsDir = workingDir.resolve("jars")
+/** Unpacks the bundled jars into [jarsDir], named by their content hash. */
+open class DefaultBundledJarProvider(private val jarsDir: Path) : BundledJarProvider {
 
     private fun listJars(): List<String> {
         return BuildConfig.BUNDLED_JARS.split(",").filter { it.isNotBlank() }
@@ -37,48 +26,20 @@ open class DefaultBundledJarProvider(
         return listJars().map { extractJar(it) }
     }
 
-    companion object {
-        private val LOGGER = LoggerFactory.getLogger(DefaultBundledJarProvider::class.java)
-    }
-
     /**
-     * Extracts a bundled JAR from resources to the working directory.
+     * Extracts a bundled JAR from resources to [jarsDir] and marks it used.
      * Returns the absolute path to the extracted JAR.
      */
-    @OptIn(ExperimentalUuidApi::class)
     override fun extractJar(resourceName: String): Path {
-        jarsDir.createDirectories()
-
         val inputStream = this::class.java.classLoader.getResourceAsStream(resourceName)
             ?: throw IllegalArgumentException("Resource not found: $resourceName")
 
-        val bytes = inputStream.readAllBytes()
+        val bytes = inputStream.use { it.readAllBytes() }
         val hash = bytes.hash()
         val extension = resourceName.substringAfterLast(".", "jar")
         val baseName = resourceName.substringBeforeLast(".").replace("/", "-").replace("\\", "-")
-        val targetFileName = "$baseName-$hash.$extension"
-        val targetPath = jarsDir.resolve(targetFileName)
+        val targetPath = jarsDir.resolve("$baseName-$hash.$extension")
 
-        if (!targetPath.exists()) {
-            val tempPath = targetPath.resolveSibling("${targetPath.fileName}.tmp.${Uuid.random()}")
-            try {
-                tempPath.writeBytes(bytes)
-                Files.move(tempPath, targetPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                LOGGER.info("Extracted bundled jar $resourceName to $targetPath")
-            } catch (e: Exception) {
-                if (targetPath.exists()) {
-                    LOGGER.debug("Bundled jar {} already exists at {} (written by another process/thread)", resourceName, targetPath)
-                } else {
-                    LOGGER.warn("Failed to extract bundled jar $resourceName", e)
-                    throw e
-                }
-            } finally {
-                Files.deleteIfExists(tempPath)
-            }
-        } else {
-            LOGGER.debug("Bundled jar {} already exists at {}", resourceName, targetPath)
-        }
-
-        return targetPath.absolute()
+        return unpackFile(targetPath, bytes).absolute()
     }
 }

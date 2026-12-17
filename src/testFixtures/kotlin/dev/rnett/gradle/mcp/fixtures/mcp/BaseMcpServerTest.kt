@@ -14,11 +14,7 @@ import dev.rnett.gradle.mcp.dependencies.gradle.docs.GradleDocsService
 import dev.rnett.gradle.mcp.fixtures.SharedTestInfrastructure
 import dev.rnett.gradle.mcp.fixtures.dependencies.NoJdkSourceService
 import dev.rnett.gradle.mcp.gradle.BuildManager
-import dev.rnett.gradle.mcp.gradle.BundledJarProvider
-import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
-import dev.rnett.gradle.mcp.gradle.DefaultInitScriptProvider
 import dev.rnett.gradle.mcp.gradle.GradleProvider
-import dev.rnett.gradle.mcp.gradle.InitScriptProvider
 import dev.rnett.gradle.mcp.maven.DepsDevService
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.config.MapApplicationConfig
@@ -72,12 +68,6 @@ abstract class BaseMcpServerTest {
 
     /** Overrides only test boundaries; all other definitions come from [DI.createModule]. */
     protected open fun createTestModule(): Module = module {
-        single<InitScriptProvider> {
-            DefaultInitScriptProvider(SharedTestInfrastructure.sharedWorkingDir.resolve("init-scripts"))
-        }
-        single<BundledJarProvider> {
-            DefaultBundledJarProvider(SharedTestInfrastructure.sharedWorkingDir.resolve("jars"))
-        }
         single { buildManager }
         single { GradleMcpEnvironment(SharedTestInfrastructure.sharedMcpWorkingDir) }
         single<GradleVersionService> { TestGradleVersionService() }

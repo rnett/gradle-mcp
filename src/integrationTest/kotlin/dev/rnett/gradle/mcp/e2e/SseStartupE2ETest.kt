@@ -13,11 +13,16 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import kotlin.random.Random
 import kotlin.test.assertTrue
 
 
 class SseStartupE2ETest {
+
+    @TempDir
+    lateinit var home: Path
 
     @AfterEach
     fun cleanup() {
@@ -25,7 +30,7 @@ class SseStartupE2ETest {
 
     @OptIn(DelicateCoroutinesApi::class)
     @Test
-    suspend fun `application starts with sse transport and client can initialize`() {
+    suspend fun `application starts with sse transport and client can initialize`() = withUserHome(home) {
         coroutineScope {
             val port = Random.nextInt(6300, 6600)
 

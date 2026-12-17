@@ -116,8 +116,8 @@ object DI {
     fun createModule(config: ApplicationConfig, sharedServer: Boolean = false): Module = module {
         single { config }
         single { json }
-        single { DefaultInitScriptProvider() } bind InitScriptProvider::class
-        single { DefaultBundledJarProvider() } bind BundledJarProvider::class
+        single { DefaultInitScriptProvider(get<GradleMcpEnvironment>().initScriptsDir) } bind InitScriptProvider::class
+        single { DefaultBundledJarProvider(get<GradleMcpEnvironment>().jarsDir) } bind BundledJarProvider::class
         single { createHttpClient(get()) } onClose { it?.close() }
         single { GradleMcpEnvironment.fromEnv() }
         single<EnvProvider> { DefaultEnvProvider }
@@ -134,7 +134,10 @@ object DI {
         single<GradleDependencyService> { DefaultGradleDependencyService(get()) }
         single<DepsDevService> { DefaultDepsDevService(get()) }
 
-        single { ParserDownloader(get(), BuildConfig.TREE_SITTER_LANGUAGE_PACK_VERSION) }
+        single {
+            val version = BuildConfig.TREE_SITTER_LANGUAGE_PACK_VERSION
+            ParserDownloader(get(), version, get<GradleMcpEnvironment>().parserLibsDir(version))
+        }
         single { TreeSitterLanguageProvider(get()) }
         single { TreeSitterDeclarationExtractor(get()) }
         single<SearchProvider>(SearchProviderQualifiers.DECLARATIONS) { DeclarationSearch(get()) }
@@ -151,7 +154,7 @@ object DI {
         single { BuildManager() }
         single<GradleConnectionService> { DefaultGradleConnectionService() } onClose { it?.close() }
         single { DaemonJvmSelector() }
-        single<BuildExecutionService> { DefaultBuildExecutionService(envProvider = get(), daemonJvmSelector = get()) }
+        single<BuildExecutionService> { DefaultBuildExecutionService(envProvider = get(), initScriptProvider = get(), daemonJvmSelector = get()) }
         single<GradleProvider> {
             DefaultGradleProvider(
                 connectionService = get(),

@@ -252,6 +252,8 @@ tasks.withType<Test>().configureEach {
     jvmArgs("--add-modules", "jdk.incubator.vector")
     useJUnitPlatform()
     systemProperty("GRADLE_MCP_LOG_DIR", layout.buildDirectory.dir("test-logs").get().asFile.absolutePath)
+    // Keeps what tests unpack, and the cleanup a started server runs, out of the developer's own working directory.
+    environment("GRADLE_MCP_WORKING_DIR", layout.buildDirectory.dir("test-mcp-working-dir").get().asFile.absolutePath)
     systemProperty("GRADLE_MCP_TEST_SHARED_DISTS_DIR", layout.buildDirectory.dir("test-shared-gradle-dists").get().asFile.absolutePath)
     systemProperty("docs.updateSnapshots", System.getProperty("docs.updateSnapshots"))
     // EnvProviderTest reads this back through the system's shell.

@@ -30,6 +30,7 @@ import org.slf4j.MDC
 import java.lang.management.ManagementFactory
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlin.io.path.Path
 import kotlin.coroutines.suspendCoroutine
 
 sealed class Transport(val name: String) {
@@ -157,6 +158,8 @@ class Application(val args: Array<String>, val transport: Transport) {
                 // Construct the server eagerly at startup for all transports so the bounded latest-stable-version
                 // resolution runs before any request arrives and never on Netty threads.
                 resolveServer(this@Application)
+                // Before the transport starts, so no call of this process can be using a file the sweep removes.
+                removeUnusedServerFiles(Path(System.getProperty("user.home")), koinContext.get<GradleMcpEnvironment>())
                 transport.start(this@Application, wait)
             } catch (t: Throwable) {
                 LOGGER.error("Fatal uncaught error", t)

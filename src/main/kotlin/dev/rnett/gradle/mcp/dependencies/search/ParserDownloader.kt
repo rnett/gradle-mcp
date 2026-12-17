@@ -2,6 +2,7 @@ package dev.rnett.gradle.mcp.dependencies.search
 
 import com.github.luben.zstd.ZstdInputStream
 import dev.rnett.gradle.mcp.BuildConfig
+import dev.rnett.gradle.mcp.GradleMcpEnvironment
 import dev.rnett.gradle.mcp.utils.FileLockManager
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeoutConfig
@@ -56,7 +57,7 @@ data class LanguageInfo(
 class ParserDownloader(
     private val httpClient: HttpClient,
     private val version: String = BuildConfig.TREE_SITTER_LANGUAGE_PACK_VERSION,
-    private val cacheDirOverride: Path? = null
+    private val cacheDir: Path = GradleMcpEnvironment.fromEnv().parserLibsDir(version)
 ) {
     init {
         require(version.matches(Regex("""^v?\d+\.\d+\.\d+.*$"""))) { "Invalid version format." }
@@ -67,10 +68,6 @@ class ParserDownloader(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val manifestDeferred: Deferred<ParserManifest> = scope.async {
         fetchManifest()
-    }
-
-    private val cacheDir: Path by lazy {
-        cacheDirOverride ?: Path.of(System.getProperty("user.home"), ".gradle-mcp", "cache", "tree-sitter-language-pack", "v$version", "libs")
     }
 
     suspend fun ensureLanguage(name: String): Path = withContext(Dispatchers.IO) {

@@ -64,6 +64,15 @@ fun ByteArray.hash(): String {
 data class GradleMcpEnvironment(val workingDir: Path) {
     val cacheDir: Path = workingDir.resolve("cache")
 
+    /** Where the server unpacks its bundled jars; see [unpackFile]. */
+    val jarsDir: Path = workingDir.resolve("jars")
+
+    /** Where the server unpacks its init scripts; see [unpackFile]. */
+    val initScriptsDir: Path = workingDir.resolve("init-scripts")
+
+    /** Where the source tools keep the tree-sitter parser libraries of language pack [version]. */
+    fun parserLibsDir(version: String): Path = cacheDir.resolve("tree-sitter-language-pack").resolve("v$version").resolve("libs")
+
     init {
         cacheDir.toFile().mkdirs()
     }

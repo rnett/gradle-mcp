@@ -5,6 +5,7 @@ package dev.rnett.gradle.mcp.gradle.build
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.DefaultInitScriptProvider
+import dev.rnett.gradle.mcp.gradle.InitScriptProvider
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleStdoutWriter
 import dev.rnett.gradle.mcp.gradle.LineEmittingWriter
@@ -63,7 +64,7 @@ interface BuildExecutionService {
 
 class DefaultBuildExecutionService(
     private val envProvider: EnvProvider,
-    private val initScriptProvider: DefaultInitScriptProvider = DefaultInitScriptProvider(),
+    private val initScriptProvider: InitScriptProvider = DefaultInitScriptProvider(),
     private val daemonJvmSelector: DaemonJvmSelector = DaemonJvmSelector()
 ) : BuildExecutionService {
 

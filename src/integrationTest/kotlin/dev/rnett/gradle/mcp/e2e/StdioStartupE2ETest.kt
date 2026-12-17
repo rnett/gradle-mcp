@@ -15,7 +15,9 @@ import kotlinx.io.asSource
 import kotlinx.io.buffered
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.PipedInputStream
+import java.nio.file.Path
 import java.io.PipedOutputStream
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -23,12 +25,19 @@ import kotlin.time.Duration.Companion.seconds
 
 class StdioStartupE2ETest {
 
+    @TempDir
+    lateinit var home: Path
+
     @AfterEach
     fun cleanup() {
     }
 
     @Test
     fun `application starts with stdio transport and client can initialize`() = runBlocking {
+        withUserHome(home) { startAndInitialize() }
+    }
+
+    private suspend fun startAndInitialize() {
         withTimeout(10.seconds) {
             val serverInReader = PipedInputStream()
             val clientOutWriter = PipedOutputStream(serverInReader)
@@ -42,8 +51,8 @@ class StdioStartupE2ETest {
             val clientIn = clientInReader.asSource().buffered()
             val clientOut = clientOutWriter.asSink().buffered()
 
-            // Disable logback status messages to stdout, but allow to file
-            System.setProperty("logback.statusListenerClass", "dev.rnett.gradle.mcp.logging.FileStatusListener")
+            // Keep logback's status messages off stdout, which carries the transport
+            System.setProperty("logback.statusListenerClass", "dev.rnett.gradle.mcp.logging.StderrStatusListener")
 
             val application = Application(emptyArray(), Transport.Stdio(serverIn, serverOut))
             try {

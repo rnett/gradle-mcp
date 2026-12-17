@@ -121,7 +121,7 @@ class ParserDownloaderSecurityTest {
         }
 
         val httpClient = HttpClient(mockEngine)
-        val downloader = ParserDownloader(httpClient, version, cacheDirOverride = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
+        val downloader = ParserDownloader(httpClient, version, cacheDir = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
 
         // 1. Setup corrupted file
         val libsDir = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs")
@@ -181,7 +181,7 @@ class ParserDownloaderSecurityTest {
         }
 
         val httpClient = HttpClient(mockEngine)
-        val downloader = ParserDownloader(httpClient, version, cacheDirOverride = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
+        val downloader = ParserDownloader(httpClient, version, cacheDir = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
 
         val libsDir = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs")
         libsDir.createDirectories()
@@ -229,7 +229,7 @@ class ParserDownloaderSecurityTest {
                 respond(bundleBytes, HttpStatusCode.OK)
             }
         }
-        val downloader = ParserDownloader(HttpClient(mockEngine), version, cacheDirOverride = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
+        val downloader = ParserDownloader(HttpClient(mockEngine), version, cacheDir = tempDir.resolve("mcp/cache/tree-sitter-language-pack/v$version/libs"))
 
         val result = downloader.ensureLanguage("java")
 

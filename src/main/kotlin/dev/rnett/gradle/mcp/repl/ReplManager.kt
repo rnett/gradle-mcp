@@ -3,7 +3,6 @@ package dev.rnett.gradle.mcp.repl
 import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.BundledJarProvider
-import dev.rnett.gradle.mcp.gradle.DefaultBundledJarProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,7 +105,7 @@ interface ReplManager : AutoCloseable {
  * Implements Step 4 of the REPL implementation plan.
  */
 class DefaultReplManager(
-    private val bundledJarProvider: BundledJarProvider = DefaultBundledJarProvider()
+    private val bundledJarProvider: BundledJarProvider
 ) : ReplManager {
     private val sessions = ConcurrentHashMap<String, ReplSessionState>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

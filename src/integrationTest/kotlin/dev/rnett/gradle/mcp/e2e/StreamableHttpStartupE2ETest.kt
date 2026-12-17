@@ -7,7 +7,9 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.net.URI
+import java.nio.file.Path
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -18,13 +20,16 @@ import kotlin.test.fail
 
 class StreamableHttpStartupE2ETest {
 
+    @TempDir
+    lateinit var home: Path
+
     @AfterEach
     fun cleanup() {
     }
 
     @OptIn(DelicateCoroutinesApi::class)
     @Test
-    suspend fun `application starts with streamable-http transport and accepts JSON-RPC initialize`() {
+    suspend fun `application starts with streamable-http transport and accepts JSON-RPC initialize`() = withUserHome(home) {
         coroutineScope {
             val port = Random.nextInt(6300, 6600)
 

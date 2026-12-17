@@ -85,7 +85,7 @@ class DefaultGradleProvider(
     constructor(
         buildManager: BuildManager,
         envProvider: EnvProvider = DefaultEnvProvider,
-        initScriptProvider: DefaultInitScriptProvider = DefaultInitScriptProvider(),
+        initScriptProvider: InitScriptProvider = DefaultInitScriptProvider(),
         gradleUserHome: Path? = null
     ) : this(
         DefaultGradleConnectionService(gradleUserHome),
