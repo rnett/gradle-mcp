@@ -102,4 +102,14 @@ class MarkdownServiceTest {
         val result = service.convertHtml(html)
         assertEquals("# Title\n\nContent\n", result)
     }
+
+    @Test
+    fun `convertHtml keeps dashes, ellipses and curly quotes as written`() {
+        val service = DefaultMarkdownService()
+        val text = "a — b – c … “q” ‘x’"
+
+        assertEquals("```kotlin\n$text\n```", service.convertHtml("<pre><code class=\"language-kotlin\">$text</code></pre>").trim())
+        assertEquals("`$text`", service.convertHtml("<p><code>$text</code></p>").trim())
+        assertEquals(text, service.convertHtml("<p>$text</p>").trim())
+    }
 }

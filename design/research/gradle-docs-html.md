@@ -10,7 +10,8 @@ Established by converting minimal snippets through `DefaultMarkdownService.conve
 - **Heading ids.** An `id` on the heading, an empty `<a name>` or `<a id>` inside it before the text, and a `<section id>` around it all come out as ` {#id}` at the end of the heading line, which fragments resolve by. Two forms don't: an `<a href id>` wrapping the text gives `## [Text](#x){#x}` with no space before `{#`, and an `<a name>` that is the heading's only child before the text gives `# {#x}Text`.
 - **Anchors outside headings** (an `<a name>` before an `<h3>`, an `<a id>` before a table row) come out as bare `{#id}` text, attached to nothing.
 - **Headings inside list items** (javadoc's layout lists) come out indented, so they aren't Markdown headings at all.
-- Inside `<pre><code>`, an em-dash becomes `---`; code blocks inside table cells are flattened into the one table row.
+- **Typography.** By default flexmark writes em-dashes, en-dashes, ellipses and curly quotes back as `---`, `--`, `...` and straight quotes, in prose, inline code and code blocks alike; its `TYPOGRAPHIC_SMARTS` and `TYPOGRAPHIC_QUOTES` options, which the server turns off, do this (checked 2026-12-16).
+- Code blocks inside table cells are flattened into the one table row.
 
 ## Eras, by kind of doc
 

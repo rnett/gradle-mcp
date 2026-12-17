@@ -34,7 +34,7 @@ import kotlin.io.path.writeText
  * Bump on every change to how docs pages are converted or indexed: a version on disk whose `index/.done` records a lower one is
  * converted again from its kept archive on its next use.
  */
-internal const val DOCS_FORMAT_VERSION = 1
+internal const val DOCS_FORMAT_VERSION = 2
 
 private const val FORMAT_PREFIX = "format="
 

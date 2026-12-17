@@ -66,7 +66,7 @@ Gradle provides a [set of features and abstractions](userguide/java_testing.html
 
 When testing using [JUnit Platform](https://junit.org/), Gradle can now discover and execute tests that are not defined in classes.
 
-JUnit Platform [`TestEngine`s](https://docs.junit.org/current/advanced-topics/engines.html) can discover and execute tests in arbitrary formats, extending testing beyond the confines of JVM classes. In this release, tests can be defined in any format supported by the configured `TestEngine`. Gradle no longer requires a test class to be present to "unlock" test execution.
+JUnit Platform [`TestEngine`s](https://docs.junit.org/current/advanced-topics/engines.html) can discover and execute tests in arbitrary formats, extending testing beyond the confines of JVM classes. In this release, tests can be defined in any format supported by the configured `TestEngine`. Gradle no longer requires a test class to be present to “unlock” test execution.
 
 For example, this library project structure doesn't use typical class-based testing, but instead uses XML test definitions understood by a custom `TestEngine`:
 
@@ -132,7 +132,7 @@ testing.suites.named("test", JvmTestSuite::class) {
 
 #### [Additional test data capture](#additional-test-data-capture) {#additional-test-data-capture}
 
-During test execution, JUnit Platform tests can emit additional data such as file attachments or arbitrary key--value pairs using the [TestReporter API](https://docs.junit.org/current/api/org.junit.jupiter.api/org/junit/jupiter/api/TestReporter.html).
+During test execution, JUnit Platform tests can emit additional data such as file attachments or arbitrary key–value pairs using the [TestReporter API](https://docs.junit.org/current/api/org.junit.jupiter.api/org/junit/jupiter/api/TestReporter.html).
 
 This data can include metadata about the tests or their environment, or files used or generated during testing, such as screenshots.
 
@@ -151,7 +151,7 @@ Gradle now captures this metadata and integrates it directly into both the HTML 
 
 When a test publishes data, the HTML report now features two additional tabs alongside the standard `stdout` and `stderr`:
 
-* **Data**: Displays custom key--value entries.
+* **Data**: Displays custom key–value entries.
 * **Attachments**: Provides links to any published file attachments.
 
 To ensure compatibility with CI/CD pipelines, this data is represented in the XML output as follows:
@@ -191,7 +191,7 @@ Gradle provides an intuitive [command-line interface](userguide/command_line_int
 
 #### [Enhanced terminal progress bars](#enhanced-terminal-progress-bars) {#enhanced-terminal-progress-bars}
 
-Gradle's [command-line interface](userguide/command_line_interface.html) has been updated with progress bars that offer enhanced compatibility for modern terminals:
+Gradle’s [command-line interface](userguide/command_line_interface.html) has been updated with progress bars that offer enhanced compatibility for modern terminals:
 
 * **Ligature-Safe Rendering:** Progress bars no longer interfere with ligature fonts, ensuring a clean visual experience.
 * **Unicode Support:** High-resolution Unicode characters are now used for rendering whenever the terminal supports them.
@@ -263,7 +263,7 @@ For more details on setup, see the [Wrapper documentation](userguide/gradle_wrap
 
 #### [Daemon logging improvements](#daemon-logging-improvements) {#daemon-logging-improvements}
 
-The [Gradle Daemon](userguide/gradle_daemon.html) is a long-lived, persistent process that runs in the background and hosts Gradle's execution engine. It dramatically reduces build times using caching, runtime optimizations, and eliminating JVM startup overhead.
+The [Gradle Daemon](userguide/gradle_daemon.html) is a long-lived, persistent process that runs in the background and hosts Gradle’s execution engine. It dramatically reduces build times using caching, runtime optimizations, and eliminating JVM startup overhead.
 
 Gradle Daemon logs older than 14 days are now automatically cleaned up when the daemon shuts down, eliminating the need for manual cleanup.
 

@@ -116,8 +116,8 @@ $ gradle :exampleTask --exampleOption=exampleValue
 
 #### [Disambiguate task options from built-in options](#disambiguate_task_options_from_built_in_options) {#disambiguate_task_options_from_built_in_options}
 
-Gradle does not prevent tasks from registering options that conflict with Gradle's built-in options, like `--profile` or `--help`.  
-You can fix conflicting task options from Gradle's built-in options with a `--` delimiter before the task name in the command:  
+Gradle does not prevent tasks from registering options that conflict with Gradle’s built-in options, like `--profile` or `--help`.  
+You can fix conflicting task options from Gradle’s built-in options with a `--` delimiter before the task name in the command:  
 
 ```bash
 $ gradle [--built-in-option-name...] -- [taskName...] [--task-option-name...]
@@ -219,7 +219,7 @@ BUILD SUCCESSFUL in 0s
 ```
 
 ![commandLineTutorialTasks](img/commandLineTutorialTasks.png)  
-You can see that the `test` task is not executed, even though the `dist` task depends on it. The `test` task's dependencies, such as `compileTest`, are not executed either. The dependencies of `test` that other tasks depend on, such as `compile`, are still executed.  
+You can see that the `test` task is not executed, even though the `dist` task depends on it. The `test` task’s dependencies, such as `compileTest`, are not executed either. The dependencies of `test` that other tasks depend on, such as `compile`, are still executed.  
 
 ### [Forcing tasks to execute](#sec:rerun_tasks) {#sec:rerun_tasks}
 
@@ -229,7 +229,7 @@ You can force Gradle to execute all tasks ignoring [up-to-date checks](increment
 $ ./gradlew test --rerun-tasks
 ```
 
-This will force `test` and *all* task dependencies of `test` to execute. It is similar to running `gradle clean test`, but without the build's generated output being deleted.  
+This will force `test` and *all* task dependencies of `test` to execute. It is similar to running `gradle clean test`, but without the build’s generated output being deleted.  
 Alternatively, you can tell Gradle to rerun a specific task using the `--rerun` built-in [task option](#sec:task_options).  
 
 ### [Continue the build after a task failure](#sec:continue_build_on_failure) {#sec:continue_build_on_failure}
@@ -249,7 +249,7 @@ For example, tests do not run if there is a compilation error in the code under 
 
 ### [Name abbreviation](#sec:name_abbreviation) {#sec:name_abbreviation}
 
-When you specify tasks on the command-line, you don't have to provide the full name of the task. You can provide enough of the task name to identify the task uniquely. For example, it is likely `gradle che` is enough for Gradle to identify the `check` task.  
+When you specify tasks on the command-line, you don’t have to provide the full name of the task. You can provide enough of the task name to identify the task uniquely. For example, it is likely `gradle che` is enough for Gradle to identify the `check` task.  
 The same applies to project names. You can execute the `check` task in the `library` subproject with the `gradle lib:che` command.  
 You can use [camel case](https://en.wikipedia.org/wiki/Camel_case) patterns for more complex abbreviations. These patterns are expanded to match camel case and [kebab case](https://en.wikipedia.org/wiki/Kebab_case) names. For example, the pattern `foBa` (or `fB`) matches `fooBar` and `foo-bar`.  
 More concretely, you can run the `compileTest` task in the `my-awesome-library` subproject with the command `gradle mAL:cT`.  
@@ -319,7 +319,7 @@ $ ./gradlew clean
 
 ## [Project reporting](#sec:command_line_project_reporting) {#sec:command_line_project_reporting}
 
-Gradle provides several built-in tasks which show particular details of your build. This can be useful for understanding your build's structure and dependencies, as well as debugging problems.  
+Gradle provides several built-in tasks which show particular details of your build. This can be useful for understanding your build’s structure and dependencies, as well as debugging problems.  
 
 ### [Listing projects](#listing_projects) {#listing_projects}
 
@@ -340,7 +340,7 @@ $ ./gradlew tasks
 ```
 
 By default, this report shows only those tasks assigned to a task group.  
-Groups (such as verification, publishing, help, build...​) are available as the header of each section when listing tasks:  
+Groups (such as verification, publishing, help, build…​) are available as the header of each section when listing tasks:  
 
 ```text
 > Task :tasks
@@ -728,7 +728,7 @@ Set to `verbose` to enable color and other rich output like `rich` with output t
 
 ### [Showing or hiding warnings](#sec:command_line_warnings) {#sec:command_line_warnings}
 
-By default, Gradle won't display all warnings (e.g. deprecation warnings). Instead, Gradle will collect them and render a summary at the end of the build like:  
+By default, Gradle won’t display all warnings (e.g. deprecation warnings). Instead, Gradle will collect them and render a summary at the end of the build like:  
 
 ```text
 Deprecated Gradle features were used in this build, making it incompatible with Gradle 5.0.
@@ -753,7 +753,7 @@ Set to `none` to suppress all warnings, including the summary at the end of the 
 
 ### [Rich console](#sec:rich_console) {#sec:rich_console}
 
-Gradle's rich console displays extra information while builds are running.  
+Gradle’s rich console displays extra information while builds are running.  
 ![Gradle Rich Console](img/rich-cli.png)  
 Features:  
 * Progress bar and timer visually describe the overall status
@@ -851,7 +851,7 @@ You can [customize](build_environment.html#build_environment) many aspects of bu
 
 `-g`, `--gradle-user-home`
 
-:   Specifies the Gradle User Home directory. The default is the `.gradle` directory in the user's home directory.
+:   Specifies the Gradle User Home directory. The default is the `.gradle` directory in the user’s home directory.
 
 
 `-p`, `--project-dir`

@@ -40,6 +40,9 @@ class DefaultMarkdownService(private val client: HttpClient = HttpClient()) : Ma
         val options = MutableDataSet()
         options.set(FlexmarkHtmlConverter.OUTPUT_ATTRIBUTES_ID, true)
         options.set(FlexmarkHtmlConverter.SETEXT_HEADINGS, false)
+        // On by default, they write dashes, ellipses and curly quotes back as `---`, `...` and `"`, inside code too.
+        options.set(FlexmarkHtmlConverter.TYPOGRAPHIC_QUOTES, false)
+        options.set(FlexmarkHtmlConverter.TYPOGRAPHIC_SMARTS, false)
 
         val converter = FlexmarkHtmlConverter.builder(options).build()
         return converter.convert(html)

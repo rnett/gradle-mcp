@@ -3,8 +3,8 @@
 version 9.4.0  
 Contents
 
-* [What you'll build](#what_youll_build)
-* [What you'll need](#what_youll_need)
+* [What you’ll build](#what_youll_build)
+* [What you’ll need](#what_youll_need)
 * [Create a project folder](#create_a_project_folder)
 * [Run the init task](#run_the_init_task)
 * [Review the project files](#review_the_project_files)
@@ -22,11 +22,11 @@ Contents
 
 This guide demonstrates how to create a Java application with Gradle using `gradle init`. You can follow the guide step-by-step to create a new project from scratch or download the complete sample project using the links above.  
 
-## [What you'll build](#what_youll_build) {#what_youll_build}
+## [What you’ll build](#what_youll_build) {#what_youll_build}
 
-You'll generate a Java application that follows Gradle's conventions.  
+You’ll generate a Java application that follows Gradle’s conventions.  
 
-## [What you'll need](#what_youll_need) {#what_youll_need}
+## [What you’ll need](#what_youll_need) {#what_youll_need}
 
 * A text editor or IDE - for example [IntelliJ IDEA](https://www.jetbrains.com/idea/download/)
 
@@ -169,9 +169,9 @@ rootProject.name = 'demo'
 include('app')
 ```
 
-* `rootProject.name` assigns a name to the build, which overrides the default behavior of naming the build after the directory it's in. It's recommended to set a fixed name as the folder might change if the project is shared - e.g. as root of a Git repository.
+* `rootProject.name` assigns a name to the build, which overrides the default behavior of naming the build after the directory it’s in. It’s recommended to set a fixed name as the folder might change if the project is shared - e.g. as root of a Git repository.
 
-* `include("app")` defines that the build consists of one subproject called `app` that contains the actual code and build logic. More subprojects can be added by additional `include(...​)` statements.
+* `include("app")` defines that the build consists of one subproject called `app` that contains the actual code and build logic. More subprojects can be added by additional `include(…​)` statements.
 
 Our build contains one subproject called `app` that represents the Java application we are building. It is configured in the `app/build.gradle(.kts)` file:  
 app/build.gradle.kts  
@@ -333,7 +333,7 @@ Click the link and explore which tasks where executed, which dependencies where 
 
 ## [Summary](#summary) {#summary}
 
-That's it! You've now successfully configured and built a Java application project with Gradle. You've learned how to:  
+That’s it! You’ve now successfully configured and built a Java application project with Gradle. You’ve learned how to:  
 * Initialize a project that produces a Java application
 
 * Run the build and view the test report
