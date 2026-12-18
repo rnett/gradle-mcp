@@ -80,6 +80,15 @@ jbang run --fresh dev.rnett.gradle-mcp:gradle-mcp:+
 }
 ```
 
+To stay on one release, put its version in place of `+`, from the [releases page](https://github.com/rnett/gradle-mcp/releases).
+`--fresh` only makes jbang check for something newer, so a fixed version doesn't need it.
+The same args go in the MCP config above.
+The `gradle-mcp@rnett` alias always runs the newest release and can't be pinned.
+
+```shell
+jbang run dev.rnett.gradle-mcp:gradle-mcp:<version>
+```
+
 For Codex, the same server goes in `~/.codex/config.toml`:
 
 ```toml

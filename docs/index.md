@@ -53,6 +53,15 @@ jbang run --fresh \
   dev.rnett.gradle-mcp:gradle-mcp:+
 ```
 
+To stay on one release, put its version in place of `+`, from the [releases page](https://github.com/rnett/gradle-mcp/releases).
+`--fresh` only makes jbang check for something newer, so a fixed version doesn't need it.
+The same args go in an MCP config entry, and the `jbang alias add` and `jbang app install` forms below take a version in place of `+` the same way.
+The `gradle-mcp@rnett` alias always runs the newest release and can't be pinned.
+
+```shell
+jbang run dev.rnett.gradle-mcp:gradle-mcp:<version>
+```
+
 You can add an alias to make invoking it easier:
 
 ```shell
@@ -100,8 +109,11 @@ env_vars = ["JAVA_HOME", "GRADLE_USER_HOME"]
 Codex passes a server only a few of its own environment variables, so add to `env_vars` any other variable your builds read, such as an Android SDK path, a proxy, or a credential a build script reads.
 `env_vars` copies a variable from Codex's own environment; `env` sets a literal value and doesn't expand `${...}`, so a default project root goes in `env` as a path: `env = { GRADLE_MCP_PROJECT_ROOT = "/path/to/project" }`.
 
+[//]: # (@formatter:off)
 !!! tip "CDS Issues"
-If you experience errors related to CDS (Class Data Sharing), typically caused by native JVMTI agents from security software (e.g., SentinelOne), you can disable it by adding `--no-cds` to the `jbang` command.
+    If you experience errors related to CDS (Class Data Sharing), typically caused by native JVMTI agents from security software (e.g., SentinelOne), you can disable it by adding `--no-cds` to the `jbang` command.
+
+[//]: # (@formatter:on)
 
 The `GRADLE_MCP_PROJECT_ROOT` environment variable can provide the default Gradle project root when a tool call omits `projectRoot`.
 
