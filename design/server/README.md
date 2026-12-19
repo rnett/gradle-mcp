@@ -17,7 +17,7 @@ The **developer** sets it up: one entry in their MCP client's config, a default 
 - The developer can run one server that several clients and agents use at once, each on its own project.
 - A developer who needs to stay on one release can name it in the install line.
 - The developer can find the server's log when a call goes wrong, and choose where the log and the caches live.
-- An agent learns as it connects to use these tools for Gradle work rather than the shell, and which Gradle release is current, and is told when the server couldn't check and is using its own version instead.
+- An agent learns as it connects to use these tools for Gradle work rather than the shell, and which Gradle release is current, and is told when the server couldn't check and is using its own version instead. An agent whose client doesn't show it the server's instructions learns the release from its first result instead.
 - An agent that leaves out the project root works on the developer's default project, and is told plainly when there is none.
 - An agent holding a Build ID or session from before the server restarted is told it no longer exists, and is never handed another build or session in its place.
 - The maintainer can ship a release that reaches developers at their next client restart, with no edit to the catalog or the install line.
@@ -45,7 +45,7 @@ The developer can set a default project root with `GRADLE_MCP_PROJECT_ROOT`, so 
 
 Builds, dependency reports and REPL sessions start from the server's environment unless the agent asks for another, so the server needs the variables the developer's builds read. Codex passes a server only a short list of its own, so the docs' Codex entry forwards `JAVA_HOME` and `GRADLE_USER_HOME` and says to add any other the developer's builds read, such as an SDK path, a proxy or a credential.
 
-When a client connects, the server's instructions tell the agent to use its tools for Gradle work rather than the shell, giving the reasons: results it can query, background builds it can wait on, and sources the shell can't reach. They also state the latest stable Gradle version, which the server looks up once at startup.
+When a client connects, the server's instructions tell the agent to use its tools for Gradle work rather than the shell, giving the reasons: results it can query, background builds it can wait on, and sources the shell can't reach. They also state the latest stable Gradle version, which the server looks up once at startup. Their first line says what the server is for, to use it rather than the shell, and the latest version, short enough to survive pi and Codex, which show only that line, cut to 250 characters. The first result of each session ends with the latest version too, for agents whose client didn't show the instructions, such as Antigravity's.
 
 Across every tool:
 

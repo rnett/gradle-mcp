@@ -4,7 +4,7 @@ import dev.rnett.gradle.mcp.BuildConfig
 import dev.rnett.gradle.mcp.DI
 import dev.rnett.gradle.mcp.GradleVersionService
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
-import dev.rnett.gradle.mcp.tools.latestStableGradleVersionInstructionsLine
+import dev.rnett.gradle.mcp.tools.latestGradleVersionSentence
 import dev.rnett.gradle.mcp.mcp.closeServer
 import dev.rnett.gradle.mcp.runCatchingExceptCancellation
 import io.modelcontextprotocol.kotlin.sdk.client.Client
@@ -143,8 +143,8 @@ class McpServerFixture(
     val server = DI.createServer(
         koin.get(),
         components,
-        latestGradleVersionInstructions = koin.getOrNull<GradleVersionService>()?.let { versionService ->
-            runBlocking { latestStableGradleVersionInstructionsLine(versionService.resolveLatestStable()) }
+        latestGradleVersion = koin.getOrNull<GradleVersionService>()?.let { versionService ->
+            runBlocking { latestGradleVersionSentence(versionService.resolveLatestStable()) }
         } ?: "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
         callBound = callBound
     )

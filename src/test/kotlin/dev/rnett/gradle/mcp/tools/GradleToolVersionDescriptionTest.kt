@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class GradleToolVersionDescriptionTest {
 
@@ -48,8 +49,8 @@ class GradleToolVersionDescriptionTest {
     }
 
     @Test
-    fun `instructions line truthfully describes a live resolution`() {
-        val line = latestStableGradleVersionInstructionsLine(
+    fun `version sentence truthfully describes a live resolution`() {
+        val line = latestGradleVersionSentence(
             LatestStableGradleVersion("9.99.99", Source.FETCHED_LIVE)
         )
 
@@ -57,8 +58,8 @@ class GradleToolVersionDescriptionTest {
     }
 
     @Test
-    fun `instructions line identifies the bundled version on fallback`() {
-        val line = latestStableGradleVersionInstructionsLine(
+    fun `version sentence identifies the bundled version on fallback`() {
+        val line = latestGradleVersionSentence(
             LatestStableGradleVersion("8.88.88", Source.BUNDLED_FALLBACK)
         )
 
@@ -66,12 +67,31 @@ class GradleToolVersionDescriptionTest {
     }
 
     @Test
+    fun `instructions first line fits 250 characters and ends with the version, live and fallback`() = runTest {
+        for (source in Source.entries) {
+            val sentence = latestGradleVersionSentence(LatestStableGradleVersion("10.12.3", source))
+            val firstLine = instructionsFor(sentence).substringBefore('\n')
+
+            assertTrue(firstLine.length <= 250, "First line is ${firstLine.length} characters for $source: $firstLine")
+            assertContains(firstLine, "rather than `./gradlew` or the shell")
+            assertTrue(firstLine.endsWith(" $sentence"), "First line should end with the version sentence for $source: $firstLine")
+        }
+    }
+
+    @Test
     fun `server instructions contain the injected latest version line`() = runTest {
         val sentinelLine = "<SENTINEL 9.99.99>"
+
+        val instructions = instructionsFor(sentinelLine)
+        assertContains(instructions, sentinelLine)
+        assertContains(instructions, "Use `gradle_docs` for official Gradle documentation")
+    }
+
+    private suspend fun instructionsFor(latestGradleVersion: String): String {
         val server = DI.createServer(
             DI.json,
             listOf(GradleDocsTools(mockk(relaxed = true), mockk(relaxed = true))),
-            latestGradleVersionInstructions = sentinelLine
+            latestGradleVersion = latestGradleVersion
         )
 
         val transports = ChannelTransport.createLinkedPair()
@@ -81,10 +101,7 @@ class GradleToolVersionDescriptionTest {
                 server.createSession(transports.serverTransport)
                 client.connect(transports.clientTransport)
             }
-
-            val instructions = client.serverInstructions.orEmpty()
-            assertContains(instructions, sentinelLine)
-            assertContains(instructions, "Use `gradle_docs` for official Gradle documentation")
+            return client.serverInstructions.orEmpty()
         } finally {
             withContext(Dispatchers.Default) {
                 runCatching { client.close() }

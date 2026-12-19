@@ -12,7 +12,9 @@ import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.client.ClientOptions
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.testing.ChannelTransport
+import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
+import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -21,6 +23,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -117,6 +120,12 @@ class LatestGradleVersionWiringE2ETest {
         assertFalse(gradle.contains("latest Gradle version"), "GRADLE description should not state the latest Gradle version")
         assertFalse(gradle.contains("9.99.99"), "GRADLE description should not hard-code the fetched live version")
         assertTrue(tools.none { it.name != ToolNames.GRADLE_DOCS && it.description.orEmpty().contains("9.99.99") })
+
+        // The same sentence ends the session's first result, for clients that don't show the instructions.
+        fun texts(result: CallToolResult) = result.content.map { (it as TextContent).text }
+        val firstResult = texts(client!!.callTool(ToolNames.QUERY_BUILD, emptyMap()))
+        assertEquals("The latest Gradle version is **9.99.99**.", firstResult.last().lines().first())
+        assertTrue(texts(client!!.callTool(ToolNames.QUERY_BUILD, emptyMap())).none { it.contains("9.99.99") })
     }
 
     @Test

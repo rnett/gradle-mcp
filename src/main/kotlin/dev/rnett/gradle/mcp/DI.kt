@@ -57,7 +57,7 @@ import dev.rnett.gradle.mcp.tools.GradleBuildLookupTools
 import dev.rnett.gradle.mcp.tools.GradleDocsTools
 import dev.rnett.gradle.mcp.tools.GradleExecutionTools
 import dev.rnett.gradle.mcp.tools.ReplTools
-import dev.rnett.gradle.mcp.tools.latestStableGradleVersionInstructionsLine
+import dev.rnett.gradle.mcp.tools.latestGradleVersionSentence
 import dev.rnett.gradle.mcp.tools.dependencies.DependencySearchTools
 import dev.rnett.gradle.mcp.tools.dependencies.DependencySourceTools
 import dev.rnett.gradle.mcp.tools.dependencies.GradleDependencyTools
@@ -85,6 +85,7 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 
 object DI {
@@ -197,13 +198,13 @@ object DI {
         single {
             val components: List<McpServerComponent> = get()
             val gradleVersionService: GradleVersionService = get()
-            val resolution = runBlocking { gradleVersionService.resolveLatestStable() }
+            val latestGradleVersion = latestGradleVersionSentence(runBlocking { gradleVersionService.resolveLatestStable() })
             createServer(
                 get(),
                 components,
-                latestGradleVersionInstructions = latestStableGradleVersionInstructionsLine(resolution),
+                latestGradleVersion = latestGradleVersion,
                 callBound = { clientCallBound(it, sharedServer) },
-                resultNote = InstalledSkillsCheck()::note
+                resultNote = resultNote(latestGradleVersion, InstalledSkillsCheck()::note)
             )
         }
     }
@@ -239,10 +240,30 @@ object DI {
         SkillTools()
     )
 
+    /**
+     * Ends the first result of each MCP session with [latestGradleVersion], for agents whose client doesn't show them the
+     * server instructions, such as Antigravity's, followed by [skillsNote]'s note when it has one.
+     */
+    fun resultNote(
+        latestGradleVersion: String,
+        skillsNote: (sessionId: String, arguments: JsonObject?) -> String?,
+    ): (sessionId: String, arguments: JsonObject?) -> String? {
+        val noted = ConcurrentHashMap.newKeySet<String>()
+        return { sessionId, arguments ->
+            listOfNotNull(latestGradleVersion.takeIf { noted.add(sessionId) }, skillsNote(sessionId, arguments))
+                .joinToString("\n")
+                .ifEmpty { null }
+        }
+    }
+
+    /**
+     * [latestGradleVersion] ends the instructions' first line, which pi and Codex show alone, cut at 250 characters,
+     * so that line has to stay under 250 with the longest version sentence.
+     */
     fun createServer(
         json: Json,
         components: List<McpServerComponent>,
-        latestGradleVersionInstructions: String = "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
+        latestGradleVersion: String = "The latest Gradle version is ${BuildConfig.GRADLE_VERSION}.",
         callBound: (clientName: String?) -> Duration? = { null },
         resultNote: (sessionId: String, arguments: JsonObject?) -> String? = { _, _ -> null },
     ): Server {
@@ -255,13 +276,14 @@ object DI {
                 enforceStrictCapabilities = false
             ),
             instructionsProvider = {
-                "This server runs Gradle builds and reads their results, the project's dependencies and their sources, and the Gradle docs. " +
-                    "Use its tools for Gradle work rather than `./gradlew` or the shell: a build's tasks, tests, failures and console can be queried by its Build ID afterwards, " +
+                "This server runs Gradle builds and reads their results, dependencies, sources and the Gradle docs. " +
+                    "Use it for Gradle work rather than `./gradlew` or the shell. " + latestGradleVersion +
+                    "\n\n" +
+                    "With its tools, a build's tasks, tests, failures and console can be queried by its Build ID afterwards, " +
                     "a background build can be waited on, and the sources of dependencies, plugins, the JDK and Gradle, which the shell can't reach, can be read and searched. " +
                     "Use `gradle` to run builds and `query_build` or `wait_build` for their progress and results. " +
                     "Use `inspect_dependencies` for the resolved dependency graph and updates, and `read_dependency_sources` and `search_dependency_sources` for dependency, plugin, JDK and Gradle sources. " +
-                    "Use `gradle_docs` for official Gradle documentation for the project's Gradle version, instead of a web search." +
-                    "\n\n" + latestGradleVersionInstructions
+                    "Use `gradle_docs` for official Gradle documentation for the project's Gradle version, instead of a web search."
             }
         ).apply {
             components.forEach { it.register(this, json, callBound, resultNote) }

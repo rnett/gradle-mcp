@@ -292,6 +292,58 @@ class McpSdkIntegrationTest {
     }
 
     @Test
+    fun `the latest version ends the first result of each session, before the stale skills note`(@TempDir home: Path) = runTest(timeout = 30.seconds) {
+        val skillsDir = home.resolve(".claude/skills/using-gradle").createDirectories()
+        skillsDir.resolve("SKILL.md").writeText(
+            "---\nname: using-gradle\ndescription: d\nmetadata:\n  author: https://github.com/rnett/gradle-mcp\n  version: \"1.5.0\"\n---\n"
+        )
+        val check = InstalledSkillsCheck(home, envProjectRoot = null) { mapOf("using-gradle" to listOf(1, 6, 0)) }
+        val version = "The latest Gradle version is **10.12.3**."
+        val component = object : McpServerComponent("noted", "noted") {
+            init {
+                tool<EmptyArgs, String>("quick", "returns immediately") { _, _ -> ToolCallResult("quick") }
+                tool<EmptyArgs, String>("exception", "exception") { _, _ -> error("expected failure") }
+            }
+        }
+        val server = server().also { component.register(it, DI.json, resultNote = DI.resultNote(version, check::note)) }
+        val first = client("first-session")
+        val second = client("second-session")
+        val firstTransports = ChannelTransport.createLinkedPair()
+        val secondTransports = ChannelTransport.createLinkedPair()
+
+        try {
+            withContext(Dispatchers.Default) {
+                server.createSession(firstTransports.serverTransport)
+                first.connect(firstTransports.clientTransport)
+                server.createSession(secondTransports.serverTransport)
+                second.connect(secondTransports.clientTransport)
+            }
+            suspend fun call(client: Client, name: String) = withContext(Dispatchers.Default) { client.callTool(name, emptyMap()) }
+            fun texts(result: io.modelcontextprotocol.kotlin.sdk.types.CallToolResult) = result.content.map { (it as TextContent).text }
+
+            val firstCall = texts(call(first, "quick"))
+            assertEquals("quick", firstCall.first())
+            val note = firstCall.last().lines()
+            assertEquals(version, note.first())
+            kotlin.test.assertContains(note.last(), "are older than this server's")
+            assertEquals(listOf("quick"), texts(call(first, "quick")))
+
+            val failed = call(second, "exception")
+            assertEquals(true, failed.isError)
+            kotlin.test.assertContains(texts(failed).first(), "expected failure")
+            assertEquals(version, texts(failed).last().lines().first())
+        } finally {
+            first.close()
+            second.close()
+            closeServer(server, listOf(component))
+            firstTransports.clientTransport.close()
+            firstTransports.serverTransport.close()
+            secondTransports.clientTransport.close()
+            secondTransports.serverTransport.close()
+        }
+    }
+
+    @Test
     fun `closeServer is SDK first sequential best effort and repeat safe`() = runTest(timeout = 30.seconds) {
         val order = CopyOnWriteArrayList<String>()
         val server = server().apply { onClose { order += "server" } }
