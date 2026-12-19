@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>Upgrading within Gradle 9.x.y</title>
+</head>
+<body class="book toc2 toc-left">
+<div class="site-layout">
+    <main class="main-content">
+        <div class="content">
+            <div class="chapter">
+<div id="header">
+<h1>Upgrading within Gradle 9.x.y</h1>
+<div class="details">
+<span id="revnumber">version 9.9.4</span>
+</div>
+</div>
+<div id="content">
+<div class="sect3">
+<h4 id="deprecated_get_properties"><a class="anchor" href="#deprecated_get_properties"></a><a class="link" href="#deprecated_get_properties">Deprecation of <code>getProperties()</code></a></h4>
+<div class="paragraph">
+<p>The following table shows common migration scenarios for project properties:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Before (deprecated)</th>
+<th class="tableblock halign-left valign-top">After (recommended)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
+<p>Accessing a single project property:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-kotlin" data-lang="kotlin">val value = project.properties["myProp"]</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-groovy" data-lang="groovy">def value = project.properties.myProp</code></pre>
+</div>
+</div></div></td>
+<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
+<p>Wire the provider as a task property for better Configuration Cache support:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-kotlin" data-lang="kotlin">val myProp: Provider&lt;String&gt; =
+    providers.gradleProperty("myProp")</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>If you need the value immediately:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-groovy" data-lang="groovy">def value = providers.gradleProperty("myProp")
+    .orNull</code></pre>
+</div>
+</div></div></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
+<p>Kotlin property delegation:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-kotlin" data-lang="kotlin">val myProp: String by project.properties</code></pre>
+</div>
+</div></div></td>
+<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
+<p>Get the project property directly:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-kotlin" data-lang="kotlin">val myProp = project.property("myProp") as String</code></pre>
+</div>
+</div></div></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect3">
+<h4 id="kotlin_dsl_delegated_properties"><a class="anchor" href="#kotlin_dsl_delegated_properties"></a><a class="link" href="#kotlin_dsl_delegated_properties">Deprecation of Kotlin DSL delegated properties</a></h4>
+<div class="paragraph">
+<p>Use the explicit API instead.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Legacy name</th>
+<th class="tableblock halign-left valign-top">New name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>org.gradle.unsafe.isolated-projects</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>org.gradle.isolated-projects</code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

@@ -11,7 +11,7 @@ Established by converting minimal snippets through `DefaultMarkdownService.conve
 - **Anchors outside headings** (an `<a name>` before an `<h3>`, an `<a id>` before a table row) come out as bare `{#id}` text, attached to nothing.
 - **Headings inside list items** (javadoc's layout lists) come out indented, so they aren't Markdown headings at all.
 - **Typography.** By default flexmark writes em-dashes, en-dashes, ellipses and curly quotes back as `---`, `--`, `...` and straight quotes, in prose, inline code and code blocks alike; its `TYPOGRAPHIC_SMARTS` and `TYPOGRAPHIC_QUOTES` options, which the server turns off, do this (checked 2026-12-16).
-- Code blocks inside table cells are flattened into the one table row.
+- Code blocks inside table cells are flattened into the one table row, fences and all, since a Markdown table cell is one line; the converter turns a table holding a code block into a list of its rows, each cell under its column's header, before flexmark sees it. In 9.9.4's `upgrading_version_9` the one such table is the `getProperties()` migration table, with 14 Groovy and Kotlin samples (docs.gradle.org, checked 2026-12-16).
 
 ## Eras, by kind of doc
 

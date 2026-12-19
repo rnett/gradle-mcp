@@ -36,6 +36,7 @@ class HtmlConverterErasTest {
         "userguide-7.2.html, USERGUIDE",
         "userguide-8.10.html, USERGUIDE",
         "userguide-9.0.0.html, USERGUIDE",
+        "userguide-9.9.4.html, USERGUIDE",
         "dsl-6.1.1.html, DSL",
         "dsl-8.10.html, DSL",
         "release-notes-8.10.html, RELEASE_NOTES",

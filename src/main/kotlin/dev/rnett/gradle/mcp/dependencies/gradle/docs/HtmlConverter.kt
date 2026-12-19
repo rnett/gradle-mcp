@@ -56,6 +56,7 @@ class HtmlConverter(private val markdownService: MarkdownService) {
         root.select("footer, .topNav, .subNav, .fixedNav, .bottomNav, .navPadding, .skipNav, .copy-popup-wrapper").remove()
 
         normalizeCodeLanguages(root)
+        listTablesHoldingCode(root)
         unwrapListsHoldingHeadings(root)
         attachAnchorsToHeadings(root)
         removeStrayAnchors(root)
@@ -71,6 +72,22 @@ class HtmlConverter(private val markdownService: MarkdownService) {
                 ?: continue
             code.clearAttributes()
             code.attr("class", "language-$language")
+        }
+    }
+
+    /** A Markdown table cell is one line, so flexmark flattens a code block in one into its row, fences and all; such a table becomes a list of its rows, each cell under its column's header. */
+    private fun listTablesHoldingCode(root: Element) {
+        for (table in root.select("table:has(pre)")) {
+            val headers = table.select("thead th").map { it.text() }
+            val list = Element("ul")
+            for (row in table.select("tr").filter { it.parent()?.tagName() != "thead" && it.closest("table") == table }) {
+                val item = list.appendElement("li")
+                row.children().forEachIndexed { column, cell ->
+                    headers.getOrNull(column)?.takeIf { it.isNotBlank() }?.let { item.appendElement("p").appendElement("strong").text(it) }
+                    item.appendChildren(cell.childNodes().toList())
+                }
+            }
+            table.replaceWith(list)
         }
     }
 

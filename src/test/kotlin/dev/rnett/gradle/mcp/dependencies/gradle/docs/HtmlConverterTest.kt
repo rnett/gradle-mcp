@@ -4,6 +4,7 @@ import dev.rnett.gradle.mcp.DocsKind
 import dev.rnett.gradle.mcp.SnapshotHarness
 import org.junit.jupiter.api.Test
 import java.io.File
+import kotlin.test.assertContains
 
 class HtmlConverterTest {
 
@@ -51,6 +52,17 @@ class HtmlConverterTest {
     @Test
     fun `sample snapshot`() {
         `test snapshot`("samples/sample_building_java_applications.html", DocsKind.SAMPLES)
+    }
+
+    @Test
+    fun `a table holding code blocks becomes a list of its rows`() {
+        val html = File("src/test/resources/docs-html-eras/userguide-9.9.4.html").readText()
+        val markdown = htmlConverter.convert(html, DocsKind.USERGUIDE)
+
+        assertContains(markdown, "* **Before (deprecated)**")
+        assertContains(markdown, "**After (recommended)**")
+        assertContains(markdown, "  ```kotlin\n  val myProp: Provider<String> =\n      providers.gradleProperty(\"myProp\")\n  ```")
+        assertContains(markdown, "| Legacy name ", message = "a table without code should stay a table")
     }
 
     @Test
