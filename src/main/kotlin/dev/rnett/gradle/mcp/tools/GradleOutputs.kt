@@ -50,7 +50,10 @@ object OutputFormatter {
     }
 }
 
-
+/**
+ * The build's summary. It stays within [MAX_TEXT_PAGE_BYTES], leaving room for a caller's frame, by showing fewer of the console's
+ * last lines; only parts above the console that alone pass it make it longer.
+ */
 fun Build.toOutputString(includeArgs: Boolean = true): String {
     if (args.isHelp || args.isVersion) {
         return consoleOutput.toString()
@@ -177,22 +180,34 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
             }
         }
         configCacheReportPointer?.let { appendLine("Configuration Cache Report: $it") }
-        // Scan from the end of the output to avoid materialising all lines for large builds
-        // (e.g. builds run with --info can produce millions of lines).
+
         val lineLimit = if (this@toOutputString.status == BuildOutcome.Success) 10 else 50
         val output = consoleOutput.toString()
-        val tailLines = mutableListOf<String>()
-        var scanPos = output.length
-        if (scanPos > 0 && output[scanPos - 1] == '\n') scanPos--
-        while (tailLines.size < lineLimit && scanPos >= 0) {
-            val lineStart = if (scanPos == 0) 0 else output.lastIndexOf('\n', scanPos - 1) + 1
-            tailLines.add(0, output.substring(lineStart, scanPos))
-            scanPos = lineStart - 1
-        }
         // Count total lines by counting newlines — O(n) chars but no String allocations
         val totalLines = output.count { it == '\n' } + if (output.isEmpty() || output.last() == '\n') 0 else 1
-        appendLine("Console output: $totalLines lines, last $lineLimit shown")
-        tailLines.forEach { appendLine("  $it") }
+        val consoleCall = "`${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"CONSOLE\")`"
+        fun consoleHeader(shown: Int, cutBySize: Boolean) =
+            "Console output: $totalLines lines, last $shown shown" + if (cutBySize) " to stay under 10 KB; call $consoleCall for more" else ""
+
+        // The console's end gets the room the parts above leave, reserving the longest form of its header line.
+        val room = MAX_TEXT_PAGE_BYTES - utf8Size() - consoleHeader(lineLimit, true).utf8Size() - 1
+        val tail = takeLinesWithin(output.linesFromEnd().take(lineLimit).map { "  $it" }, room - 1).asReversed()
+        appendLine(consoleHeader(tail.size, cutBySize = tail.size < minOf(lineLimit, totalLines)))
+        tail.forEach { appendLine(it) }
+    }
+}
+
+/**
+ * The lines of this text from its last back to its first, without the newline that ends it.
+ * Scans from the end so a long console (a build run with `--info` can have millions of lines) is never split whole.
+ */
+private fun String.linesFromEnd(): Sequence<String> = sequence {
+    if (isEmpty()) return@sequence
+    var end = if (last() == '\n') length - 1 else length
+    while (end >= 0) {
+        val start = lastIndexOf('\n', end - 1) + 1
+        yield(substring(start, end))
+        end = start - 1
     }
 }
 

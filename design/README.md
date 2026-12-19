@@ -36,7 +36,7 @@ An agent meets the server in a few modes:
 
 - **Where it runs.** On the developer's own machine, Windows, macOS or Linux, beside the agent and the project, on JDK 21 or newer. The client launches it, or several clients connect to one running server. It is never reachable from beyond that machine, and has no authentication.
 - **Every client alike.** It behaves the same in the agents it's built for, Claude Code, Codex, opencode, pi and Antigravity, and relies on nothing only some of them support. Other clients get no work of their own.
-- **Results arrive whole.** Each result fits inside what those clients show the agent without cutting it or moving it to a file.
+- **Results arrive whole.** The results agents get in their ordinary work, pages, lists and summaries, fit inside what those clients show the agent without cutting them or moving them to a file. A rare long text, such as an error carrying a whole stack trace, is left to the client, which in all of them but Codex keeps the whole text in a file.
 - **Quick after the first call.** A call that needs Gradle to run, or the first on a project, may wait while Gradle resolves, downloads or indexes; reads, searches and queries over what's already there come back at once.
 - **No hangs.** Anything waiting on a lock, the network or another process gives up with an error, and long work reports progress while it runs.
 - **Light on the machine.** Downloads and indexes are shared across projects and server processes rather than repeated. Builds and REPL sessions the server starts for an agent end with the server at the latest, and a REPL session sooner once it sits idle; Gradle's daemons follow Gradle's own rules.
