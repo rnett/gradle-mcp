@@ -60,7 +60,7 @@ The agent controls the build's environment: whether it inherits the server's env
 
 - **Dashboard**: status, active tasks, up to three recent failures, and per-phase task counts frozen when each phase finished.
 - **Tasks**: each task's outcome, the verbatim reason Gradle gave for skipping it, and the plugin or build script that registered it.
-- **Tests**: pass, fail and skip counts, failed tests grouped by suite, each test's output and stack trace, filtering by task, and tests still running or interrupted by a cancel shown as such. A test the build retried is counted and listed once, with its attempts in order when it's opened, and marked flaky when some attempts failed and some passed; the summary and dashboard count and name the flaky tests, and the tests view can list just those.
+- **Tests**: pass, fail and skip counts, failed tests grouped by suite, each test's output and stack trace, filtering by task, and tests still running or interrupted by a cancel shown as such. A test the build retried is counted and listed once, with its attempts in order when it's opened, and marked flaky when some attempts failed and some passed; the summary and dashboard count and name the flaky tests, and the tests view can list just those. A skipped test is any test Gradle reports as skipped, the tests IntelliJ shows as ignored when it runs them through Gradle; opened by name, it says that Gradle doesn't report why and that the test's source shows it.
 - **Failures** and **problems**: Gradle's failures and its problems report. For a failed build, the problems report is where an agent looks before reading build files.
 - **Console**: the last lines by default, lines matching a regex with their line numbers, or the whole console written to a file. A range of lines is read by an `offset` counted from the first line, `0` included, and the last lines by leaving `offset` out; each page says which lines it shows out of how many, names the offset of the lines before it, and stays under 10 KB.
 
@@ -73,6 +73,7 @@ A Build ID is short and random, so one held from before the server restarted, or
 - Not for reading Gradle's source code. That's [dependency sources](../dependency-sources/README.md).
 - No parsing of configuration-cache reports. The server points at the file and the agent reads it.
 - Not a CI runner or a build history store. It serves the agent working now. So a test that failed in one build and passed in the next isn't marked flaky.
+- No reason for a skipped test. Gradle drops the annotation's reason and the assumption's message before they reach the server, and IntelliJ running the tests through Gradle shows none either ([research](../research/skipped-tests.md)).
 - No retrying of its own, and no marking of retries a test framework makes inside itself, such as JUnit Pioneer's or TestNG's, whose failed attempts reach Gradle as skipped or under names of their own, or of those Develocity's Test Distribution makes in the same JVM.
 
 ## Where it's heading

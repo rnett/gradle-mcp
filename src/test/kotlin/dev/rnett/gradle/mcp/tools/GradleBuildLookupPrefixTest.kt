@@ -761,6 +761,30 @@ class GradleBuildLookupPrefixTest {
     }
 
     @Test
+    fun `an opened skipped test says gradle doesn't report why and others don't`() = runTest {
+        val failure = Failure(FailureId("f-fail"), "boom", "Details", emptyList(), emptyMap())
+        val build = buildWith(
+            testResults = TestResults(
+                listOf(
+                    TestAttempt("skipped", "com.example.FooTest", "", 0.seconds, null, BuildComponentOutcome.SKIPPED, emptyMap(), emptyList(), taskPath = ":test"),
+                    TestAttempt("passed", "com.example.FooTest", "", 0.1.seconds, null, BuildComponentOutcome.SUCCESS, emptyMap(), emptyList(), taskPath = ":test"),
+                    TestAttempt("failed", "com.example.FooTest", "", 0.1.seconds, listOf(failure), BuildComponentOutcome.FAILED, emptyMap(), emptyList(), taskPath = ":test")
+                )
+            )
+        )
+        val note = "Gradle doesn't report why a test was skipped"
+        fun open(name: String) = tools.getTestsOutput(
+            build,
+            GradleBuildLookupTools.QueryBuildArgs(buildId = build.id, kind = GradleBuildLookupTools.QueryKind.TESTS, query = "com.example.FooTest.$name")
+        )
+
+        val skipped = open("skipped")
+        assertContains(skipped, "com.example.FooTest.skipped - SKIPPED\n$note")
+        assertFalse(open("passed").contains(note))
+        assertFalse(open("failed").contains(note))
+    }
+
+    @Test
     fun `test ambiguous test prefix still lists when no exact match exists`() = runTest {
         val build = buildWith(
             testResults = TestResults(

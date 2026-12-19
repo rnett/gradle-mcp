@@ -208,6 +208,9 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         appendLine()
                     }
                     append(test.fullName).append(" - ").appendLine(test.status)
+                    if (test.status == BuildComponentOutcome.SKIPPED) {
+                        appendLine("Gradle doesn't report why a test was skipped; the test's source shows the cause, such as `@Disabled`, `@Ignore`, a disabling condition or a failed assumption.")
+                    }
                     if (test.attempts.size == 1) {
                         appendAttempt(test.last)
                     } else {
