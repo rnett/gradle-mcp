@@ -24,6 +24,7 @@ The first call on a scope asks Gradle for the dependencies and downloads, extrac
 
 - Not the project's own sources, which the agent can read directly.
 - No declaration search in Groovy, or in any language but Java and Kotlin.
+- No hand-off before a client's call time limit, unlike builds and docs reads, so a slow first call on a large scope can be cut off with no result. Left alone deliberately: the tools are frozen until sources-mcp takes them over.
 
 ## Where it's heading
 
