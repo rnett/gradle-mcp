@@ -97,6 +97,55 @@ See [jbang documentation](https://www.jbang.dev/documentation/jbang/latest/insta
 }
 ```
 
+Claude Code, pi and Antigravity take this entry, or the GAV form above, as it is:
+
+- **Claude Code**: `.mcp.json` at the project root, or `claude mcp add gradle -- jbang run --quiet --fresh gradle-mcp@rnett`.
+- **pi**: `~/.pi/agent/mcp.json`, or `.pi/mcp.json` in a project, which pi reads once you trust the project.
+- **Antigravity**, the app and the `agy` CLI alike: `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` in a project. The app also edits it from Customizations, MCP Servers.
+
+[//]: # (@formatter:off)
+!!! tip "Antigravity approvals"
+    Antigravity asks before every MCP call that no permission rule allows, in its default and Auto modes (Turbo allows them).
+    To let the tools that only read run without asking, allow the six tools marked read-only, the same ones Codex runs without asking.
+    They change nothing outside the server's caches, but `inspect_dependencies` and the first source call on a scope run Gradle, which configures the build.
+    Builds and REPL snippets still ask.
+    In the `agy` CLI, the rules go under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, or use `/permissions`; in the app, under Settings, General, Global Permissions.
+    `mcp(gradle/*)` allows every tool.
+
+    ```json
+    {
+      "permissions": {
+        "allow": [
+          "mcp(gradle/wait_build)",
+          "mcp(gradle/gradle_docs)",
+          "mcp(gradle/lookup_maven_versions)",
+          "mcp(gradle/inspect_dependencies)",
+          "mcp(gradle/read_dependency_sources)",
+          "mcp(gradle/search_dependency_sources)"
+        ]
+      }
+    }
+    ```
+
+[//]: # (@formatter:on)
+
+opencode doesn't read `mcpServers`: its entry goes in `opencode.json` (`~/.config/opencode/opencode.json` for every project, or the project's own), under `mcp.servers`:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "gradle": {
+        "type": "local",
+        "command": ["jbang", "run", "--quiet", "--fresh", "gradle-mcp@rnett"]
+      }
+    }
+  }
+}
+```
+
+The command and its arguments are one array, and a default project root goes in `environment`, not `env`.
+
 For Codex, the same server goes in `~/.codex/config.toml`:
 
 ```toml
