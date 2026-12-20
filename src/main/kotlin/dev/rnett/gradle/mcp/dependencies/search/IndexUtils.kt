@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.readText
@@ -22,7 +22,8 @@ suspend fun indexSources(
 
         val indexJob = async(Dispatchers.IO) {
             try {
-                checkNotNull(indexService.indexFiles(indexBaseDir, channel.consumeAsFlow(), providerToIndex)) {
+                // Not consumeAsFlow: a consumer failure would cancel the channel, and draining it below would then replace that failure.
+                checkNotNull(indexService.indexFiles(indexBaseDir, channel.receiveAsFlow(), providerToIndex)) {
                     "Indexing returned no index for provider ${providerToIndex.name}"
                 }
             } finally {

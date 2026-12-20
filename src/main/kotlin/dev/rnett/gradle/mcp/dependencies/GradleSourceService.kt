@@ -21,6 +21,8 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystems
@@ -29,6 +31,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
@@ -63,6 +66,14 @@ class DefaultGradleSourceService(
 
     private val gradleSourcesDir = environment.cacheDir.resolve("gradle-sources")
 
+    /**
+     * Taken before the version's file lock, so callers in this server queue here instead of polling the lock against
+     * its timeout while another downloads and indexes. Not re-entrant: neither function may call the other under it.
+     */
+    private val versionMutexes = ConcurrentHashMap<Path, Mutex>()
+
+    private fun mutexFor(storagePath: Path): Mutex = versionMutexes.computeIfAbsent(storagePath) { Mutex() }
+
     init {
         gradleSourcesDir.createDirectories()
     }
@@ -79,48 +90,50 @@ class DefaultGradleSourceService(
         val targetDir = MergedSourcesDir(storagePath, storagePath.resolve("sources"), storagePath.resolve("metadata"))
         val markerFile = storagePath.resolve(".completed")
 
-        if (!forceDownload && !fresh) {
-            val cached = FileLockManager.withLock(lockFile, shared = true) {
-                if (markerFile.exists()) {
-                    if (providerToIndex == null || targetDir.index.resolve(providerToIndex.markerFileName).exists()) {
-                        targetDir
+        mutexFor(storagePath).withLock {
+            if (!forceDownload && !fresh) {
+                val cached = FileLockManager.withLock(lockFile, shared = true) {
+                    if (markerFile.exists()) {
+                        if (providerToIndex == null || targetDir.index.resolve(providerToIndex.markerFileName).exists()) {
+                            targetDir
+                        } else null
                     } else null
-                } else null
-            }
-            if (cached != null) return@withContext cached
-        }
-
-        return@withContext FileLockManager.withLock(lockFile, shared = false) {
-            if (markerFile.exists() && !forceDownload && !fresh) {
-                if (providerToIndex != null && !targetDir.index.resolve(providerToIndex.markerFileName).exists()) {
-                    indexInternal(targetDir, providerToIndex)
                 }
-                return@withLock targetDir
+                if (cached != null) return@withContext cached
             }
 
-            if (forceDownload || fresh) {
-                LOGGER.info("Refreshing Gradle sources for version $version")
-                storagePath.deleteRecursively()
-            }
+            FileLockManager.withLock(lockFile, shared = false) {
+                if (markerFile.exists() && !forceDownload && !fresh) {
+                    if (providerToIndex != null && !targetDir.index.resolve(providerToIndex.markerFileName).exists()) {
+                        indexInternal(targetDir, providerToIndex)
+                    }
+                    return@withLock targetDir
+                }
 
-            storagePath.createDirectories()
-            val sourceZip = try {
-                downloadGradleSources(version)
-            } catch (e: Exception) {
-                LOGGER.error("Failed to download Gradle sources for version $version", e)
-                throw e
-            }
+                if (forceDownload || fresh) {
+                    LOGGER.info("Refreshing Gradle sources for version $version")
+                    storagePath.deleteRecursively()
+                }
 
-            try {
-                extractAndIndex(version, sourceZip, targetDir, providerToIndex)
-                markerFile.createFile()
-                targetDir
-            } catch (e: Exception) {
-                LOGGER.error("Failed to extract and index Gradle sources for version $version", e)
-                storagePath.deleteRecursively()
-                throw e
-            } finally {
-                sourceZip.deleteIfExists()
+                storagePath.createDirectories()
+                val sourceZip = try {
+                    downloadGradleSources(version)
+                } catch (e: Exception) {
+                    LOGGER.error("Failed to download Gradle sources for version $version", e)
+                    throw e
+                }
+
+                try {
+                    extractAndIndex(version, sourceZip, targetDir, providerToIndex)
+                    markerFile.createFile()
+                    targetDir
+                } catch (e: Exception) {
+                    LOGGER.error("Failed to extract and index Gradle sources for version $version", e)
+                    storagePath.deleteRecursively()
+                    throw e
+                } finally {
+                    sourceZip.deleteIfExists()
+                }
             }
         }
     }
@@ -131,16 +144,18 @@ class DefaultGradleSourceService(
         val providerMarker = sources.index.resolve(provider.markerFileName)
         val lockFile = storageService.getLockFile(sources.storagePath)
 
-        val indexed = FileLockManager.withLock(lockFile, shared = true) {
-            require(markerFile.exists()) { "Gradle sources are not resolved at ${sources.storagePath}" }
-            providerMarker.exists()
-        }
-        if (indexed) return@withContext
+        mutexFor(sources.storagePath).withLock {
+            val indexed = FileLockManager.withLock(lockFile, shared = true) {
+                require(markerFile.exists()) { "Gradle sources are not resolved at ${sources.storagePath}" }
+                providerMarker.exists()
+            }
+            if (indexed) return@withContext
 
-        FileLockManager.withLock(lockFile, shared = false) {
-            require(markerFile.exists()) { "Gradle sources are not resolved at ${sources.storagePath}" }
-            if (!providerMarker.exists()) {
-                indexInternal(sources, provider)
+            FileLockManager.withLock(lockFile, shared = false) {
+                require(markerFile.exists()) { "Gradle sources are not resolved at ${sources.storagePath}" }
+                if (!providerMarker.exists()) {
+                    indexInternal(sources, provider)
+                }
             }
         }
     }

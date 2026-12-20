@@ -10,6 +10,7 @@ import dev.rnett.gradle.mcp.dependencies.model.GradleSourceSetDependencies
 import dev.rnett.gradle.mcp.dependencies.model.SourcesDir
 import dev.rnett.gradle.mcp.dependencies.model.SessionViewSourcesDir
 import dev.rnett.gradle.mcp.dependencies.search.IndexEntry
+import dev.rnett.gradle.mcp.dependencies.search.ParserUnavailableException
 import dev.rnett.gradle.mcp.dependencies.search.SearchProvider
 import dev.rnett.gradle.mcp.dependencies.search.markerFileName
 import dev.rnett.gradle.mcp.gradle.GradleProjectRoot
@@ -23,7 +24,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +32,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
@@ -501,6 +503,11 @@ class DefaultSourcesService(
                     with(subProgress) {
                         try {
                             processCasDependency(dep, casDir, forceDownload, providerToIndex, commonCasDir)
+                        } catch (e: ParserUnavailableException) {
+                            // Not this dependency's fault: every dependency would be left unindexed.
+                            throw e
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             logger.error("Failed to process base CAS entry for ${dep.id}", e)
                         }
@@ -927,7 +934,8 @@ class DefaultSourcesService(
 
         val indexJob = launch(dispatcher) {
             try {
-                val indexResult = indexService.indexFiles(tempDir, channel.consumeAsFlow(), providerToIndex)
+                // Not consumeAsFlow: a consumer failure would cancel the channel, and draining it below would then replace that failure.
+                val indexResult = indexService.indexFiles(tempDir, channel.receiveAsFlow(), providerToIndex)
                 if (indexResult == null) {
                     logger.warn("Indexing yielded no results for ${dep.id} with provider ${providerToIndex.name}")
                 }

@@ -279,7 +279,8 @@ class DefaultReplManager(
                     session.addOutput("STDERR: $line")
                     MDC.put("sessionId", sessionId)
                     try {
-                        LOGGER.warn("REPL Worker stderr: $line")
+                        // Raw worker output can carry anything a snippet's child process prints, so only its size is logged.
+                        LOGGER.warn("REPL worker stderr line of {} characters", line.length)
                     } finally {
                         MDC.remove("sessionId")
                     }
@@ -359,7 +360,7 @@ class DefaultReplManager(
     private fun logStdout(sessionId: String, line: String) {
         MDC.put("sessionId", sessionId)
         try {
-            LOGGER.info("REPL Worker stdout: $line")
+            LOGGER.info("REPL worker stdout line of {} characters", line.length)
         } finally {
             MDC.remove("sessionId")
         }

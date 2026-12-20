@@ -140,4 +140,27 @@ class IndexUtilsTest {
         }
         assertEquals("Indexing failed", failure.message)
     }
+
+    @Test
+    fun `indexSources fails with the indexing failure while files are still being sent`() = runTest {
+        val sourcesRoot = tempDir.resolve("sources").createDirectories()
+        val indexBaseDir = tempDir.resolve("index")
+        // More files than the channel holds, so the walk is still sending when indexing fails.
+        repeat(200) { i -> sourcesRoot.resolve("File$i.java").writeText("class File$i {}") }
+
+        coEvery {
+            with(any<ProgressReporter>()) { mockIndexService.indexFiles(indexBaseDir, any<Flow<IndexEntry>>(), mockProvider) }
+        } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            (invocation.args[2] as Flow<IndexEntry>).collect { throw ParserUnavailableException(IllegalStateException("offline")) }
+            testIndex(indexBaseDir)
+        }
+
+        // Not the cancelled channel, which would hide why indexing failed.
+        assertFailsWith<ParserUnavailableException> {
+            with(ProgressReporter.NONE) {
+                indexSources(mockIndexService, indexBaseDir, sourcesRoot, mockProvider)
+            }
+        }
+    }
 }

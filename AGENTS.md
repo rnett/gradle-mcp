@@ -13,7 +13,7 @@ Before changing a feature, read `design/README.md` and the feature's folder (`de
 5. **Tool Metadata**: After modifying tool source, MUST run `./gradlew :updateToolsList` to sync documentation.
 6. **Isolated Contexts**: NEVER use Koin's global context (`startKoin`). ALWAYS use local isolated contexts.
 7. **JBang Catalog**: We maintain a catalog at `https://github.com/rnett/jbang-catalog` for easy execution.
-8. **No Backwards Compatability:** The only consumers of MCP servers like this one are AI agents, which live entirely in the moment and do not care about backwards compatability of tools.
+8. **No Backwards Compatibility:** The only consumers of MCP servers like this one are AI agents, which live entirely in the moment and do not care about backwards compatibility of tools.
 
 ---
 

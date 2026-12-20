@@ -107,7 +107,8 @@ class DefaultSourceStorageService(private val environment: GradleMcpEnvironment)
     private val sessionViewsDir = environment.cacheDir.resolve("views")
 
     companion object {
-        private const val CAS_VERSION = "v3"
+        // v4 rebuilds the entries that pruning a session view emptied through its junctions before v4.
+        private const val CAS_VERSION = "v4"
     }
 
     init {
@@ -397,7 +398,8 @@ class DefaultSourceStorageService(private val environment: GradleMcpEnvironment)
                 val lastModifiedKotlin = kotlin.time.Instant.fromEpochMilliseconds(lastModified.toEpochMilli())
                 if (now - lastModifiedKotlin > maxAge) {
                     logger.info("Pruning old session view: ${entry.fileName}")
-                    entry.deleteRecursively()
+                    // A view links into the cache, so a plain recursive delete would empty the entries it links to.
+                    FileUtils.deleteTreeWithoutFollowingLinks(entry)
                 }
             } catch (e: Exception) {
                 logger.warn("Failed to prune session view entry: $entry", e)

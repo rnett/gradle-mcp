@@ -10,7 +10,7 @@ Adding projects to a build, what belongs in `settings.gradle.kts`, and keeping p
 - Include only real projects, ones with their own sources, dependencies or publication. `include(":a:b")` also creates `:a` as a project, so a nested path can add an empty one (rationale: `gradle_docs(path="userguide/best_practices_structuring_builds.md#avoid_empty_projects", version="current")`).
 - Keep sources out of the root project; it coordinates the build (rationale: `gradle_docs(path="userguide/best_practices_structuring_builds.md#no_source_in_root", version="current")`).
 - Apply plugins through `plugins {}`, not `buildscript {}` with `apply(plugin = ...)`, whenever the plugin is published with a marker.
-- Gradle 9.0 and later fail when an included project or build directory is missing or read-only.
+- Gradle 9.0 and later fail when an included project's directory is missing or read-only.
 
 A new module gets its behaviour by applying the project's convention plugins ([Convention Plugins](convention-plugins.md)), never from the root.
 

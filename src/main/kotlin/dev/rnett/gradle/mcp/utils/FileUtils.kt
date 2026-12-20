@@ -5,8 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
@@ -133,6 +135,23 @@ object FileUtils {
         if (lastError != null) {
             throw lastError
         }
+    }
+
+    /**
+     * Deletes [path] and everything under it, removing each symbolic link or junction as an entry of its own and never
+     * touching what it points to, even when the link dangles.
+     *
+     * Use it wherever a tree holds links into shared data. Kotlin's `deleteRecursively` and `Files.walk` descend into a
+     * Windows junction, because the JDK reports one as a directory even with `NOFOLLOW_LINKS`; only `isOther` tells it
+     * apart from a real directory.
+     */
+    fun deleteTreeWithoutFollowingLinks(path: Path) {
+        val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        val isLink = attributes.isSymbolicLink || attributes.isOther
+        if (attributes.isDirectory && !isLink) {
+            Files.newDirectoryStream(path).use { it.toList() }.forEach(::deleteTreeWithoutFollowingLinks)
+        }
+        Files.delete(path)
     }
 
     /**

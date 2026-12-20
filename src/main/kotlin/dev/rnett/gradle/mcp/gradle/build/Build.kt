@@ -37,10 +37,10 @@ sealed interface Build {
 
     fun getTaskOutput(taskPath: String, guess: Boolean = false): String? {
         val taskResult = taskResults[taskPath]
-        if (taskResult?.consoleOutput != null) return taskResult.consoleOutput.trim()
+        if (taskResult?.consoleOutput != null) return trimBlankLines(taskResult.consoleOutput)
 
         val taskOutput = taskOutputs[taskPath]
-        if (taskOutput != null) return taskOutput.trim()
+        if (taskOutput != null) return trimBlankLines(taskOutput)
 
         if (!guess && !taskOutputCapturingFailed) {
             val hasCapturedSomething = taskResults.isNotEmpty() || taskOutputs.isNotEmpty()
@@ -56,16 +56,22 @@ sealed interface Build {
             it.startsWith("> Task") || it.startsWith("BUILD SUCCESSFUL") || it.startsWith("BUILD FAILED") || it.startsWith("BUILD CANCELLED")
         }
 
-        return if (buildEnd == -1) {
-            lines.drop(startIndex + 1).joinToString("\n")
-        } else {
-            lines.subList(startIndex + 1, startIndex + 1 + buildEnd).joinToString("\n")
-        }.trim()
+        return trimBlankLines(
+            if (buildEnd == -1) {
+                lines.drop(startIndex + 1).joinToString("\n")
+            } else {
+                lines.subList(startIndex + 1, startIndex + 1 + buildEnd).joinToString("\n")
+            }
+        )
     }
 
     val consoleOutputLines: List<String> get() = consoleOutput.lines()
 
 }
+
+/** Drops blank lines at both ends but keeps the first line's indentation, which a plain `trim()` would strip. */
+private fun trimBlankLines(output: String): String =
+    output.lines().dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }.joinToString("\n").trimEnd()
 
 sealed interface BuildStatus {
     data object Running : BuildStatus

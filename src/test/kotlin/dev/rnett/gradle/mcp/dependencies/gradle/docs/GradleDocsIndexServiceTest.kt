@@ -19,9 +19,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -166,6 +168,39 @@ class GradleDocsIndexServiceTest {
 
             assertEquals("stale", versionDir.resolve("converted/userguide/page.md").readText())
             assertEquals(marker, versionDir.resolve("index/.done").readText())
+            service.close()
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["userguide/../../../../escape.md", "samples/x/common/../../../../../escape.txt", "<absolute>"])
+    fun `an archive entry that escapes the converted-docs folder fails indexing and writes nothing outside it`(entry: String) = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-escape")
+        try {
+            val environment = GradleMcpEnvironment(tempDir)
+            val version = "9.4.0"
+            val path = if (entry == "<absolute>") tempDir.resolve("escape.md").toString() else entry
+            val extractor = mockk<ContentExtractorService>()
+            every {
+                with(any<ProgressReporter>()) { extractor.extractEntries(version) }
+            } returns flow {
+                emit(path to "escaped".toByteArray())
+            }
+            val service = DefaultGradleDocsIndexService(extractor, HtmlConverter(DefaultMarkdownService()), environment, LuceneReaderCache())
+
+            assertFailsWith<IllegalArgumentException> {
+                with(ProgressReporter.PRINTLN) { service.ensureIndexed(version) }
+            }
+
+            val versionDir = environment.cacheDir.resolve("reading_gradle_docs").resolve(version)
+            assertFalse(docsDoneMarker(versionDir).exists(), "A failed indexing must not be marked done")
+            val convertedDir = versionDir.resolve("converted")
+            val written = Files.walk(tempDir).use { files ->
+                files.filter { Files.isRegularFile(it) && it.fileName.toString().startsWith("escape") }.toList()
+            }
+            assertTrue(written.none { !it.startsWith(convertedDir) }, "Written outside the converted docs: $written")
             service.close()
         } finally {
             tempDir.toFile().deleteRecursively()

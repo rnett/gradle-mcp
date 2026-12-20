@@ -1,7 +1,7 @@
 [![Maven Central Version](https://img.shields.io/maven-central/v/dev.rnett.gradle-mcp/gradle-mcp?style=for-the-badge)](https://central.sonatype.com/artifact/dev.rnett.gradle-mcp/gradle-mcp)
 ![Maven snapshots](https://img.shields.io/maven-metadata/v?metadataUrl=https%3A%2F%2Fcentral.sonatype.com%2Frepository%2Fmaven-snapshots%2Fdev%2Frnett%2Fgradle-mcp%2Fgradle-mcp%2Fmaven-metadata.xml&strategy=latestProperty&style=for-the-badge&label=SNAPSHOT&color=yellow)
 [![GitHub Repo](https://img.shields.io/badge/github-181717?style=for-the-badge&logo=github)](https://github.com/rnett/gradle-mcp)
-[![GitHub License](https://img.shields.io/github/license/rnett/gradle-mcp?style=for-the-badge)](./LICENSE)
+[![GitHub License](https://img.shields.io/github/license/rnett/gradle-mcp?style=for-the-badge)](https://github.com/rnett/gradle-mcp/blob/HEAD/LICENSE)
 
 # Gradle MCP server
 
@@ -170,7 +170,7 @@ The `GRADLE_MCP_PROJECT_ROOT` environment variable can provide the default Gradl
 
 Run the server.
 By default it runs in STDIO mode.
-You can use the `server` argument to run it as a server on port 47813.
+You can use the `server` argument to run it as a server on port 47813, listening only on `127.0.0.1`; pass `-host=<address>` to bind another address.
 
 ## Agent Skills
 

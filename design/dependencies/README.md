@@ -53,7 +53,3 @@ Gradle runs only when an answer needs it. The server keeps the reports Gradle ma
 ## Where it's heading
 
 Nothing recorded beyond the product's direction and the [roadmap](../roadmap.md). Giving each dependency in a source view a file of its dependencies and consumers is under [dependency sources](../dependency-sources/README.md).
-
-## Notes
-
-- Progress for a source download during a dependency report counts configurations, twice each, not artifacts, and shows no line per artifact.

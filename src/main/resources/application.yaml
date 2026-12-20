@@ -1,5 +1,6 @@
 ktor:
   deployment:
     port: 47813
+    host: 127.0.0.1
   development: false
 gradle: { }

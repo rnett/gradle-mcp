@@ -3,7 +3,9 @@ package dev.rnett.gradle.mcp.dependencies
 import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.dependencies.model.CASDependencySourcesDir
 import dev.rnett.gradle.mcp.dependencies.search.Index
+import dev.rnett.gradle.mcp.dependencies.search.IndexEntry
 import dev.rnett.gradle.mcp.dependencies.search.IndexService
+import dev.rnett.gradle.mcp.dependencies.search.ParserUnavailableException
 import dev.rnett.gradle.mcp.dependencies.search.SearchProvider
 import dev.rnett.gradle.mcp.dependencies.search.markerFileName
 import io.mockk.coEvery
@@ -12,6 +14,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -25,6 +28,7 @@ import kotlin.io.path.exists
 import kotlin.io.path.outputStream
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -58,7 +62,7 @@ class JdkSourceServiceTest {
         }
         every { mockStorageService.getCASDependencySourcesDir(any()) } answers {
             val hash = firstArg<String>()
-            CASDependencySourcesDir(hash, cacheDir.resolve("cas").resolve("v3").resolve(hash.take(2)).resolve(hash))
+            CASDependencySourcesDir(hash, cacheDir.resolve("cas").resolve("v4").resolve(hash.take(2)).resolve(hash))
         }
         every { mockIndexService.invalidateAllCaches(any()) } returns Unit
         coEvery {
@@ -220,6 +224,31 @@ class JdkSourceServiceTest {
 
         assertTrue(result.index.resolve(provider.markerFileName).exists(), "On-demand indexing must publish the provider marker")
         assertTrue(result.index.resolve(provider.name).exists(), "On-demand indexing must publish the provider index")
+    }
+
+    @Test
+    fun `on-demand indexing fails with the indexing failure while files are still being sent`() = runTest {
+        val cacheDir = tempDir.resolve("cache").createDirectories()
+        val jdkHome = tempDir.resolve("jdk21")
+        val libDir = jdkHome.resolve("lib").createDirectories()
+        // More files than the indexing channel holds, so the walk is still sending when indexing fails.
+        createSrcZip(libDir, *Array(200) { i -> "java.base/p/File$i.java" to "package p; class File$i {}" })
+        val provider = mockk<SearchProvider>(relaxed = true)
+        every { provider.name } returns "test"
+        every { provider.indexVersion } returns 1
+        val service = createService(cacheDir)
+        coEvery { with(any<ProgressReporter>()) { mockIndexService.indexFiles(any(), any(), any()) } } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            (invocation.args[2] as Flow<IndexEntry>).collect { throw ParserUnavailableException(IllegalStateException("offline")) }
+            null
+        }
+        val result = with(ProgressReporter.NONE) { service.resolveSources(jdkHome.toString()) }
+        assertNotNull(result)
+
+        // Not the cancelled channel, which would hide why indexing failed.
+        assertFailsWith<ParserUnavailableException> {
+            with(ProgressReporter.NONE) { service.ensureIndexed(result, provider) }
+        }
     }
 
     @Test

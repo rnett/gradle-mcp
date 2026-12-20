@@ -4,6 +4,7 @@ import io.github.treesitter.ktreesitter.Language
 import io.github.treesitter.ktreesitter.Node
 import io.github.treesitter.ktreesitter.Parser
 import io.github.treesitter.ktreesitter.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
@@ -39,6 +40,10 @@ private data class ExtractorConfig(
     val kotlinPkgQueryStr: String
 )
 
+/** The Java and Kotlin parsers can't be loaded, so no source file can be indexed for declarations. */
+class ParserUnavailableException(cause: Throwable) :
+    Exception("The Java and Kotlin parsers for declaration search could not be loaded: ${cause.message}", cause)
+
 class TreeSitterDeclarationExtractor(private val languageProvider: TreeSitterLanguageProvider) : AutoCloseable {
 
     private val logger = LoggerFactory.getLogger(TreeSitterDeclarationExtractor::class.java)
@@ -53,6 +58,21 @@ class TreeSitterDeclarationExtractor(private val languageProvider: TreeSitterLan
         config?.let { return it }
         return initMutex.withLock {
             config ?: createConfig().also { config = it }
+        }
+    }
+
+    /**
+     * Loads the Java and Kotlin parsers, so a caller can fail as a whole when they're unavailable instead of file by file.
+     *
+     * @throws ParserUnavailableException when they can't be loaded; a later call tries again.
+     */
+    suspend fun ensureLoaded() {
+        try {
+            getConfig()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ParserUnavailableException(e)
         }
     }
 

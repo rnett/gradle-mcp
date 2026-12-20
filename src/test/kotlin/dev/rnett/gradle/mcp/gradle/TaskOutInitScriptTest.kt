@@ -11,6 +11,9 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -102,6 +105,38 @@ class TaskOutInitScriptTest {
             assert(taskResult!!.outcome == BuildComponentOutcome.SUCCESS)
             assert(taskResult.consoleOutput?.trim() == "Hello from task\nError from task")
             assert(taskResult.duration >= 0.seconds)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `task output keeps leading indentation`(indentedFirst: Boolean) = runTest(timeout = 120.seconds) {
+        val printed = listOf("first line", "     \\--- org.baz:qux:1.0", "  indented")
+            .let { if (indentedFirst) listOf(it[1], it[0], it[2]) else it }
+        testGradleProject {
+            buildScript(
+                """
+                tasks.register("t") {
+                    doLast {
+                        ${printed.joinToString("\n") { "println(\"${it.replace("\\", "\\\\")}\")" }}
+                    }
+                }
+            """.trimIndent()
+            )
+        }.use { project ->
+            val projectRoot = GradleProjectRoot(project.pathString())
+            val args = GradleInvocationArguments(
+                additionalArguments = listOf("t")
+            ).withTestGradleDefaults().withInitScript("task-out")
+
+            val result = provider.runBuild(projectRoot = projectRoot, args = args).awaitFinished()
+
+            assert(result.outcome is BuildOutcome.Success)
+            assert(!result.taskOutputCapturingFailed)
+            assert(result.consoleOutput.lines().contains(":t OUT      \\--- org.baz:qux:1.0")) { result.consoleOutput }
+            val expected = printed.joinToString("\n")
+            assertEquals(expected, result.getTaskOutput(":t"))
+            assertEquals(expected, result.getTaskOutput(":t", true))
         }
     }
 

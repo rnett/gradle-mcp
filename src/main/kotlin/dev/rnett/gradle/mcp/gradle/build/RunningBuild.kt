@@ -15,13 +15,19 @@ import org.gradle.tooling.BuildCancelledException
 import org.gradle.tooling.CancellationTokenSource
 import org.gradle.tooling.GradleConnectionException
 import java.nio.file.Path
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
+
+/**
+ * A console line or task path numbered in the order the build recorded it, from 1. Writers on different threads
+ * can emit them slightly out of order, so compare a number with a starting point rather than with the last one seen.
+ */
+data class Sequenced(val sequence: Long, val value: String)
 
 /**
  * Represents a running Gradle build.
@@ -107,14 +113,25 @@ class RunningBuild(
      */
     override val totalTests: Int get() = testResultsInternal.totalCount
 
-    private val _logLines = MutableSharedFlow<String>(replay = 10, extraBufferCapacity = 500, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val logLines: SharedFlow<String> = _logLines.asSharedFlow()
+    private val logLineCount = AtomicLong()
+    private val _logLines = MutableSharedFlow<Sequenced>(replay = 10, extraBufferCapacity = 500, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val logLines: SharedFlow<Sequenced> = _logLines.asSharedFlow()
 
-    private val _completingTasks = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 100, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val completingTasks: SharedFlow<String> = _completingTasks.asSharedFlow()
+    /** The number of the latest line given to [logLines]; a line numbered above it was recorded after this read. */
+    val lastLogLineSequence: Long get() = logLineCount.get()
 
-    private val _taskPaths: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
-    val completedTaskPaths: Set<String> get() = _taskPaths.toSet()
+    private val completedTaskCount = AtomicLong()
+    private val _completingTasks = MutableSharedFlow<Sequenced>(replay = 1, extraBufferCapacity = 100, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val completingTasks: SharedFlow<Sequenced> = _completingTasks.asSharedFlow()
+
+    /** The number of the latest task given to [completingTasks]; a task numbered above it completed after this read. */
+    val lastCompletedTaskSequence: Long get() = completedTaskCount.get()
+
+    private val taskCompletionSequences = ConcurrentHashMap<String, Long>()
+    val completedTaskPaths: Set<String> get() = taskCompletionSequences.keys.toSet()
+
+    /** The number [completingTasks] gave [taskPath]'s latest completion, or null if it hasn't completed; a continuous build completes a task again each cycle. */
+    fun lastCompletionSequence(taskPath: String): Long? = taskCompletionSequences[taskPath]
 
     @Volatile
     override var status: BuildStatus = BuildStatus.Running
@@ -174,22 +191,25 @@ class RunningBuild(
 
     internal fun addLogLine(line: String) {
         logBuffer.appendLine(line)
-        _logLines.tryEmit(line)
+        _logLines.tryEmit(Sequenced(logLineCount.incrementAndGet(), line))
     }
 
     internal fun addTaskResult(taskPath: String, outcome: BuildComponentOutcome, duration: Duration, consoleOutput: String?, provenance: String?, reason: String? = null) {
         taskResults[taskPath] = TaskResult(taskPath, outcome, duration, consoleOutput, provenance, reason)
-        _taskPaths.add(taskPath)
-        _completingTasks.tryEmit(taskPath)
-        progressTracker.emitProgress()
+        recordCompletion(taskPath)
     }
 
     internal fun addTaskCompleted(taskPath: String) {
         if (!taskResults.containsKey(taskPath)) {
-            _taskPaths.add(taskPath)
-            _completingTasks.tryEmit(taskPath)
-            progressTracker.emitProgress()
+            recordCompletion(taskPath)
         }
+    }
+
+    private fun recordCompletion(taskPath: String) {
+        val sequence = completedTaskCount.incrementAndGet()
+        taskCompletionSequences[taskPath] = sequence
+        _completingTasks.tryEmit(Sequenced(sequence, taskPath))
+        progressTracker.emitProgress()
     }
 
     internal fun addTaskOutput(taskPath: String, output: String) {

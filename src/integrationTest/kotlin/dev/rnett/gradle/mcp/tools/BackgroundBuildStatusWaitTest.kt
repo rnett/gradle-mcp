@@ -9,6 +9,7 @@ import dev.rnett.gradle.mcp.gradle.build.BuildProgress
 import dev.rnett.gradle.mcp.gradle.build.BuildStatus
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
+import dev.rnett.gradle.mcp.gradle.build.Sequenced
 import dev.rnett.gradle.mcp.gradle.build.TestResults
 import io.mockk.coEvery
 import io.mockk.every
@@ -22,6 +23,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.RequestMeta
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.ProgressNotification
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -65,8 +67,8 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
     private fun createMockRunningBuild(
         buildId: BuildId,
         logBuffer: StringBuffer = StringBuffer("Started\n"),
-        logLinesFlow: MutableSharedFlow<String> = MutableSharedFlow(),
-        completingTasksFlow: MutableSharedFlow<String> = MutableSharedFlow(),
+        logLinesFlow: MutableSharedFlow<Sequenced> = MutableSharedFlow(),
+        completingTasksFlow: MutableSharedFlow<Sequenced> = MutableSharedFlow(),
         progressFlow: MutableSharedFlow<BuildProgress> = MutableSharedFlow(replay = 1)
     ): RunningBuild {
         return mockk<RunningBuild>(relaxed = true) {
@@ -257,7 +259,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
         val buildManager = server.koin.get<BuildManager>()
         val buildId = buildManager.newId()
         val logBuffer = StringBuffer("Started\n")
-        val logLinesFlow = MutableSharedFlow<String>(replay = 1)
+        val logLinesFlow = MutableSharedFlow<Sequenced>(replay = 1)
 
         val runningBuild = createMockRunningBuild(buildId, logBuffer, logLinesFlow)
         coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
@@ -268,7 +270,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             delay(500.milliseconds)
             val line = "Ready to go"
             logBuffer.append("$line\n")
-            logLinesFlow.emit(line)
+            logLinesFlow.emit(Sequenced(1, line))
         }
 
         val startTime = testScheduler.currentTime
@@ -293,8 +295,8 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
         val buildManager = server.koin.get<BuildManager>()
         val buildId = buildManager.newId()
         val logBuffer = StringBuffer("Started\nReady to go\n")
-        val logLinesFlow = MutableSharedFlow<String>(replay = 1)
-        logLinesFlow.emit("Ready to go")
+        val logLinesFlow = MutableSharedFlow<Sequenced>(replay = 1)
+        logLinesFlow.emit(Sequenced(1, "Ready to go"))
 
         val runningBuild = createMockRunningBuild(buildId, logBuffer, logLinesFlow)
         coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
@@ -321,7 +323,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
     fun `wait_build waits for waitForTask`() = runTest {
         val buildManager = server.koin.get<BuildManager>()
         val buildId = buildManager.newId()
-        val completedTasksFlow = MutableSharedFlow<String>(replay = 1)
+        val completedTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
         val completedTaskPaths = AtomicReference(emptySet<String>())
         val taskStateChecked = CompletableDeferred<Unit>()
 
@@ -348,7 +350,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
         assertFalse(statusCall.isCompleted, "wait_build should remain pending until the requested task completes")
 
         completedTaskPaths.set(setOf(":help"))
-        completedTasksFlow.emit(":help")
+        completedTasksFlow.emit(Sequenced(1, ":help"))
 
         val statusText = statusCall.await().content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
         assertTrue(statusText.contains("Build is still running"), "Expected status text to contain 'Build is still running', but was: $statusText")
@@ -357,8 +359,8 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
     fun `wait_build returns immediately if waitForTask already matches`() = runTest {
         val buildManager = server.koin.get<BuildManager>()
         val buildId = buildManager.newId()
-        val completedTasksFlow = MutableSharedFlow<String>(replay = 1)
-        completedTasksFlow.emit(":help")
+        val completedTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
+        completedTasksFlow.emit(Sequenced(1, ":help"))
 
         val runningBuild = createMockRunningBuild(buildId, completingTasksFlow = completedTasksFlow)
         every { runningBuild.completedTaskPaths } returns setOf(":help")
@@ -385,19 +387,20 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
     fun `wait_build respects afterCall for waitForTask`() = runTest {
         val buildManager = server.koin.get<BuildManager>()
         val buildId = buildManager.newId()
-        val completedTasksFlow = MutableSharedFlow<String>(replay = 1)
-        completedTasksFlow.emit(":preExisting")
+        val completedTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
+        // The awaited task already ran, as in a continuous build's previous cycle.
+        completedTasksFlow.emit(Sequenced(1, ":help"))
 
         val runningBuild = createMockRunningBuild(buildId, completingTasksFlow = completedTasksFlow)
-        every { runningBuild.completedTaskPaths } returns setOf(":preExisting")
+        every { runningBuild.completedTaskPaths } returns setOf(":help")
+        every { runningBuild.lastCompletedTaskSequence } returns 1L
         coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
 
         buildManager.registerBuild(runningBuild)
 
         launch {
             delay(500.milliseconds)
-            every { runningBuild.completedTaskPaths } returns setOf(":preExisting", ":help")
-            completedTasksFlow.emit(":help")
+            completedTasksFlow.emit(Sequenced(2, ":help"))
         }
 
         val startTime = testScheduler.currentTime
@@ -413,7 +416,194 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
 
         assert(duration >= 500) { "Expected duration >= 500ms, but was $duration" }
         val statusText = statusCall.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
-        assert(statusText.contains("Build is still running"))
+        assertTrue(statusText.contains("Build is still running"), "Expected the wait to be met by the new completion, but was: $statusText")
+    }
+
+    @Test
+    fun `wait_build with afterCall never matches the awaited task completed before the call`() = runTest {
+        val buildManager = server.koin.get<BuildManager>()
+        val buildId = buildManager.newId()
+        val completedTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
+        completedTasksFlow.emit(Sequenced(1, ":help"))
+
+        val runningBuild = createMockRunningBuild(buildId, completingTasksFlow = completedTasksFlow)
+        every { runningBuild.completedTaskPaths } returns setOf(":help")
+        every { runningBuild.lastCompletedTaskSequence } returns 1L
+        coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
+
+        buildManager.registerBuild(runningBuild)
+
+        // Nothing completes after the call, so only the wait's own timeout can end it.
+        val statusCall = server.client.callTool(
+            ToolNames.WAIT_BUILD, buildJsonObject {
+                put("buildId", buildId.toString())
+                put("timeout", 0.5)
+                put("waitForTask", ":help")
+                put("afterCall", true)
+            }
+        ) as CallToolResult
+
+        val statusText = statusCall.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
+        assertTrue(statusText.contains("Wait timed out"), "The replayed completion from before the call must not satisfy the wait, but was: $statusText")
+    }
+
+    @Test
+    fun `wait_build with afterCall never matches a line printed before the call`() = runTest {
+        val buildManager = server.koin.get<BuildManager>()
+        val buildId = buildManager.newId()
+        val logBuffer = StringBuffer("Started\nBUILD SUCCESSFUL\n")
+        val logLinesFlow = MutableSharedFlow<Sequenced>(replay = 10)
+        logLinesFlow.emit(Sequenced(1, "Started"))
+        logLinesFlow.emit(Sequenced(2, "BUILD SUCCESSFUL"))
+
+        val runningBuild = createMockRunningBuild(buildId, logBuffer, logLinesFlow)
+        every { runningBuild.lastLogLineSequence } returns 2L
+        coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
+
+        buildManager.registerBuild(runningBuild)
+
+        // Nothing is printed after the call, so only the wait's own timeout can end it.
+        val staleCall = server.client.callTool(
+            ToolNames.WAIT_BUILD, buildJsonObject {
+                put("buildId", buildId.toString())
+                put("timeout", 0.5)
+                put("waitFor", "BUILD SUCCESSFUL")
+                put("afterCall", true)
+            }
+        ) as CallToolResult
+        val staleText = staleCall.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
+        assertTrue(staleText.contains("Wait timed out"), "The replayed line from before the call must not satisfy the wait, but was: $staleText")
+
+        launch {
+            delay(500.milliseconds)
+            logBuffer.append("BUILD SUCCESSFUL\n")
+            logLinesFlow.emit(Sequenced(3, "BUILD SUCCESSFUL"))
+        }
+
+        val freshCall = server.client.callTool(
+            ToolNames.WAIT_BUILD, buildJsonObject {
+                put("buildId", buildId.toString())
+                put("timeout", 5.0)
+                put("waitFor", "BUILD SUCCESSFUL")
+                put("afterCall", true)
+            }
+        ) as CallToolResult
+        val freshText = freshCall.content.filterIsInstance<TextContent>().joinToString { it.text ?: "" }
+        assertTrue(freshText.contains("Build is still running"), "A matching line printed after the call must satisfy the wait, but was: $freshText")
+    }
+
+    /**
+     * Makes [runningBuild] finish once a wait is waiting on it, after [beforeFinish] records what the build does in between
+     * without emitting it, as when the finish wins the race with that emission.
+     */
+    private fun CoroutineScope.finishOnceWaitedOn(runningBuild: RunningBuild, buildId: BuildId, beforeFinish: () -> Unit = {}) {
+        val waitedOn = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<FinishedBuild>()
+        coEvery { runningBuild.awaitFinished() } coAnswers {
+            waitedOn.complete(Unit)
+            finished.await()
+        }
+        launch {
+            waitedOn.await()
+            beforeFinish()
+            val finishedBuild = FinishedBuild(
+                id = buildId,
+                startTime = Clock.System.now(),
+                args = GradleInvocationArguments(additionalArguments = listOf("help")),
+                consoleOutput = runningBuild.consoleOutput.toString(),
+                publishedScans = emptyList(),
+                testResults = TestResults.EMPTY,
+                problemAggregations = emptyMap(),
+                outcome = BuildOutcome.Success,
+                finishTime = Clock.System.now()
+            )
+            buildManager.storeResult(finishedBuild)
+            finished.complete(finishedBuild)
+        }
+    }
+
+    private fun mockBuildThatRanHelpBeforeTheCall(buildId: BuildId): RunningBuild {
+        val completedTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
+        completedTasksFlow.tryEmit(Sequenced(1, ":help"))
+        return createMockRunningBuild(buildId, completingTasksFlow = completedTasksFlow).also {
+            every { it.completedTaskPaths } returns setOf(":help")
+            every { it.lastCompletedTaskSequence } returns 1L
+            every { it.lastCompletionSequence(":help") } returns 1L
+        }
+    }
+
+    private fun mockBuildThatPrintedSuccessBeforeTheCall(buildId: BuildId, logBuffer: StringBuffer): RunningBuild {
+        val logLinesFlow = MutableSharedFlow<Sequenced>(replay = 10)
+        logLinesFlow.tryEmit(Sequenced(1, "Started"))
+        logLinesFlow.tryEmit(Sequenced(2, "BUILD SUCCESSFUL"))
+        return createMockRunningBuild(buildId, logBuffer, logLinesFlow).also {
+            every { it.lastLogLineSequence } returns 2L
+        }
+    }
+
+    private suspend fun callWaitAfterCall(buildId: BuildId, condition: String, value: String): Pair<CallToolResult, String> {
+        val result = server.client.callTool(
+            ToolNames.WAIT_BUILD, buildJsonObject {
+                put("buildId", buildId.toString())
+                put("timeout", 5.0)
+                put(condition, value)
+                put("afterCall", true)
+            }
+        )
+        return result to result.content.filterIsInstance<TextContent>().joinToString { it.text }
+    }
+
+    @Test
+    fun `wait_build with afterCall reports the build finished without the task when it completed only before the call`() = runTest {
+        val buildId = buildManager.newId()
+        val runningBuild = mockBuildThatRanHelpBeforeTheCall(buildId)
+        finishOnceWaitedOn(runningBuild, buildId)
+        buildManager.registerBuild(runningBuild)
+
+        val (result, text) = callWaitAfterCall(buildId, "waitForTask", ":help")
+
+        assertTrue(result.isError == true && text.contains("Build finished without completing task: :help"), "The completion from before the call must not satisfy the wait, but was: $text")
+    }
+
+    @Test
+    fun `wait_build with afterCall reports the build finished without a match when the line was printed only before the call`() = runTest {
+        val buildId = buildManager.newId()
+        val runningBuild = mockBuildThatPrintedSuccessBeforeTheCall(buildId, StringBuffer("Started\nBUILD SUCCESSFUL\n"))
+        finishOnceWaitedOn(runningBuild, buildId)
+        buildManager.registerBuild(runningBuild)
+
+        val (result, text) = callWaitAfterCall(buildId, "waitFor", "BUILD SUCCESSFUL")
+
+        assertTrue(result.isError == true && text.contains("Build finished without matching regex: BUILD SUCCESSFUL"), "The line from before the call must not satisfy the wait, but was: $text")
+    }
+
+    @Test
+    fun `wait_build with afterCall is met by a task completed after the call when the finish is seen first`() = runTest {
+        val buildId = buildManager.newId()
+        val runningBuild = mockBuildThatRanHelpBeforeTheCall(buildId)
+        finishOnceWaitedOn(runningBuild, buildId) {
+            every { runningBuild.lastCompletionSequence(":help") } returns 2L
+        }
+        buildManager.registerBuild(runningBuild)
+
+        val (result, text) = callWaitAfterCall(buildId, "waitForTask", ":help")
+
+        assertTrue(result.isError != true && text.contains("Build finished with outcome"), "The completion after the call must satisfy the wait, but was: $text")
+    }
+
+    @Test
+    fun `wait_build with afterCall is met by a line printed after the call when the finish is seen first`() = runTest {
+        val buildId = buildManager.newId()
+        val logBuffer = StringBuffer("Started\nBUILD SUCCESSFUL\n")
+        val runningBuild = mockBuildThatPrintedSuccessBeforeTheCall(buildId, logBuffer)
+        finishOnceWaitedOn(runningBuild, buildId) {
+            logBuffer.append("BUILD SUCCESSFUL\n")
+        }
+        buildManager.registerBuild(runningBuild)
+
+        val (result, text) = callWaitAfterCall(buildId, "waitFor", "BUILD SUCCESSFUL")
+
+        assertTrue(result.isError != true && text.contains("Build finished with outcome"), "The line printed after the call must satisfy the wait, but was: $text")
     }
 
     @Test
@@ -493,7 +683,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
     fun `wait_build reports progress while waiting`() = runTest {
         val buildId = buildManager.newId()
         val progressFlow = MutableSharedFlow<BuildProgress>(replay = 10)
-        val completingTasksFlow = MutableSharedFlow<String>(replay = 1)
+        val completingTasksFlow = MutableSharedFlow<Sequenced>(replay = 1)
 
         val runningBuild = createMockRunningBuild(buildId, progressFlow = progressFlow, completingTasksFlow = completingTasksFlow)
         coEvery { runningBuild.awaitFinished() } coAnswers { suspendCancellableCoroutine { } }
@@ -541,7 +731,7 @@ class BackgroundBuildStatusWaitTest : BaseMcpServerTest() {
             secondProgressReceived.await()
 
             every { runningBuild.completedTaskPaths } returns setOf(":targetTask")
-            completingTasksFlow.emit(":targetTask")
+            completingTasksFlow.emit(Sequenced(1, ":targetTask"))
         }
 
         toolCall.await()

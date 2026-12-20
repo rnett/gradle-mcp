@@ -15,7 +15,7 @@ Prefix the task path with the included build's root project name. With `includeB
 {"commandLine":[":some-library:assemble"]}
 ```
 
-Discover the paths with `tasks` and confirm with `help --task <path>` rather than guessing; from Gradle 7.6 an unambiguous path may work without the build-name prefix, and on 7.0 to 7.5 it never does.
+Discover the paths with `tasks` and confirm with `help --task <path>` rather than guessing. The build-name prefix is always required: from Gradle 7.6 it can be abbreviated when the abbreviation is unambiguous, and on 7.0 to 7.5 it must be written in full.
 
 `--include-build <dir>` includes a build for one invocation only. It suits a one-off experiment; anything you will run again needs `includeBuild(...)` in settings, or the build that worked today fails on the next invocation for no visible reason.
 
@@ -23,7 +23,7 @@ Discover the paths with `tasks` and confirm with `help --task <path>` rather tha
 
 - A dependency whose `group:name` matches a project of an included build resolves to that project instead of the repository module, and `dependencyInsight` shows the local project as the winner. Check for `includeBuild` before concluding a resolution is wrong.
 - Plugins from an included build resolve locally when it is included inside `pluginManagement { }`.
-- Each build keeps its own configuration cache, verification metadata and lock state, and root `gradle.properties` values don't reach it the way they reach subprojects. A lockfile or verification change in the root doesn't apply inside it.
+- Each build keeps its own configuration cache and lock state, and root `gradle.properties` values don't reach it the way they reach subprojects. A lockfile change in the root doesn't apply inside it. Dependency verification is the exception: the root build's `gradle/verification-metadata.xml` covers included builds, and their own is ignored (`gradle_docs(path="userguide/securing_dependencies.md#sec:verification-scope")`).
 - `--rerun-tasks` reruns included builds' tasks too, so it costs even more here.
 
 ## Diagnosing a composite

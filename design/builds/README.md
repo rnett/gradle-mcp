@@ -85,9 +85,3 @@ Beyond reading what a build did, Builds should help an agent work out why a buil
 - Perhaps even profiling a build, beyond those timings.
 
 The changes already decided for Builds are on the [roadmap](../roadmap.md).
-
-## Notes
-
-- Asking for one task's output used to warn when the task ran for more than ten seconds, a hint to use the build's other views. That warning is gone from the code.
-- The scans init script always accepts the terms of service on any Develocity or Gradle Enterprise extension it finds, even when the build already configures one.
-- On a Gradle version older than a view needs, the view is empty without saying why: there's no problems report before 8.4, and no registering plugin before 5.1 ([research](../research/gradle-builds.md)). Found 2026-12-05.

@@ -2,6 +2,7 @@ package dev.rnett.gradle.mcp.dependencies.search
 
 import dev.rnett.gradle.mcp.lucene.LuceneUtils
 import dev.rnett.gradle.mcp.tools.PaginationInput
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.lucene.document.Document
@@ -53,8 +54,12 @@ class DeclarationSearch(
             val ext = path.substringAfterLast('.', "")
             if (ext !in listOf("java", "kt")) return
 
+            // Outside the per-file catch: without parsers every file would be indexed empty and the index marked complete.
+            extractor.ensureLoaded()
             val fileSymbols = try {
                 extractor.extractSymbols(content, ext)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger.error("Failed to extract symbols from $path", e)
                 emptyList()
@@ -162,8 +167,8 @@ class DeclarationSearch(
                     }
                     val hits = topDocs.scoreDocs
 
-                    var totalFilteredHits = 0
-                    val matchedResults: List<RelativeSearchResult> =
+                    // One past the page, so a further hit shows there are more without counting them all.
+                    val page: List<RelativeSearchResult> =
                         hits.asSequence().map {
                             val doc = searcher.storedFields().document(it.doc)
                             RelativeSearchResult(
@@ -172,19 +177,16 @@ class DeclarationSearch(
                                 line = doc.getField(LINE).numericValue().toInt(),
                                 score = it.score
                             )
-                        }.filter {
-                            val match = filter == null || filter(it.relativePath)
-                            if (match) totalFilteredHits++
-                            match
-                        }
+                        }.filter { filter == null || filter(it.relativePath) }
                             .drop(pagination.offset)
-                            .take(pagination.limit)
+                            .take(if (pagination.limit == Int.MAX_VALUE) Int.MAX_VALUE else pagination.limit + 1)
                             .toList()
+                    val matchedResults = page.take(pagination.limit)
 
                     val hasMore = if (filter != null) {
-                        totalFilteredHits > pagination.offset + pagination.limit
+                        page.size > pagination.limit
                     } else {
-                        totalFilteredHits > pagination.offset + pagination.limit || topDocs.totalHits.value > pagination.offset + pagination.limit
+                        topDocs.totalHits.value > pagination.offset.toLong() + pagination.limit
                     }
 
                     SearchResponse(

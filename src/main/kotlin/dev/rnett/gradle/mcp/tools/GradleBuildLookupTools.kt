@@ -713,6 +713,11 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
 
         if (build is RunningBuild) {
             val runningBuild = build
+            // Read before subscribing: the flows replay recent values, and only those numbered above these are new.
+            // The console length comes first, so a line appended between the reads is still in the text re-checked when the build finishes.
+            val consoleLengthBeforeCall = runningBuild.logBuffer.length
+            val linesBeforeCall = runningBuild.lastLogLineSequence
+            val tasksBeforeCall = runningBuild.lastCompletedTaskSequence
 
             val timeout = args.timeout.seconds.let { requested -> currentCallBound()?.coerceAtMost(requested) ?: requested }
             val waitResult = withTimeoutOrNull(timeout) {
@@ -727,8 +732,8 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         if (!args.afterCall && waitForRegex.containsMatchIn(runningBuild.consoleOutput.toString())) {
                             return@async true
                         }
-                        runningBuild.logLines.firstOrNull { line: String ->
-                            waitForRegex.containsMatchIn(line)
+                        runningBuild.logLines.firstOrNull { line ->
+                            (!args.afterCall || line.sequence > linesBeforeCall) && waitForRegex.containsMatchIn(line.value)
                         } != null
                     } else null
 
@@ -736,7 +741,9 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         if (!args.afterCall && runningBuild.completedTaskPaths.contains(waitForTask)) {
                             return@async true
                         }
-                        runningBuild.completingTasks.firstOrNull { it == waitForTask } != null
+                        runningBuild.completingTasks.firstOrNull { task ->
+                            (!args.afterCall || task.sequence > tasksBeforeCall) && task.value == waitForTask
+                        } != null
                     } else null
 
                     val finishJob = async { runningBuild.awaitFinished() }
@@ -748,7 +755,10 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                             finishJob.onAwait {
                                 if (waitForRegex != null || waitForTask != null) {
                                     val finalMatched = if (waitForRegex != null) {
-                                        waitForRegex.containsMatchIn(runningBuild.consoleOutput.toString())
+                                        val console = runningBuild.consoleOutput.toString()
+                                        waitForRegex.containsMatchIn(if (args.afterCall) console.substring(consoleLengthBeforeCall) else console)
+                                    } else if (args.afterCall) {
+                                        (runningBuild.lastCompletionSequence(waitForTask!!) ?: 0) > tasksBeforeCall
                                     } else {
                                         runningBuild.completedTaskPaths.contains(waitForTask)
                                     }

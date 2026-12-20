@@ -35,7 +35,7 @@ if (gradle.parent == null) {
                             }
                         }
                         event.render(o)
-                        val text = buffer.toString().trim()
+                        val text = buffer.toString().trimEnd().trimStart('\r', '\n')
                         if (text.isNotBlank()) {
                             if (!text.startsWith("[gradle-mcp]")) {
                                 var currentId = event.buildOperationId?.id

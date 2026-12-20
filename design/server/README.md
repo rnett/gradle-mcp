@@ -39,7 +39,7 @@ These are beyond the product's own.
 
 ## What it does
 
-The server needs JDK 21 or newer and is run with jbang, either from the `gradle-mcp@rnett` catalog alias (`gradle-mcp-snapshot@rnett` for snapshots) or by its Maven Central coordinates. The install docs show how to stay on one release, by naming its version in the coordinates, since the alias always takes the newest. With no arguments it speaks MCP over stdio, which is what MCP clients launch by default. With `server` or `streamable-http` it serves Streamable HTTP on port 47813 instead, for clients that connect to a running server.
+The server needs JDK 21 or newer and is run with jbang, either from the `gradle-mcp@rnett` catalog alias (`gradle-mcp-snapshot@rnett` for snapshots) or by its Maven Central coordinates. The install docs show how to stay on one release, by naming its version in the coordinates, since the alias always takes the newest. With no arguments it speaks MCP over stdio, which is what MCP clients launch by default. With `server` or `streamable-http` it serves Streamable HTTP on port 47813 instead, for clients that connect to a running server, listening only on the loopback address `127.0.0.1` unless `-host=` names another.
 
 The developer can set a default project root with `GRADLE_MCP_PROJECT_ROOT`, so calls that omit `projectRoot` use it; a call that has neither fails with an error saying so. The server keeps its caches, locks and logs under `~/.mcps/rnett-gradle-mcp`, which `GRADLE_MCP_WORKING_DIR` and `GRADLE_MCP_LOG_DIR` can move, and the jars and init scripts it unpacks for itself live there too, as do the source tools' parser libraries. Each start removes the unpacked files no call has used for about a month, and what older releases left under `~/.gradle-mcp`, their parser libraries included, keeping only a few empty lock files there. The log keeps about twenty days, and no more than about 100 MB of earlier days, trimmed at each start as well as when it rolls over. If logging itself can't start, the reason goes to standard error rather than to a file. The log records the calls, builds and REPL sessions the server handles and its errors, but not the developer's environment, the properties, JVM arguments and command lines the agent passes, or what builds and snippets print or return, so a developer can attach it to an issue after a skim.
 
@@ -66,7 +66,3 @@ Across every tool:
 ## Where it's heading
 
 Nothing recorded beyond the product's direction.
-
-## Notes
-
-- Every call on one project root connects through one shared Tooling API `GradleConnector` (`GradleConnectionService.kt:15-27`), whose javadoc says a connector isn't thread-safe and concurrent use needs one per thread. Concurrent calls on one root already happen, such as any call while a background build runs; the only unguarded write found is the connector's lazily set distribution, and `ConcurrentSameProjectTest` runs two builds on one root. Found 2026-11-30.

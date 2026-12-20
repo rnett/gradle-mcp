@@ -117,6 +117,10 @@ class DefaultGradleDocsIndexService(
         fun indexFile(path: String, bytes: ByteArray) {
             val isHtml = path.endsWith(".html")
             val targetPath = if (isHtml) path.replace(".html", ".md") else path
+            // Entry names come from a downloaded archive, so one must not write outside the converted-docs folder.
+            val outFile = convertedDir.resolve(targetPath).normalize()
+            require(outFile.startsWith(convertedDir.normalize())) { "Docs archive entry escapes the docs folder: $path" }
+
             val processedBytes = if (isHtml) htmlConverter.convert(String(bytes), detectKind(path)).toByteArray() else bytes
 
             val content = String(processedBytes)
@@ -134,7 +138,6 @@ class DefaultGradleDocsIndexService(
             }
             writer.addDocument(doc)
 
-            val outFile = convertedDir.resolve(targetPath)
             outFile.createParentDirectories()
             outFile.writeText(content)
         }

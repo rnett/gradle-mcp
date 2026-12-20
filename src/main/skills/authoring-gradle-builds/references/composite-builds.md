@@ -57,5 +57,4 @@ Address the included build by its build name and depend on its task; read the ta
 
 ## Version notes
 
-- Gradle 9.0 and later fail when an included build directory is missing or read-only, so don't leave an `includeBuild` pointing at an optional placeholder.
 - Gradle 7.0 to 7.5 need the full included-build name in task paths; 7.6 and later accept an unambiguous abbreviation.

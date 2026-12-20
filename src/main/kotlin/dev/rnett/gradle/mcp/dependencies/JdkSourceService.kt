@@ -15,7 +15,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -313,7 +313,8 @@ class DefaultJdkSourceService(
         val channel = Channel<IndexEntry>(capacity = 20)
         val indexJob = launch(dispatcher) {
             try {
-                indexService.indexFiles(indexBaseDir, channel.consumeAsFlow(), providerToIndex)
+                // Not consumeAsFlow: a consumer failure would cancel the channel, and draining it below would then replace that failure.
+                indexService.indexFiles(indexBaseDir, channel.receiveAsFlow(), providerToIndex)
             } finally {
                 for (entry in channel) {
                     // drain channel

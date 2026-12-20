@@ -12,11 +12,9 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.utils.io.jvm.javaio.toInputStream
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -33,6 +31,8 @@ import kotlin.io.path.inputStream
 import kotlin.io.path.moveTo
 import kotlin.io.path.name
 import kotlin.io.path.outputStream
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 
 @Serializable
 data class ParserManifest(
@@ -65,14 +65,16 @@ class ParserDownloader(
 
     private val json = Json { ignoreUnknownKeys = true }
     private val logger = LoggerFactory.getLogger(ParserDownloader::class.java)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val manifestDeferred: Deferred<ParserManifest> = scope.async {
-        fetchManifest()
-    }
+
+    private val manifestFile = cacheDir.resolve("parsers.json")
+    private val manifestMutex = Mutex()
+
+    @Volatile
+    private var manifest: ParserManifest? = null
 
     suspend fun ensureLanguage(name: String): Path = withContext(Dispatchers.IO) {
         require(name.matches(Regex("""^[a-zA-Z0-9_+\-]+$"""))) { "Invalid language name format." }
-        val manifest = manifestDeferred.await()
+        val manifest = getManifest()
         val languageInfo = manifest.languages[name] ?: error("Language '$name' not available for download.")
         val expectedLibPath = libPath(name)
 
@@ -141,13 +143,45 @@ class ParserDownloader(
         }
     }
 
-    private suspend fun fetchManifest(): ParserManifest {
+    /**
+     * The manifest is saved beside the libraries, because verifying a cached library needs its hash and the
+     * network may be gone by the next start. Only a success is kept in memory, so a failed fetch is retried.
+     */
+    private suspend fun getManifest(): ParserManifest {
+        manifest?.let { return it }
+        return manifestMutex.withLock {
+            manifest ?: (readSavedManifest() ?: fetchAndSaveManifest()).also { manifest = it }
+        }
+    }
+
+    private fun readSavedManifest(): ParserManifest? {
+        if (!manifestFile.exists()) return null
+        return try {
+            json.decodeFromString<ParserManifest>(manifestFile.readText())
+        } catch (e: IllegalArgumentException) {
+            logger.warn("The saved parser manifest at $manifestFile can't be read, so it is fetched again", e)
+            null
+        }
+    }
+
+    private suspend fun fetchAndSaveManifest(): ParserManifest {
         val url = "https://github.com/kreuzberg-dev/tree-sitter-language-pack/releases/download/v$version/parsers.json"
         val response = httpClient.get(url)
         if (response.status.value !in 200..299) {
             error("Failed to fetch manifest from $url: ${response.status}")
         }
-        return json.decodeFromString<ParserManifest>(response.bodyAsText())
+        val text = response.bodyAsText()
+        val fetched = json.decodeFromString<ParserManifest>(text)
+
+        cacheDir.createDirectories()
+        val tempFile = createTempFile(cacheDir, "parsers", ".json.tmp")
+        try {
+            tempFile.writeText(text)
+            tempFile.moveTo(manifestFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tempFile.deleteIfExists()
+        }
+        return fetched
     }
 
     private suspend fun downloadToTemp(url: String, expectedHash: String): Path = withContext(Dispatchers.IO) {

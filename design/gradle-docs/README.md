@@ -57,7 +57,3 @@ Each version's docs stay on disk while they're used. Once no call from any serve
 ## Where it's heading
 
 Nothing recorded.
-
-## Notes
-
-- The docs index reports no progress while it's being built, unlike extraction, which reports per file.

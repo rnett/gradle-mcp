@@ -383,6 +383,56 @@ class ReplManagerTest {
     }
 
     @Test
+    fun `raw worker output is logged by size only but kept for the exit message`() = runTest {
+        val outSentinel = "GMCP-RAW-STDOUT-SENTINEL"
+        val errSentinel = "GMCP-RAW-STDERR-SENTINEL"
+        val manager = managerWithWorker(
+            """
+            public class ReplWorker {
+                public static void main(String[] args) throws Exception {
+                    System.out.println("$outSentinel");
+                    System.err.println("$errSentinel");
+                    System.err.flush();
+                    $READY_JAVA
+                    Thread.sleep(500);
+                    System.exit(3);
+                }
+            }
+            """.trimIndent(), "repl-worker-raw-output"
+        )
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(DefaultReplManager::class.java) as Logger
+        logger.addAppender(appender)
+        try {
+            manager.startSession("session1", config1, "java", emptyList()).process.waitFor()
+
+            val error = assertIs<ReplResponse.Result.InternalError>(manager.run("session1", "1 + 1").toList().single())
+            assertTrue("exit code 3" in error.message, error.message)
+            assertTrue("STDOUT: $outSentinel" in error.message, error.message)
+            assertTrue("STDERR: $errSentinel" in error.message, error.message)
+
+            val stdoutLine = "REPL worker stdout line of ${outSentinel.length} characters"
+            val stderrLine = "REPL worker stderr line of ${errSentinel.length} characters"
+            var logged: List<String> = emptyList()
+            withContext(Dispatchers.Default) {
+                withTimeoutOrNull(5.seconds) {
+                    while (true) {
+                        logged = appender.list.toList().map { it.formattedMessage }
+                        if (stdoutLine in logged && stderrLine in logged) break
+                        delay(50)
+                    }
+                }
+            }
+            assertTrue(stdoutLine in logged, logged.joinToString("\n"))
+            assertTrue(stderrLine in logged, logged.joinToString("\n"))
+            assertTrue(logged.none { outSentinel in it || errSentinel in it }, logged.joinToString("\n"))
+        } finally {
+            logger.detachAppender(appender)
+            manager.closeAll()
+        }
+    }
+
+    @Test
     fun `getSession returns terminated status for finished process`() = runTest {
         val exitManager = managerWithWorker(
             """

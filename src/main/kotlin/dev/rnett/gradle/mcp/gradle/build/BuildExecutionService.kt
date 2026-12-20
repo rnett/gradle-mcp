@@ -409,7 +409,7 @@ class DefaultBuildExecutionService(
                     val taskPath = content.substringBefore("]").removePrefix("[").trim()
                     val remainingAfterTaskPath = content.substringAfter("]").trim()
                     val taskCategory = remainingAfterTaskPath.substringBefore("]").removePrefix("[").trim()
-                    val text = remainingAfterTaskPath.substringAfter("]:").trim()
+                    val text = remainingAfterTaskPath.substringAfter("]:").removePrefix(" ")
 
                     val type = if (taskCategory == "system.err") "ERR" else "OUT"
                     val formattedLine = "$taskPath $type $text"
