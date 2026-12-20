@@ -1,6 +1,7 @@
 package dev.rnett.gradle.mcp.fixtures.gradle
 
 import dev.rnett.gradle.mcp.fixtures.SharedTestInfrastructure
+import dev.rnett.gradle.mcp.utils.FileUtils
 import dev.rnett.gradle.mcp.utils.OS
 import java.nio.file.Files
 import java.nio.file.Path
@@ -46,14 +47,9 @@ class TestGradleUserHome private constructor(val path: Path) : AutoCloseable {
     }
 
     override fun close() {
-        // Remove the dists junction/symlink FIRST as a link only; deleting through it would follow
-        // into the shared distributions cache and destroy the build-wide cache.
-        try {
-            Files.deleteIfExists(path.resolve("wrapper").resolve("dists"))
-        } catch (_: Exception) {
-            // Best effort; a real directory (junction fallback) is removed with the rest below.
-        }
-        path.toFile().deleteRecursively()
+        // wrapper/dists links into the shared distributions, so the delete must not follow it. Best effort: a daemon
+        // may still hold a file, and the shared scratch cleanup retries what is left.
+        runCatching { FileUtils.deleteTreeWithoutFollowingLinks(path) }
     }
 
     companion object {

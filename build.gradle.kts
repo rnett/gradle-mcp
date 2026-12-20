@@ -1,6 +1,9 @@
 //import org.jetbrains.kotlin.powerassert.gradle.PowerAssertGradleExtension
-import java.nio.file.DirectoryNotEmptyException
+import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executors
@@ -264,18 +267,25 @@ tasks.withType<Test>().configureEach {
     val scratchDir = temporaryDir.resolve("scratch")
     systemProperty("GRADLE_MCP_TEST_SCRATCH_DIR", scratchDir.absolutePath)
     doFirst {
-        // A test Gradle user home links wrapper/dists to the shared distributions directory. Unlink it first,
-        // or deleting the home would follow the link and delete the shared distributions.
-        scratchDir.listFiles().orEmpty().forEach { jvmDir ->
-            jvmDir.listFiles().orEmpty().forEach { entry ->
-                try {
-                    Files.deleteIfExists(entry.toPath().resolve("wrapper").resolve("dists"))
-                } catch (_: DirectoryNotEmptyException) {
-                    // A plain directory, not a link: deleted with the rest below.
-                }
+        // A test Gradle user home links wrapper/dists to the shared distributions directory, on Windows through a
+        // junction, which the JDK reports as a directory and deleteRecursively follows. Delete each link as an entry
+        // of its own (only isOther tells a junction apart), like FileUtils.deleteTreeWithoutFollowingLinks, but go on
+        // past a file a daemon from an earlier run still holds: the next run clears it.
+        fun deleteWithoutFollowingLinks(path: Path) {
+            val attributes = try {
+                Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: IOException) {
+                return
+            }
+            if (attributes.isDirectory && !attributes.isSymbolicLink && !attributes.isOther) {
+                Files.newDirectoryStream(path).use { it.toList() }.forEach(::deleteWithoutFollowingLinks)
+            }
+            try {
+                Files.delete(path)
+            } catch (_: IOException) {
             }
         }
-        scratchDir.deleteRecursively()
+        deleteWithoutFollowingLinks(scratchDir.toPath())
     }
 }
 

@@ -1,5 +1,6 @@
 package dev.rnett.gradle.mcp.fixtures
 
+import dev.rnett.gradle.mcp.utils.FileUtils
 import org.gradle.tooling.GradleConnector
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,7 +33,12 @@ object SharedTestInfrastructure {
         Runtime.getRuntime().addShutdownHook(Thread {
             heldConnector.disconnect()
             if (sharedWorkingDirDelegate.isInitialized()) {
-                sharedWorkingDir.toFile().deleteRecursively()
+                // Holds test Gradle user homes, whose wrapper/dists links into the shared distributions.
+                // Best effort: a daemon may still hold a file, and the next test run clears what is left.
+                try {
+                    FileUtils.deleteTreeWithoutFollowingLinks(sharedWorkingDir)
+                } catch (_: Exception) {
+                }
             }
         })
     }
