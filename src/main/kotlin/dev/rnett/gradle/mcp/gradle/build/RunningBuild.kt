@@ -37,6 +37,7 @@ class RunningBuild(
     override val args: GradleInvocationArguments,
     override val startTime: Instant,
     val projectRoot: Path,
+    override val gradleVersion: String? = null,
     val logBuffer: StringBuffer = StringBuffer(),
     val cancellationTokenSource: CancellationTokenSource,
     private val scope: CoroutineScope

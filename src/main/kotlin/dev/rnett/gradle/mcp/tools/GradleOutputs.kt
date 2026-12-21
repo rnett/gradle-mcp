@@ -6,7 +6,12 @@ import dev.rnett.gradle.mcp.gradle.ProblemSeverity
 import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
+import dev.rnett.gradle.mcp.gradle.build.GradleFeature
+import dev.rnett.gradle.mcp.gradle.build.notReportedNote
 import kotlinx.serialization.Serializable
+
+/** Where an agent looks for what a build's problems report would have said, on a Gradle too old to report one. */
+internal const val PROBLEMS_ELSEWHERE = "Read the failures and console instead."
 
 object OutputFormatter {
     fun <T> listResults(results: Collection<T>, limit: Int, indent: String = "", item: (T) -> String): String {
@@ -118,8 +123,13 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
             append(" - occurred ${e.second.occurences} times")
         }
 
+        val problemsNote = notReportedNote(GradleFeature.PROBLEMS)
         val problemsSummary = problems.toSummary()
-        appendLine("Problems:     ${problemsSummary.totalCount}")
+        if (problemsNote != null) {
+            appendLine("Problems:     $problemsNote $PROBLEMS_ELSEWHERE")
+        } else {
+            appendLine("Problems:     ${problemsSummary.totalCount}")
+        }
         if (problemsSummary.totalCount > 0) {
             appendLine("  To see all problems, call `${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"PROBLEMS\")`.")
             appendLine("  To see details for a specific problem, call `${ToolNames.QUERY_BUILD}(buildId=\"$id\", kind=\"PROBLEMS\", query=\"ID\")`.")
@@ -170,13 +180,18 @@ fun Build.toOutputString(includeArgs: Boolean = true): String {
         }
 
         appendLine("Work:")
-        phaseCounts.forEach { (bucket, count) ->
-            if (count.totalItems == 0L) {
-                // The total is unknown for absent/unbucketed phases; a `3/0` ratio would be misleading,
-                // so render a bare count instead. A known total keeps the completed/total ratio.
-                appendLine("  $bucket: ${count.completedItems} completed")
-            } else {
-                appendLine("  $bucket: ${count.completedItems}/${count.totalItems} completed")
+        val phasesNote = notReportedNote(GradleFeature.BUILD_PHASES)
+        if (phasesNote != null) {
+            appendLine("  $phasesNote")
+        } else {
+            phaseCounts.forEach { (bucket, count) ->
+                if (count.totalItems == 0L) {
+                    // The total is unknown for absent/unbucketed phases; a `3/0` ratio would be misleading,
+                    // so render a bare count instead. A known total keeps the completed/total ratio.
+                    appendLine("  $bucket: ${count.completedItems} completed")
+                } else {
+                    appendLine("  $bucket: ${count.completedItems}/${count.totalItems} completed")
+                }
             }
         }
         configCacheReportPointer?.let { appendLine("Configuration Cache Report: $it") }

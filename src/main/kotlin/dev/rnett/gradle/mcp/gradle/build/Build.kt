@@ -11,6 +11,10 @@ sealed interface Build {
     val id: BuildId
     val args: GradleInvocationArguments
     val startTime: Instant
+
+    /** The Gradle version the project's wrapper named when the build started; null without a wrapper or with a distribution it doesn't recognise. */
+    val gradleVersion: String?
+
     val consoleOutput: CharSequence
     val publishedScans: List<GradleBuildScan>
     val testResults: TestResults
@@ -108,6 +112,7 @@ private data class FrozenBuild(
     override val id: BuildId,
     override val args: GradleInvocationArguments,
     override val startTime: Instant,
+    override val gradleVersion: String?,
     override val consoleOutput: CharSequence,
     override val publishedScans: List<GradleBuildScan>,
     override val testResults: TestResults,
@@ -132,6 +137,7 @@ internal fun FinishedBuild.freeze(): FinishedBuild = FrozenBuild(
     id = id,
     args = args,
     startTime = startTime,
+    gradleVersion = gradleVersion,
     consoleOutput = consoleOutput,
     publishedScans = publishedScans,
     testResults = testResults,
@@ -165,11 +171,13 @@ fun FinishedBuild(
         "task-execution" to PhaseCount(0, 0)
     ),
     taskOriginAggregation: Map<String, Int> = emptyMap(),
-    configCacheReportPointer: String? = null
+    configCacheReportPointer: String? = null,
+    gradleVersion: String? = null
 ): FinishedBuild = FrozenBuild(
     id = id,
     args = args,
     startTime = startTime,
+    gradleVersion = gradleVersion,
     consoleOutput = consoleOutput,
     publishedScans = publishedScans,
     testResults = testResults,

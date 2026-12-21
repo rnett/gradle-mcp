@@ -6,8 +6,10 @@ import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.BuildComponentOutcome
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
+import dev.rnett.gradle.mcp.gradle.build.GradleFeature
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
 import dev.rnett.gradle.mcp.gradle.build.TestAttempt
+import dev.rnett.gradle.mcp.gradle.build.notReportedNote
 import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.mcp.currentCallBound
@@ -211,8 +213,9 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     if (test.status == BuildComponentOutcome.SKIPPED) {
                         appendLine("Gradle doesn't report why a test was skipped; the test's source shows the cause, such as `@Disabled`, `@Ignore`, a disabling condition or a failed assumption.")
                     }
+                    val outputNote = build.notReportedNote(GradleFeature.TEST_OUTPUT)
                     if (test.attempts.size == 1) {
-                        appendAttempt(test.last)
+                        appendAttempt(test.last, outputNote)
                     } else {
                         appendLine("Duration: ${test.executionDuration} over ${test.attempts.size} attempts")
                         test.attempts.forEach { attempt ->
@@ -222,7 +225,7 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                         test.attempts.forEach { attempt ->
                             appendLine()
                             appendLine("--- Attempt ${attempt.attempt} of ${test.attempts.size}: ${attempt.status} ---")
-                            appendAttempt(attempt)
+                            appendAttempt(attempt, outputNote)
                         }
                     }
                     appendLine("\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs.")
@@ -273,7 +276,8 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
         }
     }
 
-    private fun StringBuilder.appendAttempt(attempt: TestAttempt) {
+    /** [outputNote] says the build's Gradle doesn't report a test's own output, in place of the always-empty output. */
+    private fun StringBuilder.appendAttempt(attempt: TestAttempt, outputNote: String?) {
         appendLine("Duration: ${attempt.executionDuration}")
 
         if (!attempt.failures.isNullOrEmpty()) {
@@ -297,8 +301,12 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             }
         }
 
-        appendLine("Test console output:")
-        appendLine(attempt.consoleOutput)
+        if (outputNote != null) {
+            appendLine("Test console output: $outputNote The task's output or the console has it.")
+        } else {
+            appendLine("Test console output:")
+            appendLine(attempt.consoleOutput)
+        }
     }
 
     internal fun getTasksOutput(result: Build, args: QueryBuildArgs): String {
@@ -381,10 +389,15 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
                     appendLine("WARNING: Task output capturing failed for this build. Task outputs may be missing or incomplete.")
                     appendLine()
                 }
+                val originsNote = result.notReportedNote(GradleFeature.TASK_ORIGIN)
                 val origins = if (result.taskOriginAggregation.isEmpty()) "" else buildString {
                     appendLine()
-                    appendLine("Task Origins:")
-                    result.taskOriginAggregation.forEach { (plugin, count) -> appendLine("  $plugin: $count") }
+                    if (originsNote != null) {
+                        appendLine("Task Origins: $originsNote")
+                    } else {
+                        appendLine("Task Origins:")
+                        result.taskOriginAggregation.forEach { (plugin, count) -> appendLine("  $plugin: $count") }
+                    }
                 }
                 // The origins list grows with the build's plugins, so the page gives up its room.
                 val pageBytes = args.pageBytes.let { if (it == Int.MAX_VALUE) it else it - origins.utf8Size() }
@@ -481,6 +494,10 @@ class GradleBuildLookupTools(val buildResults: BuildManager) : McpServerComponen
             } else {
                 return "No problem with ID $query found.\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
             }
+        }
+
+        build.notReportedNote(GradleFeature.PROBLEMS)?.let { note ->
+            return "$note $PROBLEMS_ELSEWHERE\n\nSee query_build(kind='CONSOLE', buildId='${build.id}') for full logs."
         }
 
         val sortedProblems = build.problems.sortedBy { it.definition.severity }

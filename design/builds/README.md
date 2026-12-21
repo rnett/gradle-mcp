@@ -38,7 +38,7 @@ These are beyond the product's own.
 
 - **Same result as the command line.** A build passes or fails as the same command line would at the developer's terminal: the same Gradle, on the JVM Gradle's own precedence picks.
 - **Readable through the sitting.** A running build stays readable while it runs, and a finished one through the sitting it ran in, for which an hour after it finished or was last read is enough. Nothing about a build survives a restart of the server.
-- **Whatever Gradle the project uses.** Builds run on the project's own Gradle version, back to the oldest the Tooling API can drive (4.0). A view that rests on something only newer Gradle reports, such as the problems report or which plugin registered a task, is empty on older versions ([research](../research/gradle-builds.md)).
+- **Whatever Gradle the project uses.** Builds run on the project's own Gradle version, back to the oldest the Tooling API can drive (4.0). A view that rests on something only newer Gradle reports, such as the problems report or which plugin registered a task, is empty on older versions ([research](../research/gradle-builds.md)), and says so, naming the Gradle version it needs.
 
 ## Things and words
 
@@ -75,6 +75,7 @@ A Build ID is short and random, so one held from before the server restarted, or
 - Not a CI runner or a build history store. It serves the agent working now. So a test that failed in one build and passed in the next isn't marked flaky.
 - No reason for a skipped test. Gradle drops the annotation's reason and the assumption's message before they reach the server, and IntelliJ running the tests through Gradle shows none either ([research](../research/skipped-tests.md)).
 - No retrying of its own, and no marking of retries a test framework makes inside itself, such as JUnit Pioneer's or TestNG's, whose failed attempts reach Gradle as skipped or under names of their own, or of those Develocity's Test Distribution makes in the same JVM.
+- No leaving the terms of service to a build that configures its own Develocity or Gradle Enterprise. Asking for a scan accepts them whatever the build sets up.
 
 ## Where it's heading
 

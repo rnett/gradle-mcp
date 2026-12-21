@@ -173,6 +173,7 @@ class DefaultGradleProvider(
             args = effectiveArgs,
             startTime = Clock.System.now(),
             projectRoot = projectRoot,
+            gradleVersion = GradlePathUtils.getGradleVersion(projectRoot),
             cancellationTokenSource = cancellationTokenSource,
             scope = scope
         ).also { buildManager.registerBuild(it) }

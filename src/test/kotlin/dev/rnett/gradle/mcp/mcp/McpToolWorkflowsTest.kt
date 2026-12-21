@@ -231,6 +231,7 @@ class McpToolWorkflowsTest : BaseMcpServerTest() {
             every { id } returns buildId
             every { status } returns BuildStatus.Running
             every { startTime } returns Clock.System.now()
+            every { gradleVersion } returns null
             every { args } returns GradleInvocationArguments(additionalArguments = listOf("help"))
             every { logBuffer } returns StringBuffer("line1\nline2\n")
             every { stop() } returns Unit
