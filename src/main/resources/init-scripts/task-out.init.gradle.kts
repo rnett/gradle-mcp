@@ -14,7 +14,6 @@ if (gradle.parent == null) {
         val loggingManager = services.get(org.gradle.internal.logging.LoggingManagerInternal::class.java)
         val buildOperationsListenerManager = services.get(org.gradle.internal.operations.BuildOperationListenerManager::class.java)
         val styledTextOutputFactory = services.get(org.gradle.internal.logging.text.StyledTextOutputFactory::class.java)
-        val styledTextOutput = styledTextOutputFactory.create("gradle-mcp")
 
         val buildOperationExecutor = services.get(org.gradle.internal.operations.BuildOperationProgressEventEmitter::class.java)
 
@@ -59,9 +58,13 @@ if (gradle.parent == null) {
                                 }
 
                                 if (taskPath != null) {
+                                    // Not System.out: inside a task it is the task's own redirected stream, still handling the
+                                    // print that raised this event, and writing to it from here corrupts the rest of a multi-line
+                                    // print. A fresh output per event, because one isn't thread-safe.
+                                    val out = styledTextOutputFactory.create("gradle-mcp", org.gradle.api.logging.LogLevel.QUIET)
                                     val lines = text.split("\n")
                                     for (line in lines) {
-                                        System.out.println("[gradle-mcp] [task-output] [${taskPath}] [${event.category}]: ${line.trimEnd('\r')}")
+                                        out.println("[gradle-mcp] [task-output] [${taskPath}] [${event.category}]: ${line.trimEnd('\r')}")
                                     }
                                 } else {
                                     // If we can't find a task path, it might be build-level output.

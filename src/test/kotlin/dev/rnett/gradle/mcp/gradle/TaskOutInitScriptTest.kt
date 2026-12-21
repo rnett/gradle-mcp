@@ -141,6 +141,34 @@ class TaskOutInitScriptTest {
     }
 
     @Test
+    fun `a multi-line print reaches task output intact`() = runTest(timeout = 120.seconds) {
+        testGradleProject {
+            buildScript(
+                """
+                tasks.register("t") {
+                    doLast {
+                        println("first\n  second")
+                    }
+                }
+            """.trimIndent()
+            )
+        }.use { project ->
+            val projectRoot = GradleProjectRoot(project.pathString())
+            val args = GradleInvocationArguments(
+                additionalArguments = listOf("t")
+            ).withTestGradleDefaults().withInitScript("task-out")
+
+            val result = provider.runBuild(projectRoot = projectRoot, args = args).awaitFinished()
+
+            assert(result.outcome is BuildOutcome.Success)
+            assert(!result.taskOutputCapturingFailed)
+            val lines = result.consoleOutput.lines()
+            assert(lines.contains(":t OUT first") && lines.contains(":t OUT   second")) { result.consoleOutput }
+            assertEquals("first\n  second", result.getTaskOutput(":t"))
+        }
+    }
+
+    @Test
     @Tag("os")
     fun `task-out init script prefixes external process output`() = runTest(timeout = 120.seconds) {
         val command = if (OS.isWindows) {
