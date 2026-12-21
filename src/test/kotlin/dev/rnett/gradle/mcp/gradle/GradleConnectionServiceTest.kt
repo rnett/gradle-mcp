@@ -1,11 +1,19 @@
 package dev.rnett.gradle.mcp.gradle
 
+import io.mockk.mockk
 import org.gradle.tooling.GradleConnector
 import org.gradle.tooling.ProjectConnection
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.net.URI
 import java.nio.file.Paths
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GradleConnectionServiceTest {
@@ -26,6 +34,90 @@ class GradleConnectionServiceTest {
             disconnectCalled = true
             if (shouldThrowOnDisconnect) throw RuntimeException("disconnect failure")
         }
+    }
+
+    /** Holds its first use open until [releaseFirst], and records whether another use began meanwhile. */
+    private class OverlapProbeConnector : GradleConnector() {
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val uses = AtomicInteger()
+        private val inUse = AtomicInteger()
+        private val connection = mockk<ProjectConnection>()
+
+        @Volatile
+        var overlapped = false
+            private set
+
+        private fun <T> record(body: () -> T): T {
+            if (inUse.incrementAndGet() > 1) overlapped = true
+            try {
+                if (uses.incrementAndGet() == 1) {
+                    firstEntered.countDown()
+                    releaseFirst.await(10, TimeUnit.SECONDS)
+                }
+                return body()
+            } finally {
+                inUse.decrementAndGet()
+            }
+        }
+
+        override fun useInstallation(gradleInstallation: File): GradleConnector = this
+        override fun useGradleVersion(gradleVersion: String): GradleConnector = this
+        override fun useDistribution(gradleDistribution: URI): GradleConnector = this
+        override fun useBuildDistribution(): GradleConnector = this
+        override fun forProjectDirectory(projectDir: File): GradleConnector = this
+        override fun useGradleUserHomeDir(gradleUserHomeDir: File): GradleConnector = this
+        override fun connect(): ProjectConnection = record { connection }
+        override fun disconnect() = record { }
+    }
+
+    /**
+     * Runs [first] until it is inside the probe, then [second], and fails if [second] used the probe before [first] left it.
+     * [first] is released once [second] is seen waiting, or has already used the probe.
+     */
+    private fun assertTakesTurns(probe: OverlapProbeConnector, first: () -> Unit, second: () -> Unit) {
+        val firstCall = FutureTask<Unit> { first() }
+        val secondCall = FutureTask<Unit> { second() }
+        try {
+            thread { firstCall.run() }
+            assertTrue(probe.firstEntered.await(10, TimeUnit.SECONDS), "the first call never reached the connector")
+            val secondThread = thread { secondCall.run() }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!probe.overlapped && secondThread.state != Thread.State.BLOCKED && secondThread.state != Thread.State.WAITING) {
+                check(System.nanoTime() < deadline) { "the second call neither used the connector nor waited for it" }
+                Thread.onSpinWait()
+            }
+        } finally {
+            probe.releaseFirst.countDown()
+        }
+        firstCall.get(10, TimeUnit.SECONDS)
+        secondCall.get(10, TimeUnit.SECONDS)
+        assertFalse(probe.overlapped, "the second call used the connector while the first was still using it")
+    }
+
+    @Test
+    fun `concurrent connects on one root take turns on its connector`() {
+        val service = DefaultGradleConnectionService()
+        val probe = OverlapProbeConnector()
+        val root = Paths.get("/tmp/projectA")
+        service.connectors[root] = probe
+
+        assertTakesTurns(probe, first = { service.connect(root) }, second = { service.connect(root) })
+
+        assertEquals(2, probe.uses.get())
+    }
+
+    @Test
+    fun `close waits for a connect in progress on the same connector`() {
+        val service = DefaultGradleConnectionService()
+        val probe = OverlapProbeConnector()
+        val root = Paths.get("/tmp/projectA")
+        service.connectors[root] = probe
+
+        assertTakesTurns(probe, first = { service.connect(root) }, second = { service.close() })
+
+        assertEquals(2, probe.uses.get())
+        assertTrue(service.connectors.isEmpty())
     }
 
     @Test

@@ -12,6 +12,8 @@ interface GradleConnectionService : AutoCloseable {
 class DefaultGradleConnectionService(
     private val gradleUserHome: Path? = null
 ) : GradleConnectionService {
+    // A GradleConnector isn't thread-safe (connect() sets its distribution lazily), so each use of one in the map holds
+    // its monitor. The ProjectConnections it returns are thread-safe and are used without it.
     internal val connectors = ConcurrentHashMap<Path, GradleConnector>()
 
     override fun connect(projectRoot: Path): ProjectConnection {
@@ -24,12 +26,12 @@ class DefaultGradleConnectionService(
                     }
                 }
         }
-        return connector.connect()
+        return synchronized(connector) { connector.connect() }
     }
 
     override fun close() {
         for (connector in connectors.values) {
-            runCatching { connector.disconnect() }
+            runCatching { synchronized(connector) { connector.disconnect() } }
         }
         connectors.clear()
     }
