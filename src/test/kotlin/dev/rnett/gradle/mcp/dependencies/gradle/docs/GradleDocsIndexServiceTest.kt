@@ -76,6 +76,29 @@ class GradleDocsIndexServiceTest {
     }
 
     @Test
+    fun `building the index reports the merge after the last page`() = runTest {
+        val tempDir = Files.createTempDirectory("gradle-mcp-test-index-progress")
+        val environment = GradleMcpEnvironment(tempDir)
+        val version = "9.4.0"
+        val messages = mutableListOf<String>()
+        val progress = ProgressReporter { _, _, message -> synchronized(messages) { messages += message.orEmpty() } }
+
+        val extractor = mockk<ContentExtractorService>()
+        every {
+            with(any<ProgressReporter>()) { extractor.extractEntries(version) }
+        } returns flow {
+            progress.report(1.0, 1.0, "[PROCESSING] Extracting documentation")
+            emit("userguide/test.html" to "<html><body><h1>Test</h1><p>Content.</p></body></html>".toByteArray())
+        }
+
+        val service = DefaultGradleDocsIndexService(extractor, HtmlConverter(DefaultMarkdownService()), environment, LuceneReaderCache())
+        with(progress) { service.ensureIndexed(version) }
+
+        assertEquals(listOf("[PROCESSING] Extracting documentation", "[INDEXING] Merging the search index"), messages)
+        tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
     fun `search pages past twenty hits and says when more follow`() = runTest {
         val tempDir = Files.createTempDirectory("gradle-mcp-test-index-paging")
         val environment = GradleMcpEnvironment(tempDir)

@@ -7,6 +7,7 @@ import dev.rnett.gradle.mcp.lucene.LuceneUtils
 import dev.rnett.gradle.mcp.lucene.addTextAndExact
 import dev.rnett.gradle.mcp.tools.PaginationInput
 import dev.rnett.gradle.mcp.utils.unorderedParallelForEach
+import dev.rnett.gradle.mcp.withPhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
@@ -93,6 +94,8 @@ class DefaultGradleDocsIndexService(
                     indexer.indexFile(path, bytes)
                 }
 
+                // Pages are converted and indexed as they're extracted, under extraction's progress; only the merge is left.
+                progress.withPhase("INDEXING").report(0.0, null, "Merging the search index")
                 withContext(Dispatchers.IO) {
                     indexer.finish()
                 }
