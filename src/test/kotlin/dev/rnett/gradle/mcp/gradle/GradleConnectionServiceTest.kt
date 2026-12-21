@@ -4,14 +4,18 @@ import io.mockk.mockk
 import org.gradle.tooling.GradleConnector
 import org.gradle.tooling.ProjectConnection
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.net.URI
+import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -22,6 +26,7 @@ class GradleConnectionServiceTest {
         private val shouldThrowOnDisconnect: Boolean = false
     ) : GradleConnector() {
         var disconnectCalled = false
+        var connects = 0
 
         override fun useInstallation(gradleInstallation: File): GradleConnector = this
         override fun useGradleVersion(gradleVersion: String): GradleConnector = this
@@ -29,12 +34,18 @@ class GradleConnectionServiceTest {
         override fun useBuildDistribution(): GradleConnector = this
         override fun forProjectDirectory(projectDir: File): GradleConnector = this
         override fun useGradleUserHomeDir(gradleUserHomeDir: File): GradleConnector = this
-        override fun connect(): ProjectConnection = throw UnsupportedOperationException("not needed in unit test")
+        override fun connect(): ProjectConnection {
+            connects++
+            return mockk()
+        }
+
         override fun disconnect() {
             disconnectCalled = true
             if (shouldThrowOnDisconnect) throw RuntimeException("disconnect failure")
         }
     }
+
+    private fun key(root: String) = DefaultGradleConnectionService.Key(Paths.get(root), null)
 
     /** Holds its first use open until [releaseFirst], and records whether another use began meanwhile. */
     private class OverlapProbeConnector : GradleConnector() {
@@ -96,11 +107,31 @@ class GradleConnectionServiceTest {
     }
 
     @Test
+    fun `a changed wrapper distribution gets its own connector`(@TempDir root: Path) {
+        val wrapperProps = root.resolve("gradle/wrapper/gradle-wrapper.properties").createParentDirectories()
+        fun wrapper(url: String) = wrapperProps.writeText("distributionUrl=$url\n")
+        val old = RecordingConnector()
+        val new = RecordingConnector()
+        val service = DefaultGradleConnectionService()
+        service.connectors[DefaultGradleConnectionService.Key(root, "https://example/gradle-9.0-bin.zip")] = old
+        service.connectors[DefaultGradleConnectionService.Key(root, "https://example/gradle-9.1-bin.zip")] = new
+
+        wrapper("https\\://example/gradle-9.0-bin.zip")
+        service.connect(root)
+        wrapper("https\\://example/gradle-9.1-bin.zip")
+        service.connect(root)
+
+        assertEquals(1, old.connects)
+        assertEquals(1, new.connects)
+        assertFalse(old.disconnectCalled, "a build may still be running on the old connector")
+    }
+
+    @Test
     fun `concurrent connects on one root take turns on its connector`() {
         val service = DefaultGradleConnectionService()
         val probe = OverlapProbeConnector()
         val root = Paths.get("/tmp/projectA")
-        service.connectors[root] = probe
+        service.connectors[key("/tmp/projectA")] = probe
 
         assertTakesTurns(probe, first = { service.connect(root) }, second = { service.connect(root) })
 
@@ -112,7 +143,7 @@ class GradleConnectionServiceTest {
         val service = DefaultGradleConnectionService()
         val probe = OverlapProbeConnector()
         val root = Paths.get("/tmp/projectA")
-        service.connectors[root] = probe
+        service.connectors[key("/tmp/projectA")] = probe
 
         assertTakesTurns(probe, first = { service.connect(root) }, second = { service.close() })
 
@@ -135,9 +166,9 @@ class GradleConnectionServiceTest {
         val c2 = RecordingConnector()
         val c3 = RecordingConnector()
 
-        service.connectors[Paths.get("/tmp/projectA")] = c1
-        service.connectors[Paths.get("/tmp/projectB")] = c2
-        service.connectors[Paths.get("/tmp/projectC")] = c3
+        service.connectors[key("/tmp/projectA")] = c1
+        service.connectors[key("/tmp/projectB")] = c2
+        service.connectors[key("/tmp/projectC")] = c3
 
         service.close()
 
@@ -154,9 +185,9 @@ class GradleConnectionServiceTest {
         val c2 = RecordingConnector()
         val c3 = RecordingConnector(shouldThrowOnDisconnect = true)
 
-        service.connectors[Paths.get("/tmp/p1")] = c1
-        service.connectors[Paths.get("/tmp/p2")] = c2
-        service.connectors[Paths.get("/tmp/p3")] = c3
+        service.connectors[key("/tmp/p1")] = c1
+        service.connectors[key("/tmp/p2")] = c2
+        service.connectors[key("/tmp/p3")] = c3
 
         // should not throw despite failures
         service.close()
@@ -179,7 +210,7 @@ class GradleConnectionServiceTest {
     fun `close can be called multiple times safely`() {
         val service = DefaultGradleConnectionService()
         val c1 = RecordingConnector()
-        service.connectors[Paths.get("/tmp/projectA")] = c1
+        service.connectors[key("/tmp/projectA")] = c1
 
         service.close()
         assertTrue(c1.disconnectCalled)
