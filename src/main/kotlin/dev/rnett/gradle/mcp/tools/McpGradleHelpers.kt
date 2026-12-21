@@ -7,6 +7,11 @@ import dev.rnett.gradle.mcp.gradle.GradleProvider
 import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.awaitFinishedStoppingOnCancel
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 
 /**
@@ -30,6 +35,35 @@ suspend inline fun GradleProvider.doBuild(
         progress = progressReporter
     )
     return running.awaitFinishedStoppingOnCancel(handOffAfter) ?: running
+}
+
+/**
+ * Runs [block] with a reporter that adds [hint] to every progress message once [after] has passed.
+ * The hint is also reported as soon as [after] passes, with the last progress, so it shows while the work is quiet.
+ */
+suspend fun <T> ProgressReporter.withHintAfter(after: Duration, hint: String, block: suspend (ProgressReporter) -> T): T = coroutineScope {
+    val outer = this@withHintAfter
+    // Reports arrive from Gradle's listener threads while the timer fires on another.
+    val last = AtomicReference(Triple<Double, Double?, String?>(0.0, null, null))
+    val isHintDue = AtomicBoolean(false)
+    fun withHint(message: String?) = if (message == null) hint else "$message — $hint"
+
+    val reporter = ProgressReporter { progress, total, message ->
+        last.set(Triple(progress, total, message))
+        outer.report(progress, total, if (isHintDue.get()) withHint(message) else message)
+    }
+    val timer = launch {
+        delay(after)
+        isHintDue.set(true)
+        val (progress, total, message) = last.get()
+        // The protocol requires progress values to increase, so a client holding to it would drop a plain repeat.
+        outer.report(Math.nextUp(progress), total, withHint(message))
+    }
+    try {
+        block(reporter)
+    } finally {
+        timer.cancel()
+    }
 }
 
 /** The result of a foreground call whose build is still running when the call has to return. */

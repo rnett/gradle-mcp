@@ -1,8 +1,10 @@
 package dev.rnett.gradle.mcp.tools
 
+import dev.rnett.gradle.mcp.ProgressReporter
 import dev.rnett.gradle.mcp.gradle.BuildId
 import dev.rnett.gradle.mcp.gradle.GradleInvocationArguments
 import dev.rnett.gradle.mcp.gradle.GradleProvider
+import dev.rnett.gradle.mcp.gradle.build.Build
 import dev.rnett.gradle.mcp.gradle.build.BuildOutcome
 import dev.rnett.gradle.mcp.gradle.build.FinishedBuild
 import dev.rnett.gradle.mcp.gradle.build.RunningBuild
@@ -11,6 +13,7 @@ import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.mcp.currentCallBound
 import io.github.smiley4.schemakenerator.core.annotations.Description
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 
 class GradleExecutionTools(
@@ -18,6 +21,9 @@ class GradleExecutionTools(
 ) : McpServerComponent("Execution Tools", "Tools for executing Gradle tasks and running tests.") {
     companion object {
         private const val TASK_OUTPUT_MAX_LINES = 100
+        private val TASK_OUTPUT_HINT_AFTER = 10.seconds
+        private const val TASK_OUTPUT_HINT =
+            "`captureTaskOutput` returns only once the build ends; run a task that doesn't end, such as `run`, with `background`."
     }
 
     override suspend fun close() {
@@ -79,12 +85,19 @@ class GradleExecutionTools(
             )
             return@tool ToolCallResult(running.id.toString())
         } else {
-            val build = with(progressReporter) {
-                gradleProvider.doBuild(
-                    it.projectRoot,
-                    invocationArgs,
-                    handOffAfter = currentCallBound()
-                )
+            val runForeground: suspend (ProgressReporter) -> Build = { reporter ->
+                with(reporter) {
+                    gradleProvider.doBuild(
+                        it.projectRoot,
+                        invocationArgs,
+                        handOffAfter = currentCallBound()
+                    )
+                }
+            }
+            val build = if (it.captureTaskOutput != null) {
+                progressReporter.withHintAfter(TASK_OUTPUT_HINT_AFTER, TASK_OUTPUT_HINT, runForeground)
+            } else {
+                runForeground(progressReporter)
             }
             val finished = when (build) {
                 is FinishedBuild -> build
@@ -129,7 +142,7 @@ class GradleExecutionTools(
                         else "not found in executed tasks"
 
                         appendLine("Task output for ${it.captureTaskOutput} $status.")
-                        val captureTaskOutput = it.captureTaskOutput!!
+                        val captureTaskOutput = it.captureTaskOutput
                         if (status == "currently running" || (status == "not found in executed tasks" && (commandLine.contains(captureTaskOutput) || commandLine.any { it.endsWith(captureTaskOutput) })))
                         {
                             appendLine("If this is a long-running task like `run`, it will not appear in the finished task list as it never completes.")

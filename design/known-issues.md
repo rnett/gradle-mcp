@@ -2,7 +2,6 @@
 
 Problems in the project that nobody has decided what to do about yet, a line each. Each leaves when the maintainer decides on it: fixed, put on the roadmap, or dropped.
 
-- **Task-output duration warning gone** ([Builds](builds/README.md)): asking for one task's output used to warn when the task ran for more than ten seconds, a hint to use the build's other views; that warning is gone from the code.
 - **Scans terms always accepted** ([Builds](builds/README.md)): the scans init script always accepts the terms of service on any Develocity or Gradle Enterprise extension it finds, even when the build already configures one.
 - **Silent empty views on old Gradle** ([Builds](builds/README.md)): on a Gradle version older than a view needs, the view is empty without saying why: there's no problems report before 8.4, and no registering plugin before 5.1 ([research](research/gradle-builds.md)). Found 2026-12-05.
 - **Multi-line print corrupted by the task-output script** ([Builds](builds/README.md)): with `task-out.init.gradle.kts` applied, a task's single `println("first\n  second")` reaches the console, and the task's captured output, as `first` then `utput] [`, a fragment of the script's own `[gradle-mcp] [task-output] [...]` line; the likely cause is that the script prints that line through `System.out` from inside the output listener (`task-out.init.gradle.kts:64`). Without the script Gradle prints both lines intact. Seen with Gradle 9.9.3 on Windows. Found 2026-12-19.
