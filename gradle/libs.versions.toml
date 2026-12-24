@@ -21,7 +21,7 @@ schemaKenerator = "2.7.2"
 kotlinxSerializationJson = "1.13.0"
 flexmark = "0.64.8"
 coroutines = "1.11.0"
-mcpSdk = "0.16.0"
+mcpSdk = "0.17.0"
 gradleToolingApi = "9.9.4" # renovate: ignoreUnstable=false
 buildconfig = "6.1.2"
 vanniktechPublish = "0.37.0"

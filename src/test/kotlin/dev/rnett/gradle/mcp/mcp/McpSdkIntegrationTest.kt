@@ -5,6 +5,7 @@ import dev.rnett.gradle.mcp.tools.GradleProjectRootInput
 import dev.rnett.gradle.mcp.tools.resolve
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.client.ClientOptions
+import io.modelcontextprotocol.kotlin.sdk.client.VersionNegotiationMode
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
 import io.modelcontextprotocol.kotlin.sdk.testing.ChannelTransport
@@ -52,9 +53,9 @@ class McpSdkIntegrationTest {
         )
     )
 
-    private fun client(name: String): Client = Client(
+    private fun client(name: String, versionNegotiation: VersionNegotiationMode = VersionNegotiationMode.Legacy): Client = Client(
         Implementation(name, "1.0"),
-        ClientOptions()
+        ClientOptions(versionNegotiation = versionNegotiation)
     )
 
     private suspend fun awaitSignal(signal: CompletableDeferred<Unit>) {
@@ -117,6 +118,40 @@ class McpSdkIntegrationTest {
         }
     }
 
+    /** An unrecognised client would get the default bound instead. */
+    private fun assertClaudeCodeIsUnboundedOverStdio(versionNegotiation: VersionNegotiationMode) = runTest(timeout = 30.seconds) {
+        val component = object : McpServerComponent("bound", "bound") {
+            init {
+                tool<EmptyArgs, String>("bound", "returns the call's bound") { _, _ -> ToolCallResult(currentCallBound()?.toString() ?: "unbounded") }
+            }
+        }
+        val server = server().also { component.register(it, DI.json, callBound = { name -> clientCallBound(name, sharedServer = false) }) }
+        val client = client("claude-code", versionNegotiation)
+        val transports = ChannelTransport.createLinkedPair()
+        val sessionClosed = CompletableDeferred<Unit>()
+
+        try {
+            withContext(Dispatchers.Default) {
+                server.createSession(transports.serverTransport).onClose { sessionClosed.complete(Unit) }
+                client.connect(transports.clientTransport)
+            }
+
+            assertEquals("unbounded", text(withContext(Dispatchers.Default) { client.callTool("bound", emptyMap()) }))
+        } finally {
+            client.close()
+            // The client's close ends the server's transport too, and the SDK throws if closeServer closes it at the same moment.
+            awaitSignal(sessionClosed)
+            closeServer(server, listOf(component))
+        }
+    }
+
+    @Test
+    fun `a client is recognised by the name in its initialize handshake`() =
+        assertClaudeCodeIsUnboundedOverStdio(VersionNegotiationMode.Legacy)
+
+    @Test
+    fun `a client is recognised by the name on its 2026-07-28 requests`() =
+        assertClaudeCodeIsUnboundedOverStdio(VersionNegotiationMode.Pin("2026-07-28"))
 
     @Test
     fun `client without roots capability resolves an explicit project root`() = runTest(timeout = 30.seconds) {

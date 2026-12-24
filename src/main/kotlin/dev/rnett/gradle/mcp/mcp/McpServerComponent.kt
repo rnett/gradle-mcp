@@ -18,8 +18,8 @@ import kotlin.time.Duration
 data class ToolCallResult<O>(val content: O?, val isError: Boolean = false)
 abstract class McpServerComponent(val name: String, val description: String) {
     /**
-     * [callBound] picks each call's [CallBound] from the name its client gave as it connected. [resultNote] gives text
-     * to end every call's result with, error results included, from the call's session and raw arguments.
+     * [callBound] picks each call's [CallBound] from the name its client gave, null when it gave none. [resultNote]
+     * gives text to end every call's result with, error results included, from the call's session and raw arguments.
      */
     open fun register(
         server: Server,
@@ -73,7 +73,9 @@ abstract class McpServerComponent(val name: String, val description: String) {
                         inputSerializer,
                         request.arguments ?: JsonObject(emptyMap())
                     )
-                    val bound = callBound(server.sessions[sessionId]?.clientVersion?.name)
+                    // Not the session's clientVersion, which only the initialize handshake fills: a 2026-07-28 client
+                    // gives its name on each request instead.
+                    val bound = callBound(extra?.clientInfo?.name)
                     val result = if (bound == null) {
                         handler(input, progress.progressReporter)
                     } else {
