@@ -2,7 +2,7 @@
 
 ## The first setup story
 
-A developer wants their coding agent to stop shelling out to `./gradlew`. They have JDK 21 and jbang installed, so they add the `gradle` entry from the README to their MCP client's config, running `jbang run --quiet --fresh gradle-mcp@rnett`, and set `GRADLE_MCP_PROJECT_ROOT` to the repository they work in most. They restart the client. On the next session the agent sees the server's instructions, which tell it to use these tools for Gradle work and which Gradle release is current. The developer asks it to run the tests, and it calls the `gradle` tool without naming a project root. Then they ask it to install the Gradle skills (the [skill install story](../skills/stories.md#the-skill-install-story)).
+A developer wants their coding agent to stop shelling out to `./gradlew`. They have JDK 21 and jbang installed, so they add the `gradle` entry from the README to their MCP client's config, running `jbang run --quiet --fresh gradle-mcp@rnett`, and set `GRADLE_MCP_PROJECT_ROOT` to the repository they work in most. They restart the client. On the next session the agent sees the server's instructions, which tell it to use these tools for Gradle work and which Gradle release is current. The developer asks it to run the tests, and it calls the `gradle` tool without naming a project root. Then they ask it to install the Gradle skills (the [skill install story](../skills/stories.md#the-skill-install-story)), unless their agent already has them from the server (the [skills that come with the server story](../skills/stories.md#the-skills-that-come-with-the-server-story)).
 
 ## The shared server story
 

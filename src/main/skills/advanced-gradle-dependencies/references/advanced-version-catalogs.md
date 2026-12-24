@@ -1,6 +1,6 @@
 # Advanced Version Catalogs
 
-Catalog work beyond everyday entries: bundles and plugins at scale, multiple catalogs, catalogs versus platforms, accessor collisions. Catalog basics and consuming accessors are in `authoring-gradle-builds`' [Dependencies and Catalogs](../../authoring-gradle-builds/references/dependencies-and-catalogs.md).
+Catalog work beyond everyday entries: bundles and plugins at scale, multiple catalogs, catalogs versus platforms, accessor collisions. Catalog basics and consuming accessors are in `authoring-gradle-builds`, its Dependencies and Catalogs reference.
 
 ## Bundles, Plugins and Aliases
 

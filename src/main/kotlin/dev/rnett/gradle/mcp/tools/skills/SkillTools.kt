@@ -4,12 +4,17 @@ import dev.rnett.gradle.mcp.mcp.McpServerComponent
 import dev.rnett.gradle.mcp.mcp.ToolCallResult
 import dev.rnett.gradle.mcp.tools.ToolNames
 import io.github.smiley4.schemakenerator.core.annotations.Description
+import io.modelcontextprotocol.kotlin.sdk.ExperimentalMcpApi
+import io.modelcontextprotocol.kotlin.sdk.server.Server
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
 import java.util.zip.ZipInputStream
+import kotlin.time.Duration
 
 class SkillTools : McpServerComponent(
     "Skill Tools",
@@ -34,6 +39,7 @@ class SkillTools : McpServerComponent(
         """
             |Installs or updates this server's agent skills, which teach Gradle workflows with these tools, into an agent's skills directory, one subdirectory with a `SKILL.md` per skill.
             |Installed copies don't update with the server, so call this again after the server updates, or when a result says the copies in a directory are older.
+            |An agent whose skill list already has these skills from this server, such as `gradle:using-gradle`, needs no copies, unless the developer wants them for another agent, scripted runs or sessions without the server's skills.
         """.trimMargin()
     ) { args, _ ->
         val targetDir = File(args.directory)
@@ -47,9 +53,7 @@ class SkillTools : McpServerComponent(
             throw IllegalStateException("Target directory is a file: ${targetDir.absolutePath}")
         }
 
-        val (installedSkills, skippedSkills) = this::class.java.classLoader.getResourceAsStream("skills.zip")?.use { zipStream ->
-            installSkills(zipStream, targetDir, args.replaceOld)
-        } ?: error("skills.zip resource not found")
+        val (installedSkills, skippedSkills) = openSkillsZip().use { installSkills(it, targetDir, args.replaceOld) }
 
         ToolCallResult(buildString {
             if (installedSkills.isNotEmpty()) {
@@ -71,6 +75,20 @@ class SkillTools : McpServerComponent(
             }
         })
     }
+    }
+
+    /** Also serves the shipped skills through MCP's skills extension, for clients that load skills from a server. */
+    @OptIn(ExperimentalMcpApi::class)
+    override fun register(
+        server: Server,
+        json: Json,
+        callBound: (clientName: String?) -> Duration?,
+        resultNote: (sessionId: String, arguments: JsonObject?) -> String?,
+    ) {
+        super.register(server, json, callBound, resultNote)
+        readBundledSkills().forEach { (name, files) ->
+            server.addSkill("skill://$name/SKILL.md", skillFrontMatter(files.getValue("SKILL.md").decodeToString()), files)
+        }
     }
 }
 

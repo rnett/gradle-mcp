@@ -58,4 +58,4 @@ Locking (`gradle.lockfile`) pins resolved versions for reproducibility; verifica
 
 - Dependency verification: `gradle_docs(path="userguide/securing_dependencies.md")`
 - Securing Gradle Builds: `gradle_docs(path="userguide/security.md")`
-- Locking basics: `authoring-gradle-builds`' [Dependency Locking](../../authoring-gradle-builds/references/dependency-locking.md)
+- Locking basics: `authoring-gradle-builds`, its Dependency Locking reference

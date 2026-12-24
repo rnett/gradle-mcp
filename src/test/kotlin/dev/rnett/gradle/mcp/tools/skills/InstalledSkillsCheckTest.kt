@@ -22,6 +22,12 @@ class InstalledSkillsCheckTest {
 
     private val shipped = mapOf("using-gradle" to listOf(1, 6, 0), "authoring-gradle-builds" to listOf(1, 2, 0))
 
+    private val ifServed =
+        "If your skill list also has these skills from this server, such as `gradle:using-gradle`, don't update the copies yet. " +
+            "Ask the developer whether to update them or delete them, and say that another agent reading the same directory, scripted runs, " +
+            "or sessions that don't load the server's skills may still use them. " +
+            "To delete them, remove the skill folders there whose `SKILL.md` names https://github.com/rnett/gradle-mcp as its author, and no others."
+
     private fun check(envProjectRoot: String? = null) = InstalledSkillsCheck(home, envProjectRoot) { shipped }
 
     private fun install(dir: Path, skill: String, version: String?, ours: Boolean = true) {
@@ -37,18 +43,26 @@ class InstalledSkillsCheckTest {
 
     private fun normalized(path: Path) = path.toAbsolutePath().normalize().toString()
 
+    private fun updateLine(dir: Path) =
+        "The Gradle skills installed in ${normalized(dir)} are older than this server's. `install_gradle_skills` with directory ${normalized(dir)} updates them."
+
     @Test
     fun `an older copy is reported with its directory`() {
         val dir = home.resolve(".claude/skills")
         install(dir, "using-gradle", "1.5.0")
         install(dir, "authoring-gradle-builds", "1.2.0")
 
-        val note = check().note("s1", null)
+        assertEquals("${updateLine(dir)}\n$ifServed", check().note("s1", null))
+    }
 
-        assertEquals(
-            "The Gradle skills installed in ${normalized(dir)} are older than this server's. `install_gradle_skills` with directory ${normalized(dir)} updates them.",
-            note
-        )
+    @Test
+    fun `the passage about the server's skills comes once after every older directory`() {
+        val claude = home.resolve(".claude/skills")
+        val agents = home.resolve(".agents/skills")
+        install(claude, "using-gradle", "1.5.0")
+        install(agents, "using-gradle", "1.5.0")
+
+        assertEquals("${updateLine(claude)}\n${updateLine(agents)}\n$ifServed", check().note("s1", null))
     }
 
     @Test

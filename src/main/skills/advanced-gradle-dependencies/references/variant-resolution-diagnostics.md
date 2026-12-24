@@ -78,4 +78,4 @@ Sharing a non-default artifact between projects is a producer and consumer pairi
 - Declaring configurations and attributes: `gradle_docs(path="userguide/declaring_configurations.md")`
 - Sharing outputs between projects: `gradle_docs(path="userguide/how_to_share_outputs_between_projects.md")`
 - Dependency configurations: `gradle_docs(path="userguide/dependency_configurations.md")`
-- Authoring the configuration and variant model: `authoring-gradle-builds`'s [Configurations and Variants](../../authoring-gradle-builds/references/configurations-and-variants.md)
+- Authoring the configuration and variant model: `authoring-gradle-builds`, its Configurations and Variants reference

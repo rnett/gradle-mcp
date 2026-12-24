@@ -1,6 +1,6 @@
 # Modules and Settings
 
-Adding projects to a build, what belongs in `settings.gradle.kts`, and keeping projects independent enough for isolated projects. Getting oriented in a build you haven't seen is [using-gradle Build Orientation](../../using-gradle/references/build-orientation.md); included builds are [Composite Builds](composite-builds.md). Background: `gradle_docs(path="userguide/multi_project_builds.md")`.
+Adding projects to a build, what belongs in `settings.gradle.kts`, and keeping projects independent enough for isolated projects. Getting oriented in a build you haven't seen is in `using-gradle`, its Build Orientation reference; included builds are [Composite Builds](composite-builds.md). Background: `gradle_docs(path="userguide/multi_project_builds.md")`.
 
 ## Settings and projects
 

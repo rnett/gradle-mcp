@@ -1,6 +1,6 @@
 # Repository Governance
 
-Where dependencies may come from: settings-level repository modes, content filtering, `exclusiveContent`, repository types and credentials. Ordinary repository declarations are in `authoring-gradle-builds`' [Dependencies and Catalogs](../../authoring-gradle-builds/references/dependencies-and-catalogs.md).
+Where dependencies may come from: settings-level repository modes, content filtering, `exclusiveContent`, repository types and credentials. Ordinary repository declarations are in `authoring-gradle-builds`, its Dependencies and Catalogs reference.
 
 ## Contents
 

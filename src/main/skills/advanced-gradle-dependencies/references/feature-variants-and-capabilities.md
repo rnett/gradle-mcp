@@ -1,6 +1,6 @@
 # Feature Variants and Capabilities
 
-Feature-variant selection, configuration roles and capability conflicts, beyond the declarative basics in `authoring-gradle-builds`' [Configurations and Variants](../../authoring-gradle-builds/references/configurations-and-variants.md).
+Feature-variant selection, configuration roles and capability conflicts, beyond the declarative basics in `authoring-gradle-builds`, its Configurations and Variants reference.
 
 ## Feature Variants
 

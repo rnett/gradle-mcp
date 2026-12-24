@@ -1,6 +1,6 @@
 # Testing Configuration
 
-The test setup written into the build: framework, extra suites, permanent filters, logging, Multiplatform test runs and test fixtures. Running tests, `--tests` selection, reading results and diagnosing failures are `using-gradle`'s ([testing](../../using-gradle/references/testing.md)). Testing a plugin with TestKit is in [Plugin Development](plugin-development.md). Background: `gradle_docs(path="userguide/java_testing.md")`, `gradle_docs(path="userguide/jvm_test_suite_plugin.md")`.
+The test setup written into the build: framework, extra suites, permanent filters, logging, Multiplatform test runs and test fixtures. Running tests, `--tests` selection, reading results and diagnosing failures are in `using-gradle`, its Testing reference. Testing a plugin with TestKit is in [Plugin Development](plugin-development.md). Background: `gradle_docs(path="userguide/java_testing.md")`, `gradle_docs(path="userguide/jvm_test_suite_plugin.md")`.
 
 - [Framework setup](#framework-setup)
 - [Additional test suites](#additional-test-suites)

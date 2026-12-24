@@ -4,7 +4,7 @@ description: Writes and changes Gradle build logic, covering build scripts, sett
 license: Apache-2.0
 metadata:
   author: https://github.com/rnett/gradle-mcp
-  version: "1.9.0"
+  version: "1.9.1"
 ---
 
 # Gradle build authoring

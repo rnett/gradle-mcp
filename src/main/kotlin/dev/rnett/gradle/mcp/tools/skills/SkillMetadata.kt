@@ -1,6 +1,6 @@
 package dev.rnett.gradle.mcp.tools.skills
 
-private const val AUTHOR_URL = "https://github.com/rnett/gradle-mcp"
+internal const val AUTHOR_URL = "https://github.com/rnett/gradle-mcp"
 
 /** The `author` and `version` of a `SKILL.md`'s front-matter `metadata` block, each null when absent. */
 internal data class SkillMetadata(val author: String?, val version: String?) {

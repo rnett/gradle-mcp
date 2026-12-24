@@ -1,6 +1,6 @@
 # Dependency Locking Deep Dive
 
-Lock modes, what a lockfile covers, and why a locked build behaves as it does. Turning locking on, generating locks and committing them are in `authoring-gradle-builds`' [Dependency Locking](../../authoring-gradle-builds/references/dependency-locking.md).
+Lock modes, what a lockfile covers, and why a locked build behaves as it does. Turning locking on, generating locks and committing them are in `authoring-gradle-builds`, its Dependency Locking reference.
 
 ## Lock Modes
 

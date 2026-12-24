@@ -15,19 +15,3 @@ Known, from the [research](research/declarative-gradle.md) of 2026-12-23, to be 
 - `using-gradle`'s advice on a build new to the agent, and the `projectRoot` parameter's description, name only the `.gradle` and `.gradle.kts` files (`src/main/skills/using-gradle/references/build-orientation.md:7-14`, `src/main/kotlin/dev/rnett/gradle/mcp/tools/GradleInputs.kt:10`).
 
 Open: how strong the nudge is by then, and whether it reaches existing builds or only new ones; whether the skills point at Gradle's XDL skills or carry the guidance themselves. It likely needs the skills' requirements signed off, then approval 1. It builds on the direction in the skills' README.
-
-## Serve the skills over MCP
-
-[Skills](skills/README.md). Developers using Claude Code or opencode should get the Gradle skills from the server itself, always matching the version they run, with nothing to install or update. Installing stays for Codex, pi and Antigravity, which can't load skills from a server yet.
-
-Known, from the [research](research/mcp-clients.md) of 2026-12-23, to be checked again at the start:
-
-- Both clients name a served skill `<server>:<skill>`, so a developer who has already installed the skills would see each of the five twice, and twice the share of the skill listing. The note about out-of-date copies would also keep telling them to reinstall as those copies age.
-- Claude Code asks the developer before loading a served skill unless it's in auto mode or a rule allows it, and doesn't offer served skills in `claude -p`, GitHub Actions or the Agent SDK.
-- Twelve links in the skills' references point into another skill's folder (`../../<skill>/references/`). A client may read only a skill's own files, so those links would break when served.
-- The SDK marks its support for serving skills experimental, so its API may change.
-- The docs site still says the MCP working group is working on this (`docs/skills.md:29-32`), which this change rewrites.
-
-Open: what happens to copies already installed, and what the out-of-date note says where skills are served; whether Claude Code needs the 2026-07-28 protocol to load them, which the server's HTTP mode doesn't offer as it's set up now; whether the server starts fast enough for Claude Code to notice that protocol over stdio.
-
-It reverses the skills' "not this" line that they aren't served as MCP resources, and changes how developers get the skills, so it likely needs the skills' requirements signed off, then approval 1. It builds on the direction in the skills' README.

@@ -8,13 +8,33 @@ The authoritative, persuasive descriptions used by AI agents are found in the `S
 Agent Skills are markdown files that provide context, instructions, and examples for an AI agent on how to use specific sets of tools effectively. They help the agent understand the best practices, common workflows, and troubleshooting
 steps for the tools provided by the Gradle MCP server.
 
-## How to Include Skills in Your Project
+## Getting the Skills
 
-Agent skills are installed into the skills directory your agent reads: `.claude/skills/` (or `~/.claude/skills/`) for Claude Code, and `.agents/skills/` for Codex, opencode, pi and Antigravity.
+There are two ways to get the skills, and you can use both:
+
+- **From the server.** An agent that loads skills from MCP servers gets them from this one with nothing to install, listed under the server's name, such as `gradle:using-gradle`. They always match the server you run.
+- **As installed copies** in the skills directory your agent reads. This works in every agent that loads skills.
+
+Which one you need depends on your agent:
+
+| Agent | What to do |
+|---|---|
+| opencode 2.6.0 or later | Nothing: the skills come from the server. |
+| Claude Code 2.1.353 or later, starting the server itself | Nothing for interactive sessions where the server starts within about 3 seconds. Install copies if you want the skills every time, scripted runs and CI included. |
+| Claude Code, connecting to a server you run with the `server` argument | Install copies: Claude Code doesn't load skills from this server over HTTP yet. |
+| Codex, pi, Antigravity and other agents | Install copies. |
+
+Claude Code's documentation lists [where skills from MCP servers aren't supported](https://code.claude.com/docs/en/mcp#where-mcp-skills-are-supported).
+
+Claude Code can also go up to 7 days without noticing that a server it starts itself now offers skills, which you're most likely to see after upgrading this server from an earlier release. Set the environment variable `MCP_PROTOCOL_NEGOTIATION` to `auto` to make Claude Code ask the server at every start.
+
+## Installing Copies
+
+Installed skills go in the skills directory your agent reads: `.claude/skills/` (or `~/.claude/skills/`) for Claude Code, and `.agents/skills/` for Codex, opencode, pi and Antigravity.
 
 ### Recommended: Using the `install_gradle_skills` Tool
 
-The easiest way to include these skills is by using the `install_gradle_skills` tool provided by this MCP server.
+The easiest way to install the skills is the `install_gradle_skills` tool provided by this MCP server.
 Simply tell your agent to do so.
 
 ### Copying the Skills by Hand
@@ -22,14 +42,43 @@ Simply tell your agent to do so.
 To install the skills without the tool, download the source of the [latest release](https://github.com/rnett/gradle-mcp/releases/latest) and copy every folder under `src/main/skills/` into your agent's skills directory.
 Copy each skill as a whole folder, with its `references/` folder, so the files the skill links to are there when the agent reads it.
 
-Copy all five skills, not just the ones you want: the Gradle skills link into each other's references, so a skill copied alone has dead links.
+Copy all five skills, not just the ones you want: the Gradle skills send the agent to each other by name.
 
-A copy doesn't update itself when the server does. To replace it with the skills that match your server, ask your agent to run `install_gradle_skills`. When copies in an agent's usual skills directories are older than the server's, a tool result says so once a session, naming the directory.
+### Updating Copies
 
-### Future distribution: MCP server
+A copy doesn't update itself when the server does. To replace it with the skills that match your server, ask your agent to run `install_gradle_skills`. When copies in an agent's usual skills directories are older than the server's, a tool result says so once a session, naming the directory. If your agent also gets the skills from the server, it asks you whether to update the copies or delete them.
 
-The MCP spec working group is working on adding support for distributing agent skills as part of an MCP server.
-Once that is available, we will use it to distribute our skills.
+### Removing Copies
+
+If nothing needs the copies any more, ask your agent to remove them, or delete the five skill folders yourself. Check first that no other agent reads the same directory, and that you don't need the skills in scripted runs or in sessions that don't get them from the server.
+
+## Using Both
+
+An agent that loads the skills from the server and also finds installed copies lists each skill twice. You can hide one set. Both rules below assume the server is named `gradle` in your MCP configuration.
+
+In opencode, to hide copies you keep for another agent and leave the server's skills, deny the five plain names in `opencode.jsonc`. The last matching rule wins, so put these after any rule that allows skills more broadly:
+
+```jsonc
+{
+  "permissions": [
+    { "action": "skill", "resource": "using-gradle", "effect": "deny" },
+    { "action": "skill", "resource": "authoring-gradle-builds", "effect": "deny" },
+    { "action": "skill", "resource": "advanced-gradle-dependencies", "effect": "deny" },
+    { "action": "skill", "resource": "interacting-with-project-runtime", "effect": "deny" },
+    { "action": "skill", "resource": "verifying-compose-ui", "effect": "deny" }
+  ]
+}
+```
+
+In Claude Code, to use only the copies, deny the server's skills in your `settings.json`. Its tools keep working:
+
+```json
+{
+  "permissions": {
+    "deny": ["Skill(mcp__gradle__*)"]
+  }
+}
+```
 
 ## Included Skills
 

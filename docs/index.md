@@ -184,7 +184,8 @@ Included skills:
 - `interacting-with-project-runtime`: Execute and verify project logic in real-time using a persistent Kotlin REPL with full classpath access.
 - `verifying-compose-ui`: Visually audit Compose UI components by rendering them to images from the project runtime.
 
-For instructions on how to use these skills, see the [Agent Skills](skills.md) documentation.
+Claude Code and opencode can load these skills from the server itself, with nothing to install; other agents need installed copies.
+For when that works, which agents need copies, and instructions on how to use these skills, see the [Agent Skills](skills.md) documentation.
 
 [//]: # (@formatter:off)
 !!! danger

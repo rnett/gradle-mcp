@@ -1,6 +1,6 @@
 # Included Builds
 
-Use this when a build includes other builds, through `includeBuild(...)` in settings or `--include-build` on the command line, and you need to run their tasks or explain what they change. Writing or changing a composite is `authoring-gradle-builds`' work ([Composite Builds](../../authoring-gradle-builds/references/composite-builds.md)).
+Use this when a build includes other builds, through `includeBuild(...)` in settings or `--include-build` on the command line, and you need to run their tasks or explain what they change. Writing or changing a composite is for `authoring-gradle-builds`, its Composite Builds reference.
 
 ## Recognizing one
 

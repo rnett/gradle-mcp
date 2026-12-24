@@ -71,7 +71,10 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.config.getAs
+import io.modelcontextprotocol.kotlin.sdk.ExperimentalMcpApi
+import io.modelcontextprotocol.kotlin.sdk.types.EmptyJsonObject
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
+import io.modelcontextprotocol.kotlin.sdk.types.SKILLS_EXTENSION_ID
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
@@ -260,6 +263,7 @@ object DI {
      * [latestGradleVersion] ends the instructions' first line, which pi and Codex show alone, cut at 250 characters,
      * so that line has to stay under 250 with the longest version sentence.
      */
+    @OptIn(ExperimentalMcpApi::class)
     fun createServer(
         json: Json,
         components: List<McpServerComponent>,
@@ -271,7 +275,10 @@ object DI {
             Implementation("gradle-mcp", BuildConfig.APP_VERSION),
             ServerOptions(
                 ServerCapabilities(
-                    tools = ServerCapabilities.Tools(false)
+                    tools = ServerCapabilities.Tools(false),
+                    // The skills extension serves a skill's files as resources, so it needs both.
+                    resources = ServerCapabilities.Resources(),
+                    extensions = mapOf(SKILLS_EXTENSION_ID to EmptyJsonObject)
                 ),
                 enforceStrictCapabilities = false
             ),

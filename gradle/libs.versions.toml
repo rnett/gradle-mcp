@@ -41,6 +41,7 @@ ktreesitter = "0.27.0"
 treeSitterLanguagePack = "1.7.0"
 zstd = "1.6.0-2"
 commonsCompress = "1.28.0"
+snakeyamlEngine = "3.2"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -94,6 +95,7 @@ mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 ktreesitter = { module = "io.github.tree-sitter:ktreesitter-jvm", version.ref = "ktreesitter" }
 zstd-jni = { module = "com.github.luben:zstd-jni", version.ref = "zstd" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+snakeyaml-engine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "snakeyamlEngine" }
 
 lucene-core = { group = "org.apache.lucene", name = "lucene-core", version.ref = "lucene" }
 lucene-codecs = { group = "org.apache.lucene", name = "lucene-codecs", version.ref = "lucene" }

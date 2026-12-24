@@ -139,6 +139,7 @@ dependencies {
     api(libs.ktreesitter)
     api(libs.zstd.jni)
     api(libs.commons.compress)
+    api(libs.snakeyaml.engine)
 
     testFixturesApi(project)
     testFixturesApi(libs.kotlin.test)

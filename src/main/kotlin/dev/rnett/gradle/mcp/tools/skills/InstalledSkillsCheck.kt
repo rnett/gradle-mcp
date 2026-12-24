@@ -7,7 +7,6 @@ import kotlinx.serialization.json.contentOrNull
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.ZipInputStream
 import kotlin.io.path.Path
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
@@ -32,9 +31,10 @@ class InstalledSkillsCheck(
             looked.add(sessionId to dir) && isStale(dir)
         }
         if (stale.isEmpty()) return null
-        return stale.joinToString("\n") { dir ->
+        val updates = stale.map { dir ->
             "The Gradle skills installed in $dir are older than this server's. `install_gradle_skills` with directory $dir updates them."
         }
+        return (updates + IF_SERVED).joinToString("\n")
     }
 
     // The same precedence as GradleProjectRootInput.resolve.
@@ -86,6 +86,13 @@ class InstalledSkillsCheck(
     companion object {
         private val LOGGER = LoggerFactory.getLogger(InstalledSkillsCheck::class.java)
 
+        // Only the agent can see whether its client loaded the served skills, so the note leaves that to it.
+        private const val IF_SERVED =
+            "If your skill list also has these skills from this server, such as `gradle:using-gradle`, don't update the copies yet. " +
+                "Ask the developer whether to update them or delete them, and say that another agent reading the same directory, scripted runs, " +
+                "or sessions that don't load the server's skills may still use them. " +
+                "To delete them, remove the skill folders there whose `SKILL.md` names $AUTHOR_URL as its author, and no others."
+
         // The targeted agents' skills directories (design/research/agent-skills-clients.md).
         private val USER_DIRECTORIES = listOf(
             ".claude/skills",
@@ -104,22 +111,11 @@ class InstalledSkillsCheck(
         )
 
         private val bundledSkillVersions: Map<String, List<Int>> by lazy {
-            val versions = mutableMapOf<String, List<Int>>()
-            val zip = InstalledSkillsCheck::class.java.classLoader.getResourceAsStream("skills.zip")
-                ?: error("skills.zip resource not found")
-            ZipInputStream(zip).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    val parts = entry.name.split('/')
-                    if (parts.size == 2 && parts[1] == "SKILL.md") {
-                        readSkillMetadata(zis.readBytes().decodeToString()).version?.let(::parseSkillVersion)?.let {
-                            versions[parts[0]] = it
-                        }
-                    }
-                    entry = zis.nextEntry
+            buildMap {
+                readBundledSkills().forEach { (name, files) ->
+                    readSkillMetadata(files.getValue("SKILL.md").decodeToString()).version?.let(::parseSkillVersion)?.let { put(name, it) }
                 }
             }
-            versions
         }
     }
 }

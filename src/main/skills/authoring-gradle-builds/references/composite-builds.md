@@ -1,6 +1,6 @@
 # Composite Builds
 
-Authoring a build that includes other builds. Running and addressing tasks in a build that already has included builds is [using-gradle Included Builds](../../using-gradle/references/included-builds.md); diagnosing why a substitution did or didn't happen is [Substitution and Composites](../../advanced-gradle-dependencies/references/substitution-and-composites.md). The full model is in `gradle_docs(path="userguide/composite_builds.md")`.
+Authoring a build that includes other builds. Running and addressing tasks in a build that already has included builds is in `using-gradle`, its Included Builds reference; diagnosing why a substitution did or didn't happen is in `advanced-gradle-dependencies`, its Substitution and Composites reference. The full model is in `gradle_docs(path="userguide/composite_builds.md")`.
 
 ## An included build is a separate build
 

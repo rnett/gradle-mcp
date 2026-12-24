@@ -360,7 +360,7 @@ class McpSdkIntegrationTest {
             assertEquals("quick", firstCall.first())
             val note = firstCall.last().lines()
             assertEquals(version, note.first())
-            kotlin.test.assertContains(note.last(), "are older than this server's")
+            kotlin.test.assertContains(note[1], "are older than this server's")
             assertEquals(listOf("quick"), texts(call(first, "quick")))
 
             val failed = call(second, "exception")

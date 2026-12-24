@@ -23,7 +23,7 @@ When the intent is really a version bump, an alias or a platform, use that inste
 
 ## Composite Builds
 
-A composite build includes other builds so a module resolves from source instead of a repository. Declaring `includeBuild`, plugin-management inclusion and buildSrc versus composite are authoring questions for `authoring-gradle-builds` ([Composite Builds](../../authoring-gradle-builds/references/composite-builds.md)); this section is about how a composite changes resolution.
+A composite build includes other builds so a module resolves from source instead of a repository. Declaring `includeBuild`, plugin-management inclusion and buildSrc versus composite are authoring questions for `authoring-gradle-builds`, its Composite Builds reference; this section is about how a composite changes resolution.
 
 Gradle substitutes an included build's projects for external dependencies matching their `group:name`, whatever version was requested or declared; no hand-written `dependencySubstitution` is needed. The main build's projects aren't substitutable this way unless the build includes itself (`includeBuild(".")`). A project with no `group` set offers `undefined:<name>`, which matches nothing useful; the included build then needs an explicit substitution or a group.
 
@@ -44,4 +44,4 @@ To check whether a module resolves from a local fork of its sources:
 - Composite builds: `gradle_docs(path="userguide/composite_builds.md")`
 - Using a local fork: `gradle_docs(path="userguide/how_to_use_local_forks.md")`
 - Gradle API dependencies (`gradleApi()`, `gradleTestKit()`, `localGroovy()`): `gradle_docs(path="userguide/gradle_dependencies.md")`
-- Authoring composites: `authoring-gradle-builds`'s [Composite Builds](../../authoring-gradle-builds/references/composite-builds.md) and [Convention Plugins](../../authoring-gradle-builds/references/convention-plugins.md)
+- Authoring composites: `authoring-gradle-builds`, its Composite Builds and Convention Plugins references

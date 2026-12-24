@@ -1,5 +1,19 @@
 # Skills stories
 
+## The skills that come with the server story
+
+A developer adds the server to opencode and starts a session. The five Gradle skills are already in the agent's listing, under the server's name. They ask why a test fails, and the agent loads `gradle:using-gradle` and gets to work. Over the afternoon it loads two more. Nothing was installed.
+
+Weeks later a release changes two of the skills. The developer does nothing: the agent has the new ones as soon as it's talking to the new server. What the skills say and what the tools do never drift apart, because both come from the same server.
+
+Another developer does the same in Claude Code. In a session where Claude Code picks the skills up from the server, it asks before loading each one, and once the developer allows a skill it doesn't ask again until a release changes it. In a session where the server took too long to start, the tools are there but the server's skills aren't. This developer also has a nightly job that runs Claude Code from a script, which takes no skills from servers. They want the skills in all of these, so they install copies as well, as in the [skill install story](#the-skill-install-story).
+
+## The leaving installed copies story
+
+A developer who uses only opencode installed the skills months ago. A release then adds them to the server too and changes some of them, so opencode lists each skill twice and the copies are out of date. The first result of the session says the copies are older than the server's. Since the agent has the server's skills as well, it asks the developer whether to update the copies or remove them, and says what else might be using them. The developer says to remove them, and each skill is listed once from then on, with no copies to keep up. A skill they wrote themselves in the same directory is left alone.
+
+Another developer runs opencode and Codex, which read the same directory. Asked the same thing, they have the copies updated, since Codex has no other way to get the skills, and hide the copies from opencode with a rule in its config. In Codex nothing changes: it has only the copies, and updates them when it's told they are older.
+
 ## The skill install story
 
 Right after setting up the server, the developer tells their agent to install the Gradle skills. The agent calls `install_gradle_skills` with its own skills directory. From then on the server updates itself each time the client starts it, while the installed copies stay as they were. A few releases later, in the first session after a release that changed a skill, the agent runs the tests and the result ends with a note: the Gradle skills in that directory are older than the server's, and `install_gradle_skills` with that directory updates them. The agent calls it, unless the developer has said not to touch their skills, in which case it asks. The old copies, recognised by their author marker, are replaced, a skill that no longer ships is removed, and a skill the developer wrote themselves in the same directory is left alone. If the developer would rather not update yet, the note comes back once in each later session until they do.
